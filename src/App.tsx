@@ -1,0 +1,475 @@
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { SciFiHeader } from '@/components/SciFiHeader';
+import { useTheme } from '@/hooks/useTheme';
+import { cfApi } from '@/lib/api';
+import { calculateProblemStats } from '@/lib/stats';
+import { isPage, pageToPath, pathToPage, type Page } from '@/lib/navigation';
+import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
+import { AppNotice } from '@/components/AppNotice';
+import {
+  getBackendHealthSnapshot,
+  subscribeBackendHealth,
+} from '@/lib/backendHealthStore';
+import { toApiError, BACKEND_UNAVAILABLE_MESSAGE, USER_NOT_FOUND_MESSAGE, type ApiError } from '@/lib/apiError';
+import { Button } from '@/components/ui/Button';
+import { Atmosphere } from '@/components/appearance/Atmosphere';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { KeyboardShortcutsProvider } from '@/hooks/useKeyboardShortcuts';
+import { ErrorBoundary } from '@/components/errors/ErrorBoundary';
+import { CommandPalette } from '@/components/CommandPalette';
+import { GlobalShortcuts } from '@/components/GlobalShortcuts';
+import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
+import { Contests } from '@/pages/Contests';
+import { Consistency } from '@/pages/Consistency';
+import { Friends } from '@/pages/Friends';
+import { HeatmapPage } from '@/pages/Heatmap';
+import { Overview } from '@/pages/Overview';
+import { Problems } from '@/pages/Problems';
+import { SearchPage } from '@/pages/Search';
+import { Settings } from '@/pages/Settings';
+import { Solving } from '@/pages/Solving';
+
+
+
+const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends', 'settings']);
+const MAX_AUTO_RETRIES = 5;
+
+const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly description: string }>> = {
+  overview: { title: 'Standing', description: 'Where this account sits in the Codeforces ladder.' },
+  solving: { title: 'Solving', description: 'What gets solved, how hard, and how it ends.' },
+  consistency: { title: 'Consistency', description: 'How regularly the work happens.' },
+  problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
+  contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
+  heatmap: { title: 'Activity', description: 'Every day with submissions, across the year.' },
+  friends: { title: 'Friends', description: 'The friend list kept for this handle.' },
+  settings: { title: 'Settings', description: 'Account, appearance and cached data.' },
+  search: { title: '', description: '' },
+};
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,
+      gcTime: 10 * 60 * 1000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function AppContent() {
+  const { atmosphere, effectiveMotion } = useTheme();
+  const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
+  const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
+  const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
+  const [contests, setContests] = useState<CFContest[]>([]);
+  const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
+  const [isLoading, setIsLoading] = useState(false);
+  const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
+  const pendingRef = useRef<{ handle: string; navigateTo: Page | null; attempts: number; lastEpoch: number; generation: number } | null>(null);
+  const loadGenerationRef = useRef(0);
+  const [stats, setStats] = useState<CFProblemStats | null>(null);
+  const initialPathRef = useRef(window.location.pathname);
+  const retryInFlightRef = useRef(false);
+  const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
+
+  const navigate = useCallback((page: Page, replace = false) => {
+    setCurrentPage(page);
+    const path = pageToPath(page);
+    if (window.location.pathname === path) return;
+    if (replace) {
+      window.history.replaceState({ page }, '', path);
+    } else {
+      window.history.pushState({ page }, '', path);
+    }
+  }, []);
+
+  const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
+  const pageTitle = activePage === 'search' ? null : PAGE_TITLES[activePage];
+
+  const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null): Promise<boolean> => {
+    const generation = loadGenerationRef.current + 1;
+    loadGenerationRef.current = generation;
+    cfApi.clearCache(); // Clear cache to ensure fresh data
+    await Promise.resolve();
+    setIsLoading(true);
+    setNotice(null);
+    try {
+      const [userResult, submissionsResult, ratingResult] = await Promise.allSettled([
+        cfApi.getUserInfo(handle),
+        cfApi.getUserSubmissions(handle),
+        cfApi.getUserRatingHistory(handle),
+      ]);
+
+      const user = userResult.status === 'fulfilled' ? userResult.value : null;
+      const userSubmissions = submissionsResult.status === 'fulfilled' ? submissionsResult.value : [];
+      const userRatingHistory = ratingResult.status === 'fulfilled' ? ratingResult.value : [];
+
+      if (!user) {
+        throw userResult.status === 'rejected' ? userResult.reason : new Error('The user profile could not be loaded.');
+      }
+
+      const submissionsSuccess = submissionsResult.status === 'fulfilled';
+      const ratingSuccess = ratingResult.status === 'fulfilled';
+
+      if (!submissionsSuccess) {
+        console.warn('Submissions API failed:', submissionsResult.status === 'rejected' ? submissionsResult.reason : 'Unknown error');
+      }
+      if (!ratingSuccess) {
+        console.warn('Rating history API failed:', ratingResult.status === 'rejected' ? ratingResult.reason : 'Unknown error');
+      }
+
+      if (!submissionsSuccess || !ratingSuccess) {
+        const unavailable: string[] = [];
+        const partialFailures: ApiError[] = [];
+        if (submissionsResult.status === 'rejected') {
+          unavailable.push('submissions');
+          partialFailures.push(toApiError(submissionsResult.reason));
+        }
+        if (ratingResult.status === 'rejected') {
+          unavailable.push('rating history');
+          partialFailures.push(toApiError(ratingResult.reason));
+        }
+        const throttledFailure = partialFailures.find(
+          (apiError) =>
+            apiError.kind === 'rate-limited' || apiError.kind === 'unreachable' || apiError.kind === 'timeout'
+        );
+        setNotice(
+          throttledFailure
+            ? { tone: 'warning', message: throttledFailure.message }
+            : { tone: 'info', message: `Partial data loaded (${unavailable.join(', ')} unavailable). Stats may be incomplete.` }
+        );
+      }
+
+      setIsLoading(false);
+      setCurrentUser(user);
+      setSubmissions(userSubmissions);
+      setRatingHistory(userRatingHistory);
+      setStats(calculateProblemStats(userSubmissions));
+      const pending = pendingRef.current;
+      if (pending && pending.generation <= generation) {
+        pendingRef.current = null;
+      }
+      return true;
+    } catch (err) {
+      const apiError = toApiError(err);
+      const retryable = apiError.kind === 'unreachable' || apiError.kind === 'timeout';
+      setNotice({ tone: retryable ? 'warning' : 'error', message: apiError.kind === 'not-found' ? USER_NOT_FOUND_MESSAGE : apiError.message });
+      const current = pendingRef.current;
+      pendingRef.current = retryable
+        ? (current && current.handle === handle ? current : { handle, navigateTo, attempts: 0, lastEpoch: -1, generation })
+        : null;
+      setIsLoading(false);
+      setCurrentUser(null);
+      setSubmissions([]);
+      setRatingHistory([]);
+      setContests([]);
+      setStats(null);
+      return false;
+    }
+  }, []);
+
+  const handleOpenFriendProfile = useCallback(async (ownerHandle: string, friendHandle: string) => {
+    setFriendProfileContext({ ownerHandle, friendHandle });
+    const loaded = await loadUserData(friendHandle, 'overview');
+    if (!loaded) {
+      setFriendProfileContext(null);
+      return;
+    }
+    navigate('overview');
+  }, [loadUserData, navigate]);
+
+  const handleReturnToOwnerFriends = useCallback(async () => {
+    if (!friendProfileContext) return;
+    const loaded = await loadUserData(friendProfileContext.ownerHandle, 'friends');
+    if (!loaded) return;
+    setFriendProfileContext(null);
+    navigate('friends');
+  }, [friendProfileContext, loadUserData, navigate]);
+
+  const handleSearch = useCallback(async (handle: string) => {
+    setFriendProfileContext(null);
+    const loaded = await loadUserData(handle, 'overview');
+    if (loaded) navigate('overview');
+  }, [loadUserData, navigate]);
+
+  const handleBackendUnavailable = useCallback((handle: string) => {
+    setNotice({ tone: 'warning', message: BACKEND_UNAVAILABLE_MESSAGE });
+    const current = pendingRef.current;
+    if (!current || current.handle !== handle) {
+      pendingRef.current = { handle, navigateTo: 'overview', attempts: 0, lastEpoch: -1, generation: loadGenerationRef.current };
+    }
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    const handle = currentUser?.handle ?? localStorage.getItem('cf-last-handle');
+    if (handle) void loadUserData(handle);
+  }, [currentUser, loadUserData]);
+
+  const handleNavigate = useCallback((page: string) => {
+    if (isPage(page)) navigate(page);
+  }, [navigate]);
+
+  const handleLogout = useCallback(() => {
+    setFriendProfileContext(null);
+    setCurrentUser(null);
+    setSubmissions([]);
+    setRatingHistory([]);
+    setContests([]);
+    setStats(null);
+    navigate('search', true);
+    cfApi.clearCache();
+  }, [navigate]);
+
+  const handleClearCache = useCallback(() => {
+    cfApi.clearCache();
+    if (currentUser) {
+      loadUserData(currentUser.handle);
+    }
+  }, [currentUser, loadUserData]);
+
+  // Load last searched handle on startup
+  useEffect(() => {
+    const restoreLastHandle = async () => {
+      await Promise.resolve();
+      const savedHandle = localStorage.getItem('cf-last-handle');
+      if (savedHandle) {
+        const loaded = await loadUserData(savedHandle, initialPathRef.current === '/' ? 'overview' : null);
+        if (loaded && initialPathRef.current === '/') navigate('overview');
+      }
+    };
+    void restoreLastHandle();
+  }, [loadUserData, navigate]);
+
+  // Retry a pending lookup as soon as the backend reports itself healthy again.
+  // The health store is read through a subscription instead of component state so that a
+  // health transition never re-renders this tree: an interrupted render can strand the
+  // pending retry behind a stale tree.
+  useEffect(() => {
+    const unsubscribe = subscribeBackendHealth(() => {
+      const snapshot = getBackendHealthSnapshot();
+      if (snapshot.status !== 'healthy') return;
+      const current = pendingRef.current;
+      if (!current || current.attempts >= MAX_AUTO_RETRIES) return;
+      if (current.attempts > 0 && current.lastEpoch === snapshot.healthyEpoch) return;
+      if (retryInFlightRef.current) return;
+
+      const attempt = { ...current, attempts: current.attempts + 1, lastEpoch: snapshot.healthyEpoch };
+      pendingRef.current = attempt;
+      retryInFlightRef.current = true;
+      const generation = loadGenerationRef.current + 1;
+      void loadUserData(attempt.handle, attempt.navigateTo).then((loaded) => {
+        if (loaded) {
+          pendingRef.current = null;
+          if (attempt.navigateTo && loadGenerationRef.current === generation) {
+            navigate(attempt.navigateTo);
+          }
+        }
+        retryInFlightRef.current = false;
+      });
+    });
+    return unsubscribe;
+  }, [loadUserData, navigate]);
+
+  useEffect(() => {
+    const path = pageToPath(activePage);
+    if (window.location.pathname !== path) {
+      window.history.replaceState({ page: activePage }, '', path);
+    }
+  }, [activePage]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPage(pathToPage(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    const handleNavigateEvent = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail;
+      if (typeof detail !== 'string' || !isPage(detail)) return;
+      navigate(detail);
+    };
+    window.addEventListener('cf-tracker:navigate', handleNavigateEvent);
+    return () => window.removeEventListener('cf-tracker:navigate', handleNavigateEvent);
+  }, [navigate]);
+
+  // Save the resume handle: the owner while a friend profile is open, otherwise the tracked user
+  useEffect(() => {
+    const resumeHandle = friendProfileContext?.ownerHandle ?? currentUser?.handle;
+    if (resumeHandle) {
+      localStorage.setItem('cf-last-handle', resumeHandle);
+    }
+  }, [currentUser, friendProfileContext]);
+
+  // Load contests once at startup
+  useEffect(() => {
+    cfApi.getContests()
+      .then(setContests)
+      .catch(() => {});
+  }, []);
+
+  // Handle logout event from keyboard shortcuts
+  useEffect(() => {
+    const handleLogoutEvent = () => handleLogout();
+    window.addEventListener('cf-tracker:logout', handleLogoutEvent);
+    return () => window.removeEventListener('cf-tracker:logout', handleLogoutEvent);
+  }, [handleLogout]);
+
+  // Handle refresh event from keyboard shortcuts
+  useEffect(() => {
+    const handleRefresh = () => {
+      if (currentUser) {
+        loadUserData(currentUser.handle);
+      }
+    };
+    window.addEventListener('cf-tracker:refresh', handleRefresh);
+    return () => window.removeEventListener('cf-tracker:refresh', handleRefresh);
+  }, [currentUser, loadUserData]);
+
+  const activeFriendContext = friendProfileContext !== null && currentUser?.handle === friendProfileContext.friendHandle
+    ? friendProfileContext
+    : null;
+
+  const renderPage = () => {
+    const isDataLoading = isLoading && activePage !== 'search';
+    const searchPage = (
+      <SearchPage onUserFound={handleSearch} onNavigate={handleNavigate} onBackendUnavailable={handleBackendUnavailable} />
+    );
+
+    const familyLoadingState = (
+      <div className="space-y-6" role="status" aria-busy="true">
+        <span className="sr-only">Loading statistics</span>
+        <Skeleton variant="card" />
+        <Skeleton variant="chart" />
+      </div>
+    );
+
+    switch (activePage) {
+      case 'overview':
+        if (!currentUser) return searchPage;
+        return (
+          <Overview user={isDataLoading ? null : currentUser} stats={isDataLoading ? null : stats}
+            ratingHistory={isDataLoading ? [] : ratingHistory} onViewProblems={() => navigate('problems')}
+            onViewContests={() => navigate('contests')} />
+        );
+      case 'solving':
+        if (!currentUser) return searchPage;
+        if (isDataLoading || stats === null) return familyLoadingState;
+        return <Solving stats={stats} submissions={submissions} />;
+      case 'consistency':
+        if (!currentUser) return searchPage;
+        if (isDataLoading || stats === null) return familyLoadingState;
+        return <Consistency stats={stats} submissions={submissions} ratingHistory={ratingHistory} />;
+      case 'problems':
+        if (!currentUser) return searchPage;
+        return <Problems submissions={isDataLoading ? null : submissions} stats={isDataLoading ? null : stats} />;
+      case 'contests':
+        if (!currentUser) return searchPage;
+        return <Contests ratingHistory={isDataLoading ? null : ratingHistory} contests={isDataLoading ? null : contests} />;
+      case 'heatmap':
+        if (!currentUser) return searchPage;
+        return <HeatmapPage submissions={isDataLoading ? null : submissions} />;
+      case 'friends':
+        if (!currentUser) return searchPage;
+        return <Friends ownerHandle={friendProfileContext?.ownerHandle ?? currentUser.handle} onOpenProfile={handleOpenFriendProfile} />;
+      case 'settings':
+        if (!currentUser) return searchPage;
+        return <Settings user={currentUser} onLogout={handleLogout} onClearCache={handleClearCache} />;
+      case 'search':
+      default:
+        return searchPage;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[rgb(var(--background))] relative">
+      <Atmosphere atmosphere={atmosphere} motion={effectiveMotion} />
+
+      <div className="relative z-10">
+        <SciFiHeader
+          user={currentUser}
+          onSearch={handleSearch}
+          onNavigate={handleNavigate}
+          currentPage={activePage}
+          isLoading={isLoading}
+        />
+
+        {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
+
+        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+          {pageTitle ? (
+            <div className="mb-6">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-[rgb(var(--foreground))]">
+                {pageTitle.title}
+              </h1>
+              <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{pageTitle.description}</p>
+            </div>
+          ) : null}
+          {activeFriendContext && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--card-border))]/60 bg-[rgb(var(--card))]/60 px-4 py-3">
+              <p className="text-sm text-[rgb(var(--muted-foreground))]">
+                {activePage === 'friends'
+                  ? `Showing ${activeFriendContext.ownerHandle}'s friends while you track ${activeFriendContext.friendHandle}`
+                  : `Tracking ${activeFriendContext.friendHandle} from ${activeFriendContext.ownerHandle}'s friends`}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                leftIcon={<ArrowLeft className="w-4 h-4" aria-hidden="true" />}
+                onClick={() => void handleReturnToOwnerFriends()}
+              >
+                {activePage === 'friends'
+                  ? `Track ${activeFriendContext.ownerHandle}`
+                  : `Back to ${activeFriendContext.ownerHandle}'s friends`}
+              </Button>
+            </div>
+          )}
+          <ErrorBoundary
+            onError={(error, errorInfo) => {
+              console.error('App ErrorBoundary caught:', error, errorInfo);
+            }}
+          >
+            {renderPage()}
+          </ErrorBoundary>
+        </main>
+
+        {!currentUser && activePage === 'search' && (
+          <footer className="border-t border-[rgb(var(--card-border))]/50 py-8 px-4 relative">
+            <div className="relative mx-auto max-w-7xl text-center text-[rgb(var(--muted-foreground))]">
+              <p className="text-lg mb-2">Enter a Codeforces handle to begin tracking</p>
+              <p className="text-sm">
+                Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
+              </p>
+              <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]/50">
+                Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">⌘K</kbd> to focus search
+              </p>
+            </div>
+          </footer>
+        )}
+      </div>
+
+      {/* Global keyboard shortcuts */}
+      <GlobalShortcuts />
+      <CommandPalette />
+      {/* Keyboard shortcuts help modal */}
+      <KeyboardShortcutsHelp />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <KeyboardShortcutsProvider>
+        <AppContent />
+      </KeyboardShortcutsProvider>
+    </QueryClientProvider>
+  );
+}

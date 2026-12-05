@@ -1,0 +1,521 @@
+import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { ApiError, toApiError } from '@/lib/apiError';
+import type {
+  CFUser,
+  CFSubmission,
+  CFRatingChange,
+  CFContest,
+  CFProblem,
+  APIResponse,
+  BackendUserStatsResponse,
+  BackendHealthResponse,
+  BackendCacheStats,
+  FriendEntryStatus,
+  FriendListEntry,
+  FriendListResponse,
+  FriendMutationResponse,
+  FriendRemovalResponse,
+} from '@cf-tracker/shared-types';
+
+const BASE_URL = '/api';
+
+interface CFApiConfig {
+  baseURL: string;
+  timeout: number;
+  cacheDuration: number;
+  cacheMaxEntries: number;
+}
+
+interface CFUserWire {
+  handle: string;
+  email?: string;
+  vk_id?: string;
+  open_id?: string;
+  first_name?: string;
+  last_name?: string;
+  country?: string;
+  city?: string;
+  organization?: string;
+  contribution: number;
+  rank: string;
+  rating: number;
+  max_rank: string;
+  max_rating: number;
+  last_online_time_seconds: number;
+  registration_time_seconds: number;
+  friend_of_count: number;
+  avatar: string;
+  title_photo?: string;
+}
+
+interface FriendEntryWire {
+  handle: string;
+  status: FriendEntryStatus;
+  user?: CFUserWire | null;
+}
+
+interface FriendListWire {
+  owner_handle: string;
+  friends: FriendEntryWire[];
+  count: number;
+  limit: number;
+}
+
+interface FriendMutationWire {
+  owner_handle: string;
+  friend: FriendEntryWire;
+  count: number;
+  limit: number;
+}
+
+interface FriendRemovalWire {
+  owner_handle: string;
+  friend_handle: string;
+  count: number;
+  limit: number;
+}
+
+function isCancellation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if ('__CANCEL__' in error && error.__CANCEL__ === true) return true;
+  if ('code' in error && error.code === 'ERR_CANCELED') return true;
+  if ('name' in error && error.name === 'CanceledError') return true;
+  return false;
+}
+
+class CFApi {
+  private client: AxiosInstance;
+  private cache: Map<string, { data: unknown; timestamp: number }> = new Map();
+  private readonly CACHE_DURATION: number;
+  private readonly CACHE_MAX_ENTRIES: number;
+  private inflightRequests: Map<string, Promise<unknown>> = new Map();
+
+  constructor(config: Partial<CFApiConfig> = {}) {
+    this.CACHE_DURATION = config.cacheDuration ?? 5 * 60 * 1000;
+    this.CACHE_MAX_ENTRIES = config.cacheMaxEntries ?? 100;
+
+    this.client = axios.create({
+      baseURL: config.baseURL ?? BASE_URL,
+      timeout: config.timeout ?? 30000,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    this.client.interceptors.request.use(
+      (config: InternalAxiosRequestConfig) => config,
+      (error) => Promise.reject(error)
+    );
+
+    this.client.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        if (isCancellation(error)) throw error;
+        throw toApiError(error);
+      }
+    );
+  }
+
+  private getCacheKey(method: string, url: string, params: Record<string, unknown>): string {
+    const normalizedParams = { ...params };
+    if (normalizedParams.handle) normalizedParams.handle = String(normalizedParams.handle).toLowerCase();
+    if (normalizedParams.handles) normalizedParams.handles = String(normalizedParams.handles).toLowerCase();
+    return `${method}:${url}:${JSON.stringify(normalizedParams)}`;
+  }
+
+  private getFromCache<T>(key: string): { hit: boolean; data?: T } {
+    const cached = this.cache.get(key);
+    if (cached && Date.now() - cached.timestamp < this.CACHE_DURATION) {
+      return { hit: true, data: cached.data as T };
+    }
+    if (cached) {
+      this.cache.delete(key);
+    }
+    return { hit: false };
+  }
+
+  private setCache(key: string, data: unknown): void {
+    if (this.cache.size >= this.CACHE_MAX_ENTRIES) {
+      const now = Date.now();
+      for (const [cacheKey, entry] of this.cache) {
+        if (now - entry.timestamp >= this.CACHE_DURATION) {
+          this.cache.delete(cacheKey);
+        }
+      }
+      while (this.cache.size >= this.CACHE_MAX_ENTRIES) {
+        const oldest = this.cache.keys().next();
+        if (oldest.done) break;
+        this.cache.delete(oldest.value);
+      }
+    }
+    this.cache.set(key, { data, timestamp: Date.now() });
+  }
+
+  private async requestWithRetry<T>(
+    url: string,
+    params: Record<string, unknown>,
+    retryCount = 0,
+    signal?: AbortSignal
+  ): Promise<T> {
+    try {
+      const response = await this.client.get<T>(url, { params, signal });
+      return response.data;
+    } catch (error) {
+      if (isCancellation(error)) throw error;
+      const failedStatus =
+        error instanceof ApiError
+          ? error.status
+          : axios.isAxiosError(error)
+            ? error.response?.status
+            : undefined;
+      if (failedStatus === 429 && retryCount < 3) {
+        const delay = Math.min(1000 * 2 ** retryCount, 10000);
+        await new Promise((r) => setTimeout(r, delay));
+        return this.requestWithRetry(url, params, retryCount + 1, signal);
+      }
+      throw toApiError(error);
+    }
+  }
+
+  private async request<T>(
+    url: string,
+    params: Record<string, unknown> = {},
+    signal?: AbortSignal
+  ): Promise<T> {
+    const cacheKey = this.getCacheKey('GET', url, params);
+    const cached = this.getFromCache<T>(cacheKey);
+    if (cached.hit) return cached.data as T;
+
+    const existing = this.inflightRequests.get(cacheKey);
+    if (existing) return existing as Promise<T>;
+
+    const promise = this.requestWithRetry<APIResponse<T>>(url, params, 0, signal) as Promise<APIResponse<T>>;
+    this.inflightRequests.set(cacheKey, promise);
+
+    try {
+      const result = await promise;
+      if (!result.success) {
+        throw new Error(result.error || 'API request failed');
+      }
+      if (result.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      this.setCache(cacheKey, result.data);
+      return result.data;
+    } catch (error) {
+      if (isCancellation(error)) throw error;
+      throw toApiError(error);
+    } finally {
+      this.inflightRequests.delete(cacheKey);
+    }
+  }
+
+  private async post<T>(url: string, params: Record<string, unknown> = {}): Promise<T> {
+    try {
+      const response = await this.client.post<T>(url, params);
+      return response.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  private mapCFUser(user: CFUserWire): CFUser {
+    return {
+      handle: user.handle,
+      email: user.email,
+      vkId: user.vk_id,
+      openId: user.open_id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      country: user.country,
+      city: user.city,
+      organization: user.organization,
+      contribution: user.contribution,
+      rank: user.rank,
+      rating: user.rating,
+      maxRank: user.max_rank,
+      maxRating: user.max_rating,
+      lastOnlineTimeSeconds: user.last_online_time_seconds,
+      registrationTimeSeconds: user.registration_time_seconds,
+      friendOfCount: user.friend_of_count,
+      avatar: user.avatar,
+      titlePhoto: user.title_photo,
+    };
+  }
+
+  private mapFriendEntry(entry: FriendEntryWire): FriendListEntry {
+    const mapped: FriendListEntry = {
+      handle: entry.handle,
+      status: entry.status,
+    };
+    if (entry.user) {
+      mapped.user = this.mapCFUser(entry.user);
+    }
+    return mapped;
+  }
+
+  async getUserInfo(handle: string): Promise<CFUser> {
+    try {
+      const response = await this.client.get<APIResponse<CFUserWire>>(`/user/${encodeURIComponent(handle)}`);
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return this.mapCFUser(response.data.data);
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async getUserSubmissions(handle: string, count = 10000): Promise<CFSubmission[]> {
+    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, { params: { count } });
+    if (!response.data.success) {
+      throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
+    }
+    const data = response.data.data ?? [];
+    return data.map((s: any) => ({
+      id: s.id,
+      contestId: s.contest_id,
+      creationTimeSeconds: s.creation_time_seconds,
+      relativeTimeSeconds: s.relative_time_seconds,
+      problem: {
+        contestId: s.problem?.contestId,
+        problemsetName: s.problem?.problemsetName,
+        index: s.problem?.index,
+        name: s.problem?.name,
+        type: s.problem?.type,
+        points: s.problem?.points,
+        rating: s.problem?.rating,
+        tags: s.problem?.tags ?? [],
+      },
+      author: {
+        contestId: s.contest_id,
+        members: [{ handle: s.author?.handle ?? '', name: s.author?.name }],
+      },
+      verdict: s.verdict,
+      testset: s.testset ?? '',
+      programmingLanguage: s.programming_language,
+      passedTestCount: s.passed_test_count,
+      timeConsumedMillis: s.time_consumed_millis,
+      memoryConsumedBytes: s.memory_consumed_bytes,
+    }));
+  }
+
+  async getUserRatingHistory(handle: string): Promise<CFRatingChange[]> {
+    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/rating`);
+    if (!response.data.success) {
+      throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
+    }
+    const data = response.data.data ?? [];
+    return data.map((r: any) => ({
+      contestId: r.contest_id,
+      contestName: r.contest_name,
+      handle: r.handle,
+      rank: r.rank,
+      ratingUpdateTimeSeconds: r.rating_update_time_seconds,
+      oldRating: r.old_rating,
+      newRating: r.new_rating,
+    }));
+  }
+
+  async getUserStats(handle: string, signal?: AbortSignal): Promise<BackendUserStatsResponse> {
+    return this.request<BackendUserStatsResponse>(`/user/${encodeURIComponent(handle)}/stats`, {}, signal);
+  }
+
+  async getUserFriends(handle: string): Promise<FriendListResponse> {
+    try {
+      const response = await this.client.get<APIResponse<FriendListWire>>(
+        `/user/${encodeURIComponent(handle)}/friends`
+      );
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      const data = response.data.data;
+      return {
+        ownerHandle: data.owner_handle,
+        friends: data.friends.map(friend => this.mapFriendEntry(friend)),
+        count: data.count,
+        limit: data.limit,
+      };
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async addUserFriend(ownerHandle: string, friendHandle: string): Promise<FriendMutationResponse> {
+    try {
+      const response = await this.client.post<APIResponse<FriendMutationWire>>(
+        `/user/${encodeURIComponent(ownerHandle)}/friends`,
+        { friend_handle: friendHandle.trim() }
+      );
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      const data = response.data.data;
+      return {
+        ownerHandle: data.owner_handle,
+        friend: this.mapFriendEntry(data.friend),
+        count: data.count,
+        limit: data.limit,
+      };
+    } catch (error) {
+      throw toApiError(error, 'add');
+    }
+  }
+
+  async removeUserFriend(
+    ownerHandle: string,
+    friendHandle: string
+  ): Promise<FriendRemovalResponse> {
+    try {
+      const response = await this.client.delete<APIResponse<FriendRemovalWire>>(
+        `/user/${encodeURIComponent(ownerHandle)}/friends`,
+        { data: { friend_handle: friendHandle.trim() } }
+      );
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      const data = response.data.data;
+      return {
+        ownerHandle: data.owner_handle,
+        friendHandle: data.friend_handle,
+        count: data.count,
+        limit: data.limit,
+      };
+    } catch (error) {
+      throw toApiError(error, 'remove');
+    }
+  }
+
+  async getContests(gym = false): Promise<CFContest[]> {
+    const response = await this.client.get<APIResponse<any[]>>(`/general/contests`, { params: { gym } });
+    if (!response.data.success) {
+      throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
+    }
+    const data = response.data.data ?? [];
+    return data.map((c: any) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      phase: c.phase,
+      frozen: c.frozen,
+      durationSeconds: c.duration_seconds,
+      startTimeSeconds: c.start_time_seconds,
+      relativeTimeSeconds: c.relative_time_seconds,
+      preparedBy: c.prepared_by,
+      websiteUrl: c.website_url,
+      description: c.description,
+      difficulty: c.difficulty,
+      kind: c.kind,
+      icpcRegion: c.icpc_region,
+      country: c.country,
+      city: c.city,
+      season: c.season,
+    }));
+  }
+
+  async getContest(contestId: number): Promise<CFContest> {
+    const response = await this.client.get<APIResponse<any>>(`/general/contests/${contestId}`);
+    if (!response.data.success) {
+      throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
+    }
+    const c = response.data.data;
+    return {
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      phase: c.phase,
+      frozen: c.frozen,
+      durationSeconds: c.duration_seconds,
+      startTimeSeconds: c.start_time_seconds,
+      relativeTimeSeconds: c.relative_time_seconds,
+      preparedBy: c.prepared_by,
+      websiteUrl: c.website_url,
+      description: c.description,
+      difficulty: c.difficulty,
+      kind: c.kind,
+      icpcRegion: c.icpc_region,
+      country: c.country,
+      city: c.city,
+      season: c.season,
+    };
+  }
+
+  async getProblems(): Promise<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }> {
+    return this.request<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems');
+  }
+
+  async getProblem(contestId: number, index: string): Promise<CFProblem> {
+    return this.request<CFProblem>(`/general/problems/${contestId}/${index}`);
+  }
+
+  async getHealth(): Promise<BackendHealthResponse> {
+    try {
+      const response = await this.client.get<BackendHealthResponse>('/general/health');
+      return response.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async getCacheStats(): Promise<BackendCacheStats> {
+    return this.request<BackendCacheStats>('/general/cache/stats');
+  }
+
+  async clearRemoteCache(): Promise<{ cleared_entries: number }> {
+    const response = await this.post<APIResponse<{ cleared_entries: number }>>('/general/cache/clear', {});
+    return response.data ?? { cleared_entries: 0 };
+  }
+
+  async cleanupRemoteCache(): Promise<{ removed_entries: number }> {
+    const response = await this.post<APIResponse<{ removed_entries: number }>>('/general/cache/cleanup', {});
+    return response.data ?? { removed_entries: 0 };
+  }
+
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  invalidateCache(pattern: string): void {
+    for (const key of this.cache.keys()) {
+      if (key.includes(pattern)) {
+        this.cache.delete(key);
+      }
+    }
+  }
+}
+
+export const cfApi = new CFApi();
+
+export async function fetchUserProfile(handle: string) {
+  const stats = await cfApi.getUserStats(handle);
+  const ratingHistory: CFRatingChange[] = stats.rating_history.map((r) => ({
+    contestId: r.contest_id,
+    contestName: r.contest_name,
+    handle: stats.handle,
+    rank: r.rank,
+    ratingUpdateTimeSeconds: Math.floor(new Date(r.date).getTime() / 1000),
+    oldRating: r.old_rating,
+    newRating: r.new_rating,
+  }));
+
+  const submissions = await cfApi.getUserSubmissions(handle).catch(() => []);
+
+  return {
+    user: stats.user,
+    submissions,
+    ratingHistory,
+    contests: [],
+  };
+}

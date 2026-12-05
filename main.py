@@ -1,0 +1,164 @@
+"""Codeforces Tracker Backend - Modular FastAPI Application."""
+import os
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.config import get_settings
+from backend.utils import setup_logging, get_logger
+from backend.services import cache_service, cf_api_service, friends_service
+from backend.middleware import setup_middleware
+from backend.routes import users_router, general_router
+from backend.models import HealthCheckResponse, APIResponse
+from backend.docs.openapi import setup_openapi
+
+
+# Setup logging
+setup_logging()
+logger = get_logger(__name__)
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan handler."""
+    # Startup
+    logger.info(f"Starting {settings.app_name} v{settings.app_version}")
+    logger.info(f"Environment: {settings.environment}")
+
+    # Initialize database
+    cache_service.init_db()
+    friends_service.init_db()
+    logger.info("Cache database initialized")
+    logger.info("Friends database initialized")
+
+    # Warm up Codeforces API service
+    await cf_api_service._get_client()
+    logger.info("HTTP client initialized")
+
+    yield
+
+    # Shutdown
+    logger.info("Shutting down...")
+    await cf_api_service.close()
+    logger.info("HTTP client closed")
+
+
+# Create FastAPI app
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description="Codeforces Tracker API - Track competitive programming stats",
+    docs_url="/docs" if settings.debug else None,
+    redoc_url="/redoc" if settings.debug else None,
+    lifespan=lifespan,
+)
+app.state.startup_time = time.time()
+
+# Setup OpenAPI documentation
+setup_openapi(app)
+
+# Setup middleware
+setup_middleware(app)
+
+# CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=settings.cors_allow_credentials,
+    allow_methods=settings.cors_allow_methods,
+    allow_headers=settings.cors_allow_headers,
+)
+
+# Include routers
+app.include_router(users_router, prefix="/api")
+app.include_router(general_router, prefix="/api")
+
+
+# Serve React build from dist folder (production)
+if os.path.exists("dist"):
+    app.mount("/assets", StaticFiles(directory="dist/assets"), name="assets")
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+# Health check endpoint (also available at /health via general router)
+@app.get("/health", response_model=HealthCheckResponse, include_in_schema=False)
+async def health_check() -> HealthCheckResponse:
+    """Health check endpoint."""
+    return HealthCheckResponse(
+        status="healthy",
+        version=settings.app_version,
+        timestamp=datetime.now(timezone.utc),
+        uptime_seconds=time.time() - app.state.startup_time,
+    )
+
+
+# API version endpoint
+@app.get("/api/version", response_model=APIResponse[dict])
+async def api_version() -> APIResponse[dict]:
+    """Get API version information."""
+    return APIResponse(data={
+        "name": settings.app_name,
+        "version": settings.app_version,
+        "environment": settings.environment,
+    })
+
+
+# Cache management endpoints
+@app.get("/api/cache/stats", response_model=APIResponse[dict])
+async def cache_stats() -> APIResponse[dict]:
+    """Get cache statistics."""
+    return APIResponse(data=cache_service.get_stats())
+
+
+@app.post("/api/cache/clear", response_model=APIResponse[dict])
+async def clear_cache() -> APIResponse[dict]:
+    """Clear all cache entries."""
+    count = cache_service.clear()
+    return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
+
+
+# Serve React app for all non-API routes (SPA fallback)
+@app.get("/{full_path:path}")
+async def serve_spa(full_path: str, request: Request) -> Response:
+    """Serve React SPA for all non-API routes."""
+    # Don't intercept API routes
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="API endpoint not found")
+
+    # Serve index.html for all other routes (React Router handles routing)
+    if os.path.exists("dist/index.html"):
+        return FileResponse("dist/index.html")
+
+    # Fallback for development
+    return HTMLResponse(
+        content=f"""
+        <html>
+            <head><title>{settings.app_name}</title></head>
+            <body style="font-family: system-ui; padding: 2rem; text-align: center;">
+                <h1>{settings.app_name}</h1>
+                <p>Frontend not built. Run <code>npm run build</code> to build the React app.</p>
+                <p>API is running at <a href="/docs">/docs</a></p>
+            </body>
+        </html>
+        """,
+        status_code=200,
+    )
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "main:app",
+        host=settings.host,
+        port=settings.port,
+        reload=settings.debug,
+        workers=settings.workers if not settings.debug else 1,
+        log_level=settings.log_level.lower(),
+    )

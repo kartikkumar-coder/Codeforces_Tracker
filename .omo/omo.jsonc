@@ -1,0 +1,89 @@
+{
+    "agents":  {
+                   "sisyphus":  {
+                                    "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                    "reasoning":  "max"
+                                },
+                   "sisyphus-junior":  {
+                                           "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                           "reasoning":  "max"
+                                       },
+                   "plan":  {
+                                "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                "reasoning":  "max"
+                            },
+                   "prometheus":  {
+                                      "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                      "reasoning":  "max"
+                                  },
+                   "metis":  {
+                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                 "reasoning":  "max"
+                             },
+                   "momus":  {
+                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                 "reasoning":  "max"
+                             },
+                   "oracle":  {
+                                  "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                  "reasoning":  "max"
+                              },
+                   "librarian":  {
+                                     "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                     "reasoning":  "max"
+                                 },
+                   "explore":  {
+                                   "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                   "reasoning":  "max"
+                               },
+                   "frontend-ui-ux-engineer":  {
+                                                   "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                                   "reasoning":  "max"
+                                               },
+                   "document-writer":  {
+                                           "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                           "reasoning":  "max"
+                                       },
+                   "multimodal-looker":  {
+                                             "model":  "nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
+                                         }
+               },
+    "categories":  {
+                       "visual-engineering":  {
+                                                  "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                                  "reasoning":  "max"
+                                              },
+                       "ultrabrain":  {
+                                          "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                          "reasoning":  "max"
+                                      },
+                       "deep-low":  {
+                                        "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                        "reasoning":  "max"
+                                    },
+                       "quick":  {
+                                     "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                     "reasoning":  "max"
+                                 },
+                       "unspecified-low":  {
+                                               "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                               "reasoning":  "max"
+                                           },
+                       "unspecified-high":  {
+                                                "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                                "reasoning":  "max"
+                                            },
+                       "writing":  {
+                                       "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                       "reasoning":  "max"
+                                   },
+                       "artistry":  {
+                                        "model":  "nim/minimaxai/minimax-m3.1-flash",
+                                        "reasoning":  "max"
+                                    }
+                   },
+    "_migrations":  [
+                        "2026-08-reasoning-unification",
+                        "2026-09-category-deep-split"
+                    ]
+}

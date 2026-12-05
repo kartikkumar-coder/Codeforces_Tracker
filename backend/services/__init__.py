@@ -1,0 +1,14 @@
+"""Backend services package."""
+from backend.services.cache import cache_service, CacheService
+from backend.services.cf_api import cf_api_service, CodeforcesAPIService, CodeforcesAPIError
+from backend.services.friends import friends_service, FriendsService
+
+__all__ = [
+    "cache_service",
+    "CacheService",
+    "cf_api_service",
+    "CodeforcesAPIService",
+    "CodeforcesAPIError",
+    "friends_service",
+    "FriendsService",
+]

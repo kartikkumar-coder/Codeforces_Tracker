@@ -1,0 +1,240 @@
+/* ============================================================================
+   CF Tracker — atmosphere layer
+   ----------------------------------------------------------------------------
+   The field behind the dossier. Six selectable treatments, each composed from
+   stacked layers that animate only `transform` and `opacity`, so the browser
+   keeps them on the compositor. Colour comes exclusively from theme tokens.
+
+   Structure (owned by src/components/appearance/Atmosphere.tsx):
+     <div class="atmosphere" data-atmosphere="<id>" data-motion="<level>">
+       <div class="atmosphere__layer" data-layer="0"></div> ...
+     </div>
+   ========================================================================== */
+
+.atmosphere {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.atmosphere__layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Light surfaces need a lighter field: one knob instead of a theme-cloned
+   gradient set. */
+.light .atmosphere {
+  opacity: 0.85;
+}
+
+/* The art is translucent, so a preview swatch needs the same base the page
+   gives the field - the app's own background token. Without it a swatch
+   composites with whatever the page behind the chooser is tinted with, and the
+   grid shifts colour whenever another atmosphere is selected. */
+[data-atmosphere-preview] {
+  background-color: rgb(var(--background));
+}
+
+/* ---------------------------------------------------------------- keyframes */
+
+@keyframes atmo-drift-a {
+  from { transform: translate3d(-3%, -2%, 0) scale(1); }
+  to { transform: translate3d(4%, 3%, 0) scale(1.08); }
+}
+
+@keyframes atmo-drift-b {
+  from { transform: translate3d(3%, 2%, 0) scale(1.04); }
+  to { transform: translate3d(-4%, -3%, 0) scale(1); }
+}
+
+@keyframes atmo-breathe {
+  from { opacity: 0.72; transform: translate3d(0, 0, 0) scaleY(0.88); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scaleY(1.12); }
+}
+
+@keyframes atmo-sheen {
+  from { transform: translate3d(-45%, 0, 0); }
+  to { transform: translate3d(45%, 0, 0); }
+}
+
+@keyframes atmo-sweep {
+  from { transform: translate3d(-40%, 0, 0); }
+  to { transform: translate3d(40%, 0, 0); }
+}
+
+@keyframes atmo-orbit-a {
+  from { transform: translate3d(-2%, 2%, 0) scale(1); }
+  to { transform: translate3d(5%, -3%, 0) scale(1.12); }
+}
+
+@keyframes atmo-orbit-b {
+  from { transform: translate3d(2%, -2%, 0) scale(1.08); }
+  to { transform: translate3d(-4%, 3%, 0) scale(1); }
+}
+
+@keyframes atmo-parallax {
+  from { transform: translate3d(-1.5%, -1%, 0); }
+  to { transform: translate3d(1.5%, 1%, 0); }
+}
+
+/* --------------------------------------------------------------- meridian */
+/* A planetary limb at dawn: a wash, two bodies of light, one horizon rule. */
+
+[data-atmosphere='meridian'] > .atmosphere__layer[data-layer='0'] {
+  background:
+    radial-gradient(90% 70% at 12% 0%, rgb(var(--primary) / 0.16), transparent 62%),
+    radial-gradient(80% 60% at 92% 8%, rgb(var(--accent) / 0.12), transparent 60%),
+    linear-gradient(180deg, rgb(var(--primary) / 0.05), transparent 42%, rgb(var(--accent) / 0.04));
+}
+
+[data-atmosphere='meridian'] > .atmosphere__layer[data-layer='1'] {
+  background: radial-gradient(38vmax 38vmax at 28% 34%, rgb(var(--primary) / 0.2), transparent 68%);
+  animation: atmo-drift-a 52s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-atmosphere='meridian'] > .atmosphere__layer[data-layer='2'] {
+  background: radial-gradient(32vmax 32vmax at 74% 66%, rgb(var(--accent) / 0.16), transparent 70%);
+  animation: atmo-drift-b 64s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-atmosphere='meridian'] > .atmosphere__layer[data-layer='3'] {
+  background:
+    linear-gradient(180deg, transparent 61.6%, rgb(var(--foreground) / 0.14) 62%, transparent 62.4%),
+    radial-gradient(120% 22% at 50% 62%, rgb(var(--primary) / 0.14), transparent 70%);
+}
+
+/* ----------------------------------------------------------------- strata */
+/* Ledger sediment: banded rules, one charged band, a travelling sheen. */
+
+[data-atmosphere='strata'] > .atmosphere__layer[data-layer='0'] {
+  background: repeating-linear-gradient(
+    180deg,
+    rgb(var(--foreground) / 0.07) 0,
+    rgb(var(--foreground) / 0.07) 46px,
+    rgb(var(--foreground) / 0.022) 46px,
+    rgb(var(--foreground) / 0.022) 92px
+  );
+}
+
+[data-atmosphere='strata'] > .atmosphere__layer[data-layer='1'] {
+  background:
+    linear-gradient(180deg, transparent 55.4%, rgb(var(--accent) / 0.1) 55.7%, rgb(var(--accent) / 0.36) 56.2%, rgb(var(--accent) / 0.36) 60.4%, rgb(var(--accent) / 0.1) 60.9%, transparent 61.2%),
+    radial-gradient(60% 12% at 50% 58.2%, rgb(var(--accent) / 0.2), transparent 72%);
+  animation: atmo-breathe 14s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+[data-atmosphere='strata'] > .atmosphere__layer[data-layer='2'] {
+  background: linear-gradient(100deg, transparent 38%, rgb(var(--foreground) / 0.16) 50%, transparent 62%);
+  animation: atmo-sheen 26s linear infinite;
+  will-change: transform;
+}
+
+[data-atmosphere='strata'] > .atmosphere__layer[data-layer='3'] {
+  background: repeating-linear-gradient(
+    90deg,
+    rgb(var(--foreground) / 0.022) 0,
+    rgb(var(--foreground) / 0.022) 1px,
+    transparent 1px,
+    transparent 120px
+  );
+}
+
+/* -------------------------------------------------------------- blueprint */
+/* Drafting sheet: a fine grid, a scan sweep, a vignette. */
+
+[data-atmosphere='blueprint'] > .atmosphere__layer[data-layer='0'] {
+  background-image:
+    repeating-linear-gradient(90deg, rgb(var(--primary) / 0.1) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(0deg, rgb(var(--primary) / 0.1) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(90deg, rgb(var(--primary) / 0.07) 0 1px, transparent 1px 160px),
+    repeating-linear-gradient(0deg, rgb(var(--primary) / 0.07) 0 1px, transparent 1px 160px);
+}
+
+[data-atmosphere='blueprint'] > .atmosphere__layer[data-layer='1'] {
+  background: linear-gradient(115deg, transparent 34%, rgb(var(--primary) / 0.2) 50%, transparent 66%);
+  animation: atmo-sweep 22s linear infinite;
+  will-change: transform;
+}
+
+[data-atmosphere='blueprint'] > .atmosphere__layer[data-layer='2'] {
+  background: radial-gradient(120% 100% at 50% 40%, transparent 42%, rgb(var(--background) / 0.55) 100%);
+}
+
+/* ----------------------------------------------------------------- nebula */
+/* Deep field: a vignette, two orbiting bodies, a dust of stars. */
+
+[data-atmosphere='nebula'] > .atmosphere__layer[data-layer='0'] {
+  background:
+    radial-gradient(120% 90% at 50% 45%, rgb(var(--primary) / 0.1), transparent 60%),
+    radial-gradient(100% 80% at 50% 120%, rgb(var(--accent) / 0.1), transparent 60%);
+}
+
+[data-atmosphere='nebula'] > .atmosphere__layer[data-layer='1'] {
+  background: radial-gradient(45vmax 45vmax at 22% 28%, rgb(var(--accent) / 0.2), transparent 66%);
+  animation: atmo-orbit-a 58s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-atmosphere='nebula'] > .atmosphere__layer[data-layer='2'] {
+  background: radial-gradient(38vmax 38vmax at 80% 70%, rgb(var(--primary) / 0.22), transparent 68%);
+  animation: atmo-orbit-b 72s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-atmosphere='nebula'] > .atmosphere__layer[data-layer='3'] {
+  background-image:
+    radial-gradient(1.2px 1.2px at 18% 22%, rgb(var(--foreground) / 0.32), transparent),
+    radial-gradient(1px 1px at 62% 14%, rgb(var(--foreground) / 0.26), transparent),
+    radial-gradient(1.4px 1.4px at 78% 58%, rgb(var(--foreground) / 0.28), transparent),
+    radial-gradient(1px 1px at 34% 76%, rgb(var(--foreground) / 0.22), transparent);
+  background-size: 420px 420px, 300px 300px, 520px 520px, 260px 260px;
+  animation: atmo-parallax 120s linear infinite;
+  will-change: transform;
+}
+
+/* ---------------------------------------------------------------- contour */
+/* Elevation model: nested isolines at two scales, drifting against a vignette. */
+
+[data-atmosphere='contour'] > .atmosphere__layer[data-layer='0'] {
+  background-image:
+    repeating-radial-gradient(ellipse 60vmax 22vmax at 18% 30%, rgb(var(--primary) / 0.17) 0 1px, transparent 1px 34px),
+    repeating-radial-gradient(ellipse 48vmax 18vmax at 82% 66%, rgb(var(--accent) / 0.13) 0 1px, transparent 1px 42px),
+    repeating-radial-gradient(ellipse 72vmax 16vmax at 54% 8%, rgb(var(--primary) / 0.08) 0 1px, transparent 1px 58px);
+}
+
+[data-atmosphere='contour'] > .atmosphere__layer[data-layer='1'] {
+  background-image:
+    repeating-radial-gradient(ellipse 70vmax 26vmax at 68% 24%, rgb(var(--primary) / 0.11) 0 1px, transparent 1px 52px),
+    repeating-radial-gradient(ellipse 56vmax 20vmax at 10% 76%, rgb(var(--accent) / 0.09) 0 1px, transparent 1px 66px);
+  animation: atmo-parallax 48s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+[data-atmosphere='contour'] > .atmosphere__layer[data-layer='2'] {
+  background: radial-gradient(130% 105% at 50% 42%, transparent 38%, rgb(var(--background) / 0.5) 100%);
+}
+
+/* ----------------------------------------------------------- motion levels */
+/* `animation: none` needs !important to outrank the per-atmosphere animation
+   declarations above; `animation-duration` must NOT have it, or the OS
+   reduced-motion gate in index.css could no longer clamp the duration. */
+
+[data-motion='off'] .atmosphere__layer {
+  animation: none !important;
+}
+
+[data-motion='subtle'] .atmosphere__layer:not([data-layer='1']) {
+  animation: none !important;
+}
+
+[data-motion='subtle'] .atmosphere__layer[data-layer='1'] {
+  animation-duration: 110s;
+  animation-timing-function: ease-in-out;
+}

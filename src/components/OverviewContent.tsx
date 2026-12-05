@@ -1,0 +1,93 @@
+import { useMemo } from 'react';
+import { Button } from '@/components/ui/Button';
+import { RecentContestsCard } from '@/components/overview/RecentContestsCard';
+import { RankLadder } from '@/components/overview/RankLadder';
+import { computeRatingInsights } from '@/components/overview/ratingInsights';
+import { buildStandingMetrics } from '@/components/overview/overviewMetrics';
+import { FamilyIndex } from '@/components/overview/standing/FamilyIndex';
+import { IdentityStrip } from '@/components/overview/standing/IdentityStrip';
+import { RatingInsightsGrid } from '@/components/overview/standing/RatingInsightsGrid';
+import { RatingTrajectoryCard } from '@/components/overview/standing/RatingTrajectoryCard';
+import { computeContestDeltas } from '@/lib/ratingDeltas';
+import type { CFProblemStats, CFRatingChange, CFUser } from '@/types';
+
+interface OverviewContentProps {
+  user: CFUser;
+  stats: CFProblemStats;
+  ratingHistory: CFRatingChange[];
+  onViewProblems: () => void;
+  onViewContests: () => void;
+}
+
+/**
+ * The Standing family: where this account stands. The ladder is the hero and
+ * the only loud element; every panel below it is quiet so the data reads.
+ */
+export function OverviewContent({
+  user,
+  stats,
+  ratingHistory,
+  onViewProblems,
+  onViewContests,
+}: OverviewContentProps) {
+  const ratingArr = useMemo(
+    () => (Array.isArray(ratingHistory) ? ratingHistory : []),
+    [ratingHistory]
+  );
+
+  const insights = useMemo(() => computeRatingInsights(ratingArr), [ratingArr]);
+
+  const standing = useMemo(
+    () =>
+      buildStandingMetrics({
+        user,
+        stats,
+        insights,
+        deltas: computeContestDeltas(ratingArr),
+      }),
+    [user, stats, insights, ratingArr]
+  );
+
+  const solveRatePercent =
+    stats.attemptedCount && stats.attemptedCount > 0
+      ? (stats.solvedCount / stats.attemptedCount) * 100
+      : 0;
+
+  return (
+    <div className="relative z-10 space-y-10">
+      <section className="space-y-6">
+        <RankLadder currentRating={user.rating ?? 0} maxRating={user.maxRating ?? 0} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" size="sm" onClick={onViewProblems}>
+            Browse Problems
+          </Button>
+          <Button variant="outline" size="sm" onClick={onViewContests}>
+            View Contests
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.open(`https://codeforces.com/profile/${user.handle}`, '_blank')}
+          >
+            Open on Codeforces
+          </Button>
+        </div>
+      </section>
+
+      <RatingTrajectoryCard ratingHistory={ratingArr} />
+
+      <IdentityStrip user={user} metrics={standing} />
+
+      <RatingInsightsGrid metrics={standing} />
+
+      <RecentContestsCard ratingHistory={ratingArr} onViewContests={onViewContests} />
+
+      <FamilyIndex
+        solveRate={solveRatePercent}
+        currentStreak={stats.streakData?.currentStreak ?? 0}
+        maxStreak={stats.streakData?.maxStreak ?? 0}
+        ratedContests={insights.changeCount}
+      />
+    </div>
+  );
+}
