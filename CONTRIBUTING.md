@@ -47,7 +47,7 @@ git remote add upstream https://github.com/ORIGINAL_OWNER/cf-tracker.git
 
 # Install dependencies
 npm install
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 
 # Create feature branch
 git checkout -b feature/your-feature-name

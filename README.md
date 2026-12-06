@@ -76,7 +76,7 @@ cd cf-tracker
 npm install
 
 # Install backend dependencies
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 
 # Install shared types
 cd shared-types && npm install && npm run build && cd ..
