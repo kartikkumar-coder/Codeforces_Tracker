@@ -1,0 +1,20 @@
+name = "cf-tracker"
+main = "worker.py"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["python_workers"]
+base_dir = ".worker-source"
+
+[build]
+command = "node scripts/build-worker.mjs --stage"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*"]
+
+# A Python entrypoint makes wrangler add only a PythonModule rule for **/*.py,
+# so a JavaScript module is excluded unless it is declared here. Todo 8's
+# password hashing calls a WebCrypto helper in this module.
+[[rules]]
+type = "ESModule"
+globs = ["**/*.js"]

@@ -29,6 +29,7 @@ data/
 
 # Cloudflare Workers build output and local emulation state.
 .wrangler/
+.worker-source/
 .python/
 python_modules/
 
