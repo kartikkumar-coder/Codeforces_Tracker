@@ -7,7 +7,7 @@ interface BackendHealthSnapshot {
   readonly healthyEpoch: number;
 }
 
-const DEFAULT_INTERVAL_MS = 3000;
+const DEFAULT_INTERVAL_MS = 60000;
 
 let snapshot: BackendHealthSnapshot = { status: 'unknown', healthyEpoch: 0 };
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -28,18 +28,33 @@ function emit(next: BackendHealthSnapshot): void {
   }
 }
 
-function scheduleNext(): void {
-  if (subscribers === 0) {
-    return;
-  }
+function clearTimer(): void {
   if (timer !== null) {
     clearTimeout(timer);
     timer = null;
   }
+}
+
+function scheduleNext(): void {
+  if (subscribers === 0 || document.hidden) {
+    clearTimer();
+    return;
+  }
+  clearTimer();
   timer = setTimeout(() => {
     timer = null;
     void probe();
   }, intervalMs);
+}
+
+function handleVisibilityChange(): void {
+  if (document.hidden) {
+    clearTimer();
+    return;
+  }
+  if (subscribers > 0) {
+    void probe();
+  }
 }
 
 async function probe(): Promise<void> {
@@ -70,14 +85,15 @@ export function subscribeBackendHealth(listener: () => void): () => void {
   listeners.add(listener);
   subscribers += 1;
   if (subscribers === 1) {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     void probe();
   }
   return () => {
     if (!listeners.delete(listener)) return;
     subscribers -= 1;
-    if (subscribers === 0 && timer !== null) {
-      clearTimeout(timer);
-      timer = null;
+    if (subscribers === 0) {
+      clearTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
   };
 }
@@ -91,10 +107,8 @@ export function configureBackendHealthInterval(nextIntervalMs: number): void {
 }
 
 export function resetBackendHealthForTests(): void {
-  if (timer !== null) {
-    clearTimeout(timer);
-    timer = null;
-  }
+  clearTimer();
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   listeners.clear();
   subscribers = 0;
   inFlight = false;
