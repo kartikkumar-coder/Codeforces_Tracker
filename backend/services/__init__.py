@@ -2,6 +2,7 @@
 from backend.services.cache import cache_service, CacheService
 from backend.services.cf_api import cf_api_service, CodeforcesAPIService, CodeforcesAPIError
 from backend.services.friends import friends_service, FriendsService
+from backend.services.pacing import AsyncioPacer, Pacer
 
 __all__ = [
     "cache_service",
@@ -11,4 +12,6 @@ __all__ = [
     "CodeforcesAPIError",
     "friends_service",
     "FriendsService",
+    "AsyncioPacer",
+    "Pacer",
 ]

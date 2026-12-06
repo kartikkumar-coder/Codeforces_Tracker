@@ -82,7 +82,7 @@ class CacheService:
             case bool() | int() | float() | None:
                 raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
 
-    def set(self, key: str, data: Dict[str, Any], ttl: Optional[int] = None) -> None:
+    def set(self, key: str, data: object, ttl: Optional[int] = None) -> None:
         """Set cached value with TTL."""
         if ttl is None:
             ttl = self.settings.cache_ttl

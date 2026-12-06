@@ -1,18 +1,15 @@
 """Codeforces API service for fetching user data."""
-import asyncio
 import json
 import logging
 import re
-from asyncio import sleep
-from contextvars import ContextVar
 from datetime import datetime
-from time import monotonic
 from typing import Any, Dict, Final, List, Optional
 
 import httpx
 
 from backend.config import get_settings
 from backend.services.cache import cache_service
+from backend.services.pacing import Pacer, get_global_pacer
 from backend.models import (
     CFUser,
     CFRatingChange,
@@ -22,11 +19,6 @@ from backend.models import (
 )
 
 logger = logging.getLogger(__name__)
-
-_paced_upstream_request: Final[ContextVar[bool]] = ContextVar(
-    "paced_upstream_request",
-    default=False,
-)
 
 # Codeforces answers HTTP 400 with a "not found" comment for unknown handles.
 _USER_NOT_FOUND_COMMENT: Final[re.Pattern[str]] = re.compile(
@@ -46,11 +38,10 @@ class CodeforcesAPIError(Exception):
 class CodeforcesAPIService:
     """Service for interacting with Codeforces API."""
 
-    def __init__(self) -> None:
+    def __init__(self, pacer: Pacer | None = None) -> None:
         self.settings = get_settings()
         self.client: Optional[httpx.AsyncClient] = None
-        self._pacing_lock = asyncio.Lock()
-        self._last_upstream_request_at: Optional[float] = None
+        self.pacer = pacer if pacer is not None else get_global_pacer()
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client."""
@@ -100,18 +91,8 @@ class CodeforcesAPIService:
 
         try:
             logger.debug(f"Requesting {url} with params: {params}")
-            if _paced_upstream_request.get():
-                async with self._pacing_lock:
-                    now = monotonic()
-                    if self._last_upstream_request_at is not None:
-                        elapsed = now - self._last_upstream_request_at
-                        remaining = self.settings.cf_api_min_request_interval - elapsed
-                        if remaining > 0:
-                            await sleep(remaining)
-                    self._last_upstream_request_at = monotonic()
-                    response = await client.get(url, params=params)
-            else:
-                response = await client.get(url, params=params)
+            await self.pacer.acquire()
+            response = await client.get(url, params=params)
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
             logger.error(f"HTTP error for {endpoint}: {e.response.status_code} - {e.response.text}")
@@ -301,13 +282,9 @@ class CodeforcesAPIService:
 
     async def get_user_stats(self, handle: str) -> UserStatsResponse:
         """Get comprehensive user stats (aggregated from multiple endpoints)."""
-        pacing_token = _paced_upstream_request.set(True)
-        try:
-            user = await self.get_user_info(handle)
-            submissions = await self.get_user_submissions(handle)
-            rating_history = await self.get_user_rating_history(handle)
-        finally:
-            _paced_upstream_request.reset(pacing_token)
+        user = await self.get_user_info(handle)
+        submissions = await self.get_user_submissions(handle)
+        rating_history = await self.get_user_rating_history(handle)
 
         # Calculate stats
         stats = self._calculate_stats(submissions, rating_history, user)
