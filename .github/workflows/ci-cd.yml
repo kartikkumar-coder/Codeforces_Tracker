@@ -172,7 +172,7 @@ jobs:
           pip install -r backend/requirements.txt
 
       - name: Verify backend imports
-        run: python -c "import backend; print('Backend imports OK')"
+        run: python -c "import main; print('Application imports OK')"
 
       - name: Upload backend artifacts
         uses: actions/upload-artifact@v4
