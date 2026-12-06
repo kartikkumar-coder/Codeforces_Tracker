@@ -1,8 +1,13 @@
 """SQLite service for application-level friend lists."""
-import sqlite3
 import time
 
 from backend.config import get_settings
+from backend.storage import (
+    Database,
+    InvalidDatabaseArgumentError,
+    SqliteDatabase,
+    row_as_int,
+)
 
 
 MAX_FRIENDS_PER_OWNER = 50
@@ -43,42 +48,64 @@ class FriendNotFoundError(Exception):
     """Raised when an owner does not store the requested friend."""
 
 
+class _FriendMissingError(Exception):
+    """Signal a missing friend while the surrounding transaction rolls back."""
+
+
 class FriendsService:
     """Persist one-directional application-level friend lists in SQLite."""
 
-    def __init__(self, db_path: str | None = None) -> None:
-        self.db_path = db_path or get_settings().db_path
+    def __init__(
+        self,
+        database: Database | str | None = None,
+        *,
+        db_path: str | None = None,
+    ) -> None:
+        self._database: Database | None = None
+        match database, db_path:
+            case None, None:
+                self.db_path = get_settings().db_path
+            case str() as path, None:
+                self.db_path = path
+            case None, str() as path:
+                self.db_path = path
+            case Database() as injected_database, None:
+                self.db_path = ""
+                self._database = injected_database
+            case str(), str():
+                raise InvalidDatabaseArgumentError(
+                    "Provide either a Database or one database path, not both."
+                )
+            case Database(), str():
+                raise InvalidDatabaseArgumentError(
+                    "Provide either a Database or one database path, not both."
+                )
+
+    @property
+    def database(self) -> Database:
+        """Return the injected database or one bound to the configured path."""
+        if self._database is not None:
+            return self._database
+        return SqliteDatabase(self.db_path)
 
     def init_db(self) -> None:
         """Create the dedicated friend table and index without touching cache data."""
-        connection = sqlite3.connect(self.db_path)
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute(_FRIENDS_TABLE_SQL)
-            connection.execute(_FRIENDS_INDEX_SQL)
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        with self.database.transaction(immediate=True) as database:
+            database.execute(_FRIENDS_TABLE_SQL)
+            database.execute(_FRIENDS_INDEX_SQL)
 
     def list_friend_handles(self, owner_handle: str) -> list[tuple[str, str]]:
         """List an owner's stored display handles and normalized keys."""
         owner_key = normalize_handle(owner_handle)
-        connection = sqlite3.connect(self.db_path)
-        try:
-            rows = connection.execute(
-                """
+        rows = self.database.fetch_all(
+            """
                 SELECT friend_handle, friend_handle_key
                 FROM friends
                 WHERE owner_handle = ?
                 ORDER BY created_at, rowid
                 """,
-                (owner_key,),
-            ).fetchall()
-        finally:
-            connection.close()
+            (owner_key,),
+        )
         return [(str(row[0]), str(row[1])) for row in rows]
 
     def add_friend(self, owner_handle: str, canonical_friend_handle: str) -> int:
@@ -86,30 +113,29 @@ class FriendsService:
         owner_key = normalize_handle(owner_handle)
         display_handle = canonical_friend_handle.strip()
         friend_key = normalize_handle(display_handle)
-        connection = sqlite3.connect(self.db_path)
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            duplicate = connection.execute(
+        with self.database.transaction(immediate=True) as database:
+            duplicate = database.fetch_one(
                 """
                 SELECT 1
                 FROM friends
                 WHERE owner_handle = ? AND friend_handle_key = ?
                 """,
                 (owner_key, friend_key),
-            ).fetchone()
+            )
             if duplicate is not None:
                 raise FriendAlreadyExistsError
 
-            count = int(
-                connection.execute(
+            count = row_as_int(
+                database.fetch_one(
                     "SELECT COUNT(*) FROM friends WHERE owner_handle = ?",
                     (owner_key,),
-                ).fetchone()[0]
+                ),
+                0,
             )
             if count >= MAX_FRIENDS_PER_OWNER:
                 raise FriendListFullError
 
-            connection.execute(
+            database.execute(
                 """
                 INSERT INTO friends (
                     owner_handle,
@@ -120,13 +146,7 @@ class FriendsService:
                 """,
                 (owner_key, display_handle, friend_key, time.time()),
             )
-            connection.commit()
             return count + 1
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
     def remove_friend(
         self,
@@ -136,41 +156,36 @@ class FriendsService:
         """Remove a normalized friend key and return its display handle and new size."""
         owner_key = normalize_handle(owner_handle)
         friend_key = normalize_handle(friend_handle)
-        connection = sqlite3.connect(self.db_path)
         try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                """
-                SELECT friend_handle
-                FROM friends
-                WHERE owner_handle = ? AND friend_handle_key = ?
-                """,
-                (owner_key, friend_key),
-            ).fetchone()
-            if row is None:
-                connection.rollback()
-                return None
+            with self.database.transaction(immediate=True) as database:
+                row = database.fetch_one(
+                    """
+                    SELECT friend_handle
+                    FROM friends
+                    WHERE owner_handle = ? AND friend_handle_key = ?
+                    """,
+                    (owner_key, friend_key),
+                )
+                if row is None:
+                    raise _FriendMissingError
 
-            connection.execute(
-                """
-                DELETE FROM friends
-                WHERE owner_handle = ? AND friend_handle_key = ?
-                """,
-                (owner_key, friend_key),
-            )
-            count = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM friends WHERE owner_handle = ?",
-                    (owner_key,),
-                ).fetchone()[0]
-            )
-            connection.commit()
-            return str(row[0]), count
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+                database.execute(
+                    """
+                    DELETE FROM friends
+                    WHERE owner_handle = ? AND friend_handle_key = ?
+                    """,
+                    (owner_key, friend_key),
+                )
+                count = row_as_int(
+                    database.fetch_one(
+                        "SELECT COUNT(*) FROM friends WHERE owner_handle = ?",
+                        (owner_key,),
+                    ),
+                    0,
+                )
+                return str(row[0]), count
+        except _FriendMissingError:
+            return None
 
 
 friends_service = FriendsService()
