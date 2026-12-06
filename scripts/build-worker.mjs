@@ -109,21 +109,27 @@ async function extractWheel(archive, targetDirectory) {
 }
 
 async function stageApplication() {
-  await rm(SOURCE_PATH, { recursive: true, force: true });
+  await rm(SOURCE_PATH, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   await mkdir(SOURCE_PATH, { recursive: true });
   await cp(path.join(ROOT, 'main.py'), path.join(SOURCE_PATH, 'main.py'));
   await cp(path.join(ROOT, 'backend'), path.join(SOURCE_PATH, 'backend'), {
     recursive: true,
-    filter: (source) => !source.includes(`${path.sep}__pycache__${path.sep}`) && !source.includes(`${path.sep}tests${path.sep}`) && !source.endsWith('requirements.txt'),
+    filter: (source) => {
+      const normalized = source.split(path.sep).join('/');
+      return !normalized.includes('/__pycache__/')
+        && !normalized.endsWith('/__pycache__')
+        && !normalized.includes('/tests/')
+        && !normalized.endsWith('/tests')
+        && !normalized.endsWith('requirements.txt');
+    },
   });
-  await cp(path.join(ROOT, 'worker.py'), path.join(SOURCE_PATH, 'worker.py'));
   await cp(path.join(ROOT, 'worker-crypto.js'), path.join(SOURCE_PATH, 'worker-crypto.js'));
 }
 
 async function vendorPackages() {
   const lock = await readFile(LOCK_PATH, 'utf8');
   const packages = parseLock(lock);
-  await rm(VENDOR_PATH, { recursive: true, force: true });
+  await rm(VENDOR_PATH, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   await mkdir(VENDOR_PATH, { recursive: true });
 
   for (const packageInfo of packages) {
