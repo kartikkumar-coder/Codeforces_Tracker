@@ -32,8 +32,8 @@ async def lifespan(app: FastAPI):
     logger.info(f"Environment: {settings.environment}")
 
     # Initialize database
-    cache_service.init_db()
-    friends_service.init_db()
+    await cache_service.init_db()
+    await friends_service.init_db()
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
 
@@ -120,13 +120,13 @@ async def api_version() -> APIResponse[dict]:
 @app.get("/api/cache/stats", response_model=APIResponse[dict])
 async def cache_stats() -> APIResponse[dict]:
     """Get cache statistics."""
-    return APIResponse(data=cache_service.get_stats())
+    return APIResponse(data=await cache_service.get_stats())
 
 
 @app.post("/api/cache/clear", response_model=APIResponse[dict])
 async def clear_cache() -> APIResponse[dict]:
     """Clear all cache entries."""
-    count = cache_service.clear()
+    count = await cache_service.clear()
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
 
 

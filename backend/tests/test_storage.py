@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import contextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,7 +29,7 @@ from backend.storage import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import AsyncIterator, Sequence
 
 
 class FakeBoundStatement(BoundStatement):
@@ -112,7 +112,7 @@ class FailingDatabase:
         self.rolled_back = False
         self.committed = False
 
-    def fetch_one(
+    async def fetch_one(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -120,7 +120,7 @@ class FailingDatabase:
         """Return no row without touching the failing write path."""
         return None
 
-    def fetch_all(
+    async def fetch_all(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -128,7 +128,7 @@ class FailingDatabase:
         """Return no rows without touching the failing write path."""
         return []
 
-    def execute(
+    async def execute(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -137,7 +137,7 @@ class FailingDatabase:
         self.write_attempted = True
         raise self.error
 
-    def execute_many(
+    async def execute_many(
         self,
         sql: str,
         params: Sequence[Sequence[SqlValue]] = (),
@@ -145,16 +145,16 @@ class FailingDatabase:
         """Return an empty execution result without writing."""
         return ExecutionResult(0)
 
-    def init_schema(self, statements: Sequence[str]) -> None:
+    async def init_schema(self, statements: Sequence[str]) -> None:
         """Accept schema initialization without writing."""
         return None
 
-    def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]:
+    async def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]:
         """Return no batch results without writing."""
         return []
 
-    @contextmanager
-    def transaction(self, immediate: bool = False) -> Iterator[Database]:
+    @asynccontextmanager
+    async def transaction(self, immediate: bool = False) -> AsyncIterator[Database]:
         """Record the transaction outcome while preserving the raised error."""
         try:
             yield self
@@ -165,36 +165,38 @@ class FailingDatabase:
             self.committed = True
 
 
-def test_sqlite_batch_commits_all_statements(tmp_path: Path) -> None:
+@pytest.mark.anyio
+async def test_sqlite_batch_commits_all_statements(tmp_path: Path) -> None:
     """A database batch writes every statement before returning."""
     database = SqliteDatabase(str(tmp_path / "batch.db"))
-    database.init_schema(("CREATE TABLE items (name TEXT NOT NULL)",))
+    await database.init_schema(("CREATE TABLE items (name TEXT NOT NULL)",))
 
-    results = database.batch(
+    results = await database.batch(
         (
             Statement("INSERT INTO items (name) VALUES (?)", ("first",)),
             Statement("INSERT INTO items (name) VALUES (?)", ("second",)),
         )
     )
-    rows = database.fetch_all("SELECT name FROM items ORDER BY name")
+    rows = await database.fetch_all("SELECT name FROM items ORDER BY name")
 
     assert [result.rowcount for result in results] == [1, 1]
     assert [row["name"] for row in rows] == ["first", "second"]
 
 
-def test_sqlite_batch_rolls_back_when_a_statement_fails(tmp_path: Path) -> None:
+@pytest.mark.anyio
+async def test_sqlite_batch_rolls_back_when_a_statement_fails(tmp_path: Path) -> None:
     """A failed batch leaves none of its writes committed."""
     database = SqliteDatabase(str(tmp_path / "batch-rollback.db"))
-    database.init_schema(("CREATE TABLE items (name TEXT NOT NULL UNIQUE)",))
+    await database.init_schema(("CREATE TABLE items (name TEXT NOT NULL UNIQUE)",))
 
     with pytest.raises(sqlite3.IntegrityError):
-        database.batch(
+        await database.batch(
             (
                 Statement("INSERT INTO items (name) VALUES (?)", ("first",)),
                 Statement("INSERT INTO items (name) VALUES (?)", ("first",)),
             )
         )
-    rows = database.fetch_all("SELECT name FROM items")
+    rows = await database.fetch_all("SELECT name FROM items")
 
     assert rows == []
 
@@ -215,13 +217,14 @@ def test_request_environment_is_reachable_through_the_context() -> None:
         reset_request_environment(token)
 
 
-def test_cache_service_surfaces_database_write_failures() -> None:
+@pytest.mark.anyio
+async def test_cache_service_surfaces_database_write_failures() -> None:
     """A failed write reaches the caller and rolls back its transaction."""
     database = FailingDatabase()
     service = CacheService(database)
 
     with pytest.raises(DatabaseWriteError) as raised:
-        service.set("key", {"value": 42})
+        await service.set("key", {"value": 42})
 
     assert raised.value is database.error
     assert database.write_attempted is True

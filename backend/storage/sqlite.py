@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing, contextmanager
+from contextlib import asynccontextmanager, closing
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from backend.storage.protocol import Database, ExecutionResult, Row, SqlValue, Statement
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import AsyncIterator, Sequence
 
 
 class SqliteDatabase:
@@ -30,7 +30,7 @@ class SqliteDatabase:
         connection.row_factory = sqlite3.Row
         return connection
 
-    def fetch_one(
+    async def fetch_one(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -43,7 +43,7 @@ class SqliteDatabase:
         with closing(self._connect()) as connection:
             return connection.execute(sql, tuple(params)).fetchone()
 
-    def fetch_all(
+    async def fetch_all(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -58,7 +58,7 @@ class SqliteDatabase:
             rows = connection.execute(sql, tuple(params)).fetchall()
             return rows
 
-    def execute(
+    async def execute(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
@@ -71,7 +71,7 @@ class SqliteDatabase:
         with closing(self._connect()) as connection:
             return self._execute(connection, sql, params, commit=True)
 
-    def execute_many(
+    async def execute_many(
         self,
         sql: str,
         params: Sequence[Sequence[SqlValue]] = (),
@@ -84,7 +84,7 @@ class SqliteDatabase:
         with closing(self._connect()) as connection:
             return self._execute_many(connection, sql, params, commit=True)
 
-    def init_schema(self, statements: Sequence[str]) -> None:
+    async def init_schema(self, statements: Sequence[str]) -> None:
         """Create schema objects and commit them as one operation."""
         active = self._active_connection.get()
         if active is not None:
@@ -97,7 +97,7 @@ class SqliteDatabase:
                 connection.execute(statement)
             connection.commit()
 
-    def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]:
+    async def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]:
         """Execute statements atomically in one SQLite transaction."""
         active = self._active_connection.get()
         if active is not None:
@@ -119,8 +119,8 @@ class SqliteDatabase:
                 connection.rollback()
             connection.close()
 
-    @contextmanager
-    def transaction(self, immediate: bool = False) -> Iterator[Database]:
+    @asynccontextmanager
+    async def transaction(self, immediate: bool = False) -> AsyncIterator[Database]:
         """Run a group of operations in one SQLite transaction."""
         connection = self._connect()
         token = self._active_connection.set(connection)

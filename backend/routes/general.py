@@ -124,7 +124,7 @@ async def get_problem(
 async def get_cache_stats() -> APIResponse[dict]:
     """Get cache statistics."""
     from backend.services.cache import cache_service
-    stats = cache_service.get_stats()
+    stats = await cache_service.get_stats()
     return APIResponse(data=stats)
 
 
@@ -136,7 +136,7 @@ async def get_cache_stats() -> APIResponse[dict]:
 async def clear_cache() -> APIResponse[dict]:
     """Clear all cache entries."""
     from backend.services.cache import cache_service
-    count = cache_service.clear()
+    count = await cache_service.clear()
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
 
 
@@ -148,5 +148,5 @@ async def clear_cache() -> APIResponse[dict]:
 async def cleanup_cache() -> APIResponse[dict]:
     """Remove expired cache entries."""
     from backend.services.cache import cache_service
-    count = cache_service.cleanup_expired()
+    count = await cache_service.cleanup_expired()
     return APIResponse(data={"removed_entries": count}, message=f"Removed {count} expired cache entries")

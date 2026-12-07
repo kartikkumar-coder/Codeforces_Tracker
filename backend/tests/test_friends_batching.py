@@ -1,11 +1,9 @@
 """Regression tests for batched application-level friend resolution."""
-import asyncio
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
-import anyio
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -84,8 +82,8 @@ def _codeforces_profile(handle: str) -> dict[str, Any]:
     }
 
 
-@contextmanager
-def _mock_codeforces(stub: CodeforcesBatchStub) -> Iterator[None]:
+@asynccontextmanager
+async def _mock_codeforces(stub: CodeforcesBatchStub) -> AsyncIterator[None]:
     """Install an in-memory Codeforces transport on the shared API service."""
     original_client = cf_api_service.client
     client = httpx.AsyncClient(transport=httpx.MockTransport(stub.handle_request))
@@ -93,7 +91,7 @@ def _mock_codeforces(stub: CodeforcesBatchStub) -> Iterator[None]:
     try:
         yield
     finally:
-        asyncio.run(client.aclose())
+        await client.aclose()
         cf_api_service.client = original_client
 
 
@@ -112,19 +110,20 @@ def _api_client(
 
 
 @pytest.fixture
-def isolated_cache(
+async def isolated_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> CacheService:
     """Use an isolated cache large enough to retain the complete friend batch."""
     service = CacheService(str(tmp_path / "batch-cache.db"))
     service.settings = service.settings.model_copy(update={"cache_max_size": 100})
-    service.init_db()
+    await service.init_db()
     monkeypatch.setattr(cf_api_module, "cache_service", service)
     return service
 
 
-def test_five_friends_resolve_in_one_batched_upstream_request(
+@pytest.mark.anyio
+async def test_five_friends_resolve_in_one_batched_upstream_request(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
@@ -132,11 +131,11 @@ def test_five_friends_resolve_in_one_batched_upstream_request(
     """Five cold-cache friends resolve with one request carrying every handle."""
     handles = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]
     for handle in handles:
-        friends_service.add_friend("tourist", handle)
+        await friends_service.add_friend("tourist", handle)
     stub = CodeforcesBatchStub({handle.lower(): handle for handle in handles})
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 200
@@ -163,7 +162,8 @@ def test_five_friends_resolve_in_one_batched_upstream_request(
         pytest.param(200, id="http-200-failed"),
     ],
 )
-def test_one_invalid_friend_isolates_without_losing_other_friends(
+@pytest.mark.anyio
+async def test_one_invalid_friend_isolates_without_losing_other_friends(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
@@ -172,7 +172,7 @@ def test_one_invalid_friend_isolates_without_losing_other_friends(
     """Either Codeforces failure shape isolates one bad handle in two requests."""
     handles = ["Alpha", "Beta", "MissingUser", "Delta", "Epsilon"]
     for handle in handles:
-        friends_service.add_friend("tourist", handle)
+        await friends_service.add_friend("tourist", handle)
     profiles = {
         handle.lower(): handle
         for handle in handles
@@ -181,7 +181,7 @@ def test_one_invalid_friend_isolates_without_losing_other_friends(
     stub = CodeforcesBatchStub(profiles, invalid_status=invalid_status)
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 200
@@ -209,7 +209,8 @@ def test_one_invalid_friend_isolates_without_losing_other_friends(
     ] == ["Alpha", "Beta", "Delta", "Epsilon"]
 
 
-def test_second_friend_list_get_uses_the_batch_cache(
+@pytest.mark.anyio
+async def test_second_friend_list_get_uses_the_batch_cache(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
@@ -217,11 +218,11 @@ def test_second_friend_list_get_uses_the_batch_cache(
     """A repeated friend-list GET performs no additional upstream request."""
     handles = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]
     for handle in handles:
-        friends_service.add_friend("tourist", handle)
+        await friends_service.add_friend("tourist", handle)
     stub = CodeforcesBatchStub({handle.lower(): handle for handle in handles})
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             first = client.get("/api/user/tourist/friends")
             second = client.get("/api/user/tourist/friends")
 
@@ -231,24 +232,26 @@ def test_second_friend_list_get_uses_the_batch_cache(
     assert second.json() == first.json()
 
 
-def test_friend_list_propagates_codeforces_rate_limit(
+@pytest.mark.anyio
+async def test_friend_list_propagates_codeforces_rate_limit(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Codeforces 429 fails the friend list instead of degrading it."""
-    friends_service.add_friend("tourist", "Alpha")
+    await friends_service.add_friend("tourist", "Alpha")
     stub = CodeforcesBatchStub({"alpha": "Alpha"}, rate_limit_status=429)
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 429
     assert len(stub.requests) == 1
 
 
-def test_friend_list_propagates_rate_limit_from_failed_200_response(
+@pytest.mark.anyio
+async def test_friend_list_propagates_rate_limit_from_failed_200_response(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
@@ -256,30 +259,31 @@ def test_friend_list_propagates_rate_limit_from_failed_200_response(
     """A failed HTTP 200 rate limit fails without fanning out over the friend list."""
     handles = [f"Friend{index}" for index in range(50)]
     for handle in handles:
-        friends_service.add_friend("tourist", handle)
+        await friends_service.add_friend("tourist", handle)
     stub = CodeforcesBatchStub({}, rate_limit_status=200)
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 429
     assert len(stub.requests) == 1
 
 
-def test_batched_user_populates_the_compatible_single_handle_cache(
+@pytest.mark.anyio
+async def test_batched_user_populates_the_compatible_single_handle_cache(
     friends_service: FriendsService,
     isolated_cache: CacheService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A batched user remains readable through the existing single-handle method."""
-    friends_service.add_friend("tourist", "Alpha")
+    await friends_service.add_friend("tourist", "Alpha")
     stub = CodeforcesBatchStub({"alpha": "Alpha"})
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces(stub):
+        async with _mock_codeforces(stub):
             response = client.get("/api/user/tourist/friends")
-            user = anyio.run(cf_api_service.get_user_info, "Alpha")
+            user = await cf_api_service.get_user_info("Alpha")
 
     assert response.status_code == 200
     assert isinstance(user, CFUser)

@@ -138,7 +138,7 @@ async def get_user_friends(
 ) -> APIResponse[FriendListResponse]:
     """Get an owner's application-level friend list."""
     owner_key = _owner_key(handle)
-    stored_handles = friends_service.list_friend_handles(owner_key)
+    stored_handles = await friends_service.list_friend_handles(owner_key)
     entries: List[FriendListEntry] = []
 
     if stored_handles:
@@ -202,7 +202,7 @@ async def add_user_friend(
         raise HTTPException(status_code=error.status_code, detail=error.args[0])
 
     try:
-        count = friends_service.add_friend(owner_key, user.handle)
+        count = await friends_service.add_friend(owner_key, user.handle)
     except FriendAlreadyExistsError:
         raise HTTPException(
             status_code=409,
@@ -240,7 +240,7 @@ async def remove_user_friend(
 ) -> APIResponse[FriendRemovalResponse]:
     """Remove a handle from an owner's application-level friend list."""
     owner_key = _owner_key(handle)
-    removal = friends_service.remove_friend(owner_key, request.friend_handle)
+    removal = await friends_service.remove_friend(owner_key, request.friend_handle)
     if removal is None:
         raise HTTPException(
             status_code=404,

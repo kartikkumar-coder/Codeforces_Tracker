@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol, overload, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from contextlib import AbstractContextManager
+    from contextlib import AbstractAsyncContextManager
 
 SqlValue = str | int | float | bool | bytes | None
 
@@ -77,34 +77,34 @@ def row_as_int(row: Row | None, key: int | str) -> int:
 class Database(Protocol):
     """The storage operations required by backend services."""
 
-    def fetch_one(
+    async def fetch_one(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
     ) -> Row | None: ...
 
-    def fetch_all(
+    async def fetch_all(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
     ) -> list[Row]: ...
 
-    def execute(
+    async def execute(
         self,
         sql: str,
         params: Sequence[SqlValue] = (),
     ) -> ExecutionResult: ...
 
-    def execute_many(
+    async def execute_many(
         self,
         sql: str,
         params: Sequence[Sequence[SqlValue]] = (),
     ) -> ExecutionResult: ...
 
-    def init_schema(self, statements: Sequence[str]) -> None: ...
+    async def init_schema(self, statements: Sequence[str]) -> None: ...
 
-    def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]: ...
+    async def batch(self, statements: Sequence[Statement]) -> list[ExecutionResult]: ...
 
-    def transaction(self, immediate: bool = False) -> AbstractContextManager[Database]:
-        """Return a transaction scope whose writes commit or roll back together."""
+    def transaction(self, immediate: bool = False) -> AbstractAsyncContextManager[Database]:
+        """Return an async transaction scope whose writes commit or roll back together."""
         ...

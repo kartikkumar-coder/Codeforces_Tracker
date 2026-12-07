@@ -80,7 +80,7 @@ class CodeforcesAPIService:
 
         # Check cache first
         if use_cache:
-            cached = cache_service.get(cache_key)
+            cached = await cache_service.get(cache_key)
             if cached is not None:
                 logger.debug(f"Cache hit for {endpoint}")
                 return cached
@@ -142,7 +142,7 @@ class CodeforcesAPIService:
 
         # Cache the result
         if use_cache:
-            cache_service.set(cache_key, result)
+            await cache_service.set(cache_key, result)
 
         return result
 
@@ -161,7 +161,9 @@ class CodeforcesAPIService:
         misses: List[str] = []
 
         for handle in normalized_handles:
-            cached = cache_service.get(self._build_cache_key("user.info", {"handles": handle}))
+            cached = await cache_service.get(
+                self._build_cache_key("user.info", {"handles": handle})
+            )
             if cached is None:
                 misses.append(handle)
             elif cached:
@@ -174,7 +176,7 @@ class CodeforcesAPIService:
                 "user.info.batch",
                 {"handles": ";".join(normalized_handles)},
             )
-            cached_batch = cache_service.get(batch_key)
+            cached_batch = await cache_service.get(batch_key)
             if cached_batch is not None:
                 for raw_user in cached_batch.get("users", []):
                     returned_handle = str(raw_user.get("handle", "")).lower()
@@ -239,12 +241,12 @@ class CodeforcesAPIService:
             for handle, raw_user in raw_users.items():
                 single_value: Any = [raw_user]
                 single_key = self._build_cache_key("user.info", {"handles": handle})
-                cache_service.set(single_key, single_value)
+                await cache_service.set(single_key, single_value)
             for handle in unresolved:
                 unresolved_value: Any = []
                 single_key = self._build_cache_key("user.info", {"handles": handle})
-                cache_service.set(single_key, unresolved_value)
-            cache_service.set(batch_key, {"users": list(raw_users.values())})
+                await cache_service.set(single_key, unresolved_value)
+            await cache_service.set(batch_key, {"users": list(raw_users.values())})
 
         users: Dict[str, Optional[CFUser]] = {}
         for handle in normalized_handles:

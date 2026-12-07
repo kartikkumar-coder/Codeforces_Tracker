@@ -64,13 +64,13 @@ class CacheService:
             return self._database
         return SqliteDatabase(self.db_path)
 
-    def init_db(self) -> None:
+    async def init_db(self) -> None:
         """Initialize the cache database."""
-        self.database.init_schema((_CACHE_SCHEMA_SQL, _CACHE_INDEX_SQL))
+        await self.database.init_schema((_CACHE_SCHEMA_SQL, _CACHE_INDEX_SQL))
 
-    def get(self, key: str) -> Any:
+    async def get(self, key: str) -> Any:
         """Get cached value by key if not expired."""
-        row = self.database.fetch_one(
+        row = await self.database.fetch_one(
             "SELECT data, expires_at FROM cache WHERE key = ? AND expires_at > ?",
             (key, time.time()),
         )
@@ -82,21 +82,21 @@ class CacheService:
             case bool() | int() | float() | None:
                 raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
 
-    def set(self, key: str, data: object, ttl: Optional[int] = None) -> None:
+    async def set(self, key: str, data: object, ttl: Optional[int] = None) -> None:
         """Set cached value with TTL."""
         if ttl is None:
             ttl = self.settings.cache_ttl
-        with self.database.transaction() as database:
-            database.execute(
+        async with self.database.transaction() as database:
+            await database.execute(
                 "INSERT OR REPLACE INTO cache (key, data, expires_at) VALUES (?, ?, ?)",
                 (key, json.dumps(data), time.time() + ttl),
             )
             row_count = row_as_int(
-                database.fetch_one("SELECT COUNT(*) FROM cache"),
+                await database.fetch_one("SELECT COUNT(*) FROM cache"),
                 0,
             )
             if row_count > self.settings.cache_max_size:
-                database.execute(
+                await database.execute(
                     """
                     DELETE FROM cache
                     WHERE key IN (
@@ -108,30 +108,33 @@ class CacheService:
                     (row_count - self.settings.cache_max_size,),
                 )
 
-    def delete(self, key: str) -> bool:
+    async def delete(self, key: str) -> bool:
         """Delete cached value by key."""
-        result = self.database.execute("DELETE FROM cache WHERE key = ?", (key,))
+        result = await self.database.execute("DELETE FROM cache WHERE key = ?", (key,))
         return result.rowcount > 0
 
-    def clear(self) -> int:
+    async def clear(self) -> int:
         """Clear all cached values."""
-        result = self.database.execute("DELETE FROM cache")
+        result = await self.database.execute("DELETE FROM cache")
         return result.rowcount
 
-    def cleanup_expired(self) -> int:
+    async def cleanup_expired(self) -> int:
         """Remove expired cache entries."""
-        result = self.database.execute("DELETE FROM cache WHERE expires_at <= ?", (time.time(),))
+        result = await self.database.execute(
+            "DELETE FROM cache WHERE expires_at <= ?",
+            (time.time(),),
+        )
         return result.rowcount
 
-    def get_stats(self) -> Dict[str, Any]:
+    async def get_stats(self) -> Dict[str, Any]:
         """Get cache statistics."""
-        with self.database.transaction() as database:
+        async with self.database.transaction() as database:
             total = row_as_int(
-                database.fetch_one("SELECT COUNT(*) as count FROM cache"),
+                await database.fetch_one("SELECT COUNT(*) as count FROM cache"),
                 "count",
             )
             expired = row_as_int(
-                database.fetch_one(
+                await database.fetch_one(
                     "SELECT COUNT(*) as count FROM cache WHERE expires_at <= ?",
                     (time.time(),),
                 ),

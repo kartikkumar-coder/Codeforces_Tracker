@@ -169,7 +169,7 @@ def test_cached_stats_result_does_not_consume_the_pacing_wait(
             # The subject of this test is the cache hit, so seed the profile:
             # every upstream request is paced unconditionally now, and a cache
             # hit must not consume a slot.
-            cache_service.set(
+            await cache_service.set(
                 pacing_service._build_cache_key("user.info", {"handles": "Tourist"}),
                 [{"handle": "Tourist"}],
             )

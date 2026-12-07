@@ -1,8 +1,7 @@
 """Regression tests for the application-level friend list."""
-import asyncio
 import sqlite3
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 import httpx
@@ -20,8 +19,8 @@ from backend.services.friends import (
 from main import app
 
 
-@contextmanager
-def _mock_codeforces(profiles: Mapping[str, str]) -> Iterator[None]:
+@asynccontextmanager
+async def _mock_codeforces(profiles: Mapping[str, str]) -> AsyncIterator[None]:
     """Serve Codeforces user lookups from an in-memory transport."""
     original_client = cf_api_service.client
 
@@ -43,12 +42,12 @@ def _mock_codeforces(profiles: Mapping[str, str]) -> Iterator[None]:
     try:
         yield
     finally:
-        asyncio.run(client.aclose())
+        await client.aclose()
         cf_api_service.client = original_client
 
 
-@contextmanager
-def _mock_codeforces_bad_request() -> Iterator[None]:
+@asynccontextmanager
+async def _mock_codeforces_bad_request() -> AsyncIterator[None]:
     """Serve the HTTP 400 shape Codeforces returns for a handle that does not exist."""
     original_client = cf_api_service.client
 
@@ -66,7 +65,7 @@ def _mock_codeforces_bad_request() -> Iterator[None]:
     try:
         yield
     finally:
-        asyncio.run(client.aclose())
+        await client.aclose()
         cf_api_service.client = original_client
 
 
@@ -84,7 +83,8 @@ def _api_client(
         client.close()
 
 
-def test_friends_schema_init_is_idempotent_and_preserves_cache_rows(
+@pytest.mark.anyio
+async def test_friends_schema_init_is_idempotent_and_preserves_cache_rows(
     tmp_path: Path,
 ) -> None:
     """Friend schema initialization is repeatable and leaves cache data intact."""
@@ -100,8 +100,8 @@ def test_friends_schema_init_is_idempotent_and_preserves_cache_rows(
         connection.commit()
 
     service = FriendsService(str(db_path))
-    service.init_db()
-    service.init_db()
+    await service.init_db()
+    await service.init_db()
 
     with sqlite3.connect(db_path) as connection:
         cache_row = connection.execute(
@@ -115,41 +115,44 @@ def test_friends_schema_init_is_idempotent_and_preserves_cache_rows(
     assert friend_table == ("friends",)
 
 
-def test_friends_are_case_insensitive_and_one_directional_per_owner(
+@pytest.mark.anyio
+async def test_friends_are_case_insensitive_and_one_directional_per_owner(
     friends_service: FriendsService,
 ) -> None:
     """Normalized keys prevent duplicates without creating a reverse edge."""
-    assert friends_service.add_friend("Tourist", "Petr") == 1
+    assert await friends_service.add_friend("Tourist", "Petr") == 1
 
     with pytest.raises(FriendAlreadyExistsError):
-        friends_service.add_friend("tourist", "PETR")
+        await friends_service.add_friend("tourist", "PETR")
 
-    assert friends_service.list_friend_handles("Tourist") == [("Petr", "petr")]
-    assert friends_service.list_friend_handles("Petr") == []
+    assert await friends_service.list_friend_handles("Tourist") == [("Petr", "petr")]
+    assert await friends_service.list_friend_handles("Petr") == []
 
 
-def test_friends_service_rejects_entries_over_the_fifty_item_cap(
+@pytest.mark.anyio
+async def test_friends_service_rejects_entries_over_the_fifty_item_cap(
     friends_service: FriendsService,
 ) -> None:
     """The fifty-first insert fails without writing a partial row."""
     for index in range(50):
-        friends_service.add_friend("owner", f"friend_{index}")
+        await friends_service.add_friend("owner", f"friend_{index}")
 
     with pytest.raises(FriendListFullError):
-        friends_service.add_friend("owner", "friend_50")
+        await friends_service.add_friend("owner", "friend_50")
 
-    stored = friends_service.list_friend_handles("owner")
+    stored = await friends_service.list_friend_handles("owner")
     assert len(stored) == 50
     assert ("friend_50", "friend_50") not in stored
 
 
-def test_friends_api_add_persists_codeforces_canonical_handle(
+@pytest.mark.anyio
+async def test_friends_api_add_persists_codeforces_canonical_handle(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """POST stores Codeforces spelling with a normalized identity key."""
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({"petr": "Petr"}):
+        async with _mock_codeforces({"petr": "Petr"}):
             response = client.post(
                 "/api/user/Tourist/friends",
                 json={"friend_handle": " petr "},
@@ -163,10 +166,11 @@ def test_friends_api_add_persists_codeforces_canonical_handle(
     assert data["friend"]["user"]["handle"] == "Petr"
     assert data["count"] == 1
     assert data["limit"] == 50
-    assert friends_service.list_friend_handles("tourist") == [("Petr", "petr")]
+    assert await friends_service.list_friend_handles("tourist") == [("Petr", "petr")]
 
 
-def test_friends_api_returns_full_resolved_profile_fields(
+@pytest.mark.anyio
+async def test_friends_api_returns_full_resolved_profile_fields(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -195,7 +199,7 @@ def test_friends_api_returns_full_resolved_profile_fields(
         return {"petr": CFUser.model_validate(profile)}
 
     monkeypatch.setattr(cf_api_service, "get_users_info", get_users_info)
-    friends_service.add_friend("tourist", "Petr")
+    await friends_service.add_friend("tourist", "Petr")
 
     with _api_client(friends_service, monkeypatch) as client:
         response = client.get("/api/user/tourist/friends")
@@ -207,32 +211,34 @@ def test_friends_api_returns_full_resolved_profile_fields(
     assert lookup_calls == [["petr"]]
 
 
-def test_friends_api_rejects_duplicate_without_mutation(
+@pytest.mark.anyio
+async def test_friends_api_rejects_duplicate_without_mutation(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A case-variant duplicate returns conflict and leaves the list unchanged."""
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({"petr": "Petr"}):
+        async with _mock_codeforces({"petr": "Petr"}):
             first = client.post("/api/user/tourist/friends", json={"friend_handle": "petr"})
             duplicate = client.post("/api/user/tourist/friends", json={"friend_handle": "PETR"})
 
     assert first.status_code == 201
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"] == "Friend is already in this application-level list."
-    assert friends_service.list_friend_handles("tourist") == [("Petr", "petr")]
+    assert await friends_service.list_friend_handles("tourist") == [("Petr", "petr")]
 
 
-def test_friends_api_cap_returns_conflict_without_mutation(
+@pytest.mark.anyio
+async def test_friends_api_cap_returns_conflict_without_mutation(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Adding beyond the cap returns conflict and writes no new edge."""
     for index in range(50):
-        friends_service.add_friend("tourist", f"friend_{index}")
+        await friends_service.add_friend("tourist", f"friend_{index}")
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({"friend_50": "Friend50"}):
+        async with _mock_codeforces({"friend_50": "Friend50"}):
             response = client.post(
                 "/api/user/tourist/friends",
                 json={"friend_handle": "friend_50"},
@@ -242,18 +248,19 @@ def test_friends_api_cap_returns_conflict_without_mutation(
     assert response.json()["detail"] == (
         "Friend list limit reached (50). Remove a friend before adding another."
     )
-    stored = friends_service.list_friend_handles("tourist")
+    stored = await friends_service.list_friend_handles("tourist")
     assert len(stored) == 50
     assert ("Friend50", "friend_50") not in stored
 
 
-def test_friends_api_does_not_store_a_handle_missing_from_codeforces(
+@pytest.mark.anyio
+async def test_friends_api_does_not_store_a_handle_missing_from_codeforces(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Codeforces 404 rejects the mutation without storing the handle."""
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({}):
+        async with _mock_codeforces({}):
             response = client.post(
                 "/api/user/tourist/friends",
                 json={"friend_handle": "missing_user"},
@@ -261,16 +268,17 @@ def test_friends_api_does_not_store_a_handle_missing_from_codeforces(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Codeforces user not found."
-    assert friends_service.list_friend_handles("tourist") == []
+    assert await friends_service.list_friend_handles("tourist") == []
 
 
-def test_friends_api_maps_codeforces_bad_request_to_not_found(
+@pytest.mark.anyio
+async def test_friends_api_maps_codeforces_bad_request_to_not_found(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Codeforces answers HTTP 400 for a missing handle; the route maps it to 404."""
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces_bad_request():
+        async with _mock_codeforces_bad_request():
             response = client.post(
                 "/api/user/tourist/friends",
                 json={"friend_handle": "missing_user"},
@@ -278,18 +286,19 @@ def test_friends_api_maps_codeforces_bad_request_to_not_found(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Codeforces user not found."
-    assert friends_service.list_friend_handles("tourist") == []
+    assert await friends_service.list_friend_handles("tourist") == []
 
 
-def test_friends_api_keeps_handles_unresolved_when_codeforces_rejects_the_lookup(
+@pytest.mark.anyio
+async def test_friends_api_keeps_handles_unresolved_when_codeforces_rejects_the_lookup(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stored handle rejected with HTTP 400 stays listed as unresolved."""
-    friends_service.add_friend("tourist", "MissingUser")
+    await friends_service.add_friend("tourist", "MissingUser")
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces_bad_request():
+        async with _mock_codeforces_bad_request():
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 200
@@ -300,12 +309,13 @@ def test_friends_api_keeps_handles_unresolved_when_codeforces_rejects_the_lookup
     ]
 
 
-def test_friends_api_remove_is_case_insensitive_and_missing_is_404(
+@pytest.mark.anyio
+async def test_friends_api_remove_is_case_insensitive_and_missing_is_404(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """DELETE removes a case-variant match and reports a missing edge as 404."""
-    friends_service.add_friend("tourist", "Petr")
+    await friends_service.add_friend("tourist", "Petr")
 
     with _api_client(friends_service, monkeypatch) as client:
         removed = client.request(
@@ -328,18 +338,19 @@ def test_friends_api_remove_is_case_insensitive_and_missing_is_404(
     }
     assert missing.status_code == 404
     assert missing.json()["detail"] == "Friend is not in this application-level list."
-    assert friends_service.list_friend_handles("tourist") == []
+    assert await friends_service.list_friend_handles("tourist") == []
 
 
-def test_friends_api_keeps_unresolved_handles_in_the_list(
+@pytest.mark.anyio
+async def test_friends_api_keeps_unresolved_handles_in_the_list(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stored handle that is missing on Codeforces remains counted as unresolved."""
-    friends_service.add_friend("tourist", "MissingUser")
+    await friends_service.add_friend("tourist", "MissingUser")
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({}):
+        async with _mock_codeforces({}):
             response = client.get("/api/user/tourist/friends")
 
     assert response.status_code == 200
@@ -350,15 +361,16 @@ def test_friends_api_keeps_unresolved_handles_in_the_list(
     ]
 
 
-def test_friends_api_reports_and_removes_an_unresolved_handle(
+@pytest.mark.anyio
+async def test_friends_api_reports_and_removes_an_unresolved_handle(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unresolved stored handle is listed without a profile and can be removed."""
-    friends_service.add_friend("tourist", "MissingUser")
+    await friends_service.add_friend("tourist", "MissingUser")
 
     with _api_client(friends_service, monkeypatch) as client:
-        with _mock_codeforces({}):
+        async with _mock_codeforces({}):
             response = client.get("/api/user/tourist/friends")
         removed = client.request(
             "DELETE",
@@ -379,7 +391,8 @@ def test_friends_api_reports_and_removes_an_unresolved_handle(
     }
 
 
-def test_friends_api_validates_request_body_and_rejects_self_add(
+@pytest.mark.anyio
+async def test_friends_api_validates_request_body_and_rejects_self_add(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -414,16 +427,17 @@ def test_friends_api_validates_request_body_and_rejects_self_add(
         "A handle cannot be added to its own application-level friend list."
     )
     assert lookup_count == 0
-    assert friends_service.list_friend_handles("tourist") == []
+    assert await friends_service.list_friend_handles("tourist") == []
 
 
-def test_friends_api_resolves_the_list_with_one_batched_lookup(
+@pytest.mark.anyio
+async def test_friends_api_resolves_the_list_with_one_batched_lookup(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The list route resolves every stored friend through one batched lookup."""
-    friends_service.add_friend("tourist", "Alpha")
-    friends_service.add_friend("tourist", "Beta")
+    await friends_service.add_friend("tourist", "Alpha")
+    await friends_service.add_friend("tourist", "Beta")
     lookup_calls: list[list[str]] = []
 
     async def get_users_info(handles: list[str]) -> dict[str, CFUser]:

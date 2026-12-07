@@ -88,16 +88,16 @@ class FriendsService:
             return self._database
         return SqliteDatabase(self.db_path)
 
-    def init_db(self) -> None:
+    async def init_db(self) -> None:
         """Create the dedicated friend table and index without touching cache data."""
-        with self.database.transaction(immediate=True) as database:
-            database.execute(_FRIENDS_TABLE_SQL)
-            database.execute(_FRIENDS_INDEX_SQL)
+        async with self.database.transaction(immediate=True) as database:
+            await database.execute(_FRIENDS_TABLE_SQL)
+            await database.execute(_FRIENDS_INDEX_SQL)
 
-    def list_friend_handles(self, owner_handle: str) -> list[tuple[str, str]]:
+    async def list_friend_handles(self, owner_handle: str) -> list[tuple[str, str]]:
         """List an owner's stored display handles and normalized keys."""
         owner_key = normalize_handle(owner_handle)
-        rows = self.database.fetch_all(
+        rows = await self.database.fetch_all(
             """
                 SELECT friend_handle, friend_handle_key
                 FROM friends
@@ -108,13 +108,13 @@ class FriendsService:
         )
         return [(str(row[0]), str(row[1])) for row in rows]
 
-    def add_friend(self, owner_handle: str, canonical_friend_handle: str) -> int:
+    async def add_friend(self, owner_handle: str, canonical_friend_handle: str) -> int:
         """Add a canonical friend handle and return the owner's new list size."""
         owner_key = normalize_handle(owner_handle)
         display_handle = canonical_friend_handle.strip()
         friend_key = normalize_handle(display_handle)
-        with self.database.transaction(immediate=True) as database:
-            duplicate = database.fetch_one(
+        async with self.database.transaction(immediate=True) as database:
+            duplicate = await database.fetch_one(
                 """
                 SELECT 1
                 FROM friends
@@ -126,7 +126,7 @@ class FriendsService:
                 raise FriendAlreadyExistsError
 
             count = row_as_int(
-                database.fetch_one(
+                await database.fetch_one(
                     "SELECT COUNT(*) FROM friends WHERE owner_handle = ?",
                     (owner_key,),
                 ),
@@ -135,7 +135,7 @@ class FriendsService:
             if count >= MAX_FRIENDS_PER_OWNER:
                 raise FriendListFullError
 
-            database.execute(
+            await database.execute(
                 """
                 INSERT INTO friends (
                     owner_handle,
@@ -148,7 +148,7 @@ class FriendsService:
             )
             return count + 1
 
-    def remove_friend(
+    async def remove_friend(
         self,
         owner_handle: str,
         friend_handle: str,
@@ -157,8 +157,8 @@ class FriendsService:
         owner_key = normalize_handle(owner_handle)
         friend_key = normalize_handle(friend_handle)
         try:
-            with self.database.transaction(immediate=True) as database:
-                row = database.fetch_one(
+            async with self.database.transaction(immediate=True) as database:
+                row = await database.fetch_one(
                     """
                     SELECT friend_handle
                     FROM friends
@@ -169,7 +169,7 @@ class FriendsService:
                 if row is None:
                     raise _FriendMissingError
 
-                database.execute(
+                await database.execute(
                     """
                     DELETE FROM friends
                     WHERE owner_handle = ? AND friend_handle_key = ?
@@ -177,7 +177,7 @@ class FriendsService:
                     (owner_key, friend_key),
                 )
                 count = row_as_int(
-                    database.fetch_one(
+                    await database.fetch_one(
                         "SELECT COUNT(*) FROM friends WHERE owner_handle = ?",
                         (owner_key,),
                     ),
