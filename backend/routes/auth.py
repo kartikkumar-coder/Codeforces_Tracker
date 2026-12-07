@@ -1,17 +1,50 @@
-"""Account routes: register, login, logout and the current session."""
+"""Account routes: the session and the data the signed-in account owns."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Final
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response
+from pydantic import BaseModel, ValidationError
 
 from backend.config import get_settings
 from backend.middleware import CurrentSession, require_user
-from backend.services import auth_service
+from backend.models import (
+    APIResponse,
+    ErrorResponse,
+    FriendHandleRequest,
+    FriendListEntry,
+    FriendListResponse,
+    FriendMutationResponse,
+    FriendRemovalResponse,
+)
+from backend.services import (
+    CodeforcesAPIError,
+    auth_service,
+    cf_api_service,
+    friends_service,
+)
+from backend.services.account_data import (
+    AppearancePreferences,
+    PreferencesPayload,
+    PreferencesResponse,
+    SavedHandleInput,
+    SavedHandlesResponse,
+    account_data_service,
+)
 from backend.services.auth import Account, AuthError, Session
+from backend.services.friends import (
+    FriendAlreadyExistsError,
+    FriendListFullError,
+    MAX_FRIENDS_PER_OWNER,
+    normalize_handle,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+AUTH_REQUIRED: Final[dict[int | str, dict[str, object]]] = {
+    401: {"model": ErrorResponse, "description": "Authentication required"},
+}
 
 
 class Credentials(BaseModel):
@@ -82,6 +115,12 @@ def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(key=settings.session_cookie_name, path="/")
 
 
+async def _saved_handles_payload(user_id: str) -> SavedHandlesResponse:
+    """Build the saved-handles payload for one account."""
+    handles = await account_data_service.list_saved_handles(user_id)
+    return SavedHandlesResponse(handles=[item.handle for item in handles])
+
+
 @router.post("/register", response_model=AccountResponse)
 async def register(payload: Credentials, response: Response) -> AccountResponse:
     """Create an ordinary account and sign it in."""
@@ -126,3 +165,195 @@ async def logout(request: Request, response: Response) -> dict[str, bool]:
 async def me(current: CurrentSession = Depends(require_user)) -> AccountResponse:
     """Return the signed-in account."""
     return AccountResponse(user=_account_wire(current.account))
+
+
+@router.get("/friends", response_model=APIResponse[FriendListResponse], responses=AUTH_REQUIRED)
+async def get_account_friends(
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[FriendListResponse]:
+    """Return the signed-in account's application-level friend list."""
+    stored_handles = await friends_service.list_friend_handles(current.account.id)
+    entries: list[FriendListEntry] = []
+    if stored_handles:
+        try:
+            lookup = await cf_api_service.get_users_info([key for _, key in stored_handles])
+        except CodeforcesAPIError as error:
+            raise HTTPException(status_code=error.status_code, detail=str(error.args[0]))
+        for display_handle, friend_key in stored_handles:
+            user = lookup.get(friend_key)
+            entries.append(
+                FriendListEntry(
+                    handle=display_handle,
+                    status="resolved" if user is not None else "unresolved",
+                    user=user,
+                )
+            )
+    return APIResponse(
+        data=FriendListResponse(
+            owner_handle=current.account.id,
+            friends=entries,
+            count=len(entries),
+            limit=MAX_FRIENDS_PER_OWNER,
+        ),
+        message="Application-level friend list.",
+    )
+
+
+@router.post(
+    "/friends",
+    response_model=APIResponse[FriendMutationResponse],
+    status_code=201,
+    responses={
+        401: {"model": ErrorResponse, "description": "Authentication required"},
+        404: {"model": ErrorResponse, "description": "Codeforces user not found"},
+        409: {"model": ErrorResponse, "description": "Duplicate or list limit reached"},
+    },
+)
+async def add_account_friend(
+    request: FriendHandleRequest = Body(...),
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[FriendMutationResponse]:
+    """Add a Codeforces user to the signed-in account's friend list."""
+    friend_key = normalize_handle(request.friend_handle)
+    try:
+        user = await cf_api_service.get_user_info(friend_key)
+    except CodeforcesAPIError as error:
+        # Codeforces answers HTTP 400 for a handle that does not exist.
+        if error.status_code in (404, 400):
+            raise HTTPException(status_code=404, detail="Codeforces user not found.")
+        raise HTTPException(status_code=error.status_code, detail=str(error.args[0]))
+    try:
+        count = await friends_service.add_friend(current.account.id, user.handle)
+    except FriendAlreadyExistsError:
+        raise HTTPException(
+            status_code=409,
+            detail="Friend is already in this application-level list.",
+        )
+    except FriendListFullError:
+        raise HTTPException(
+            status_code=409,
+            detail="Friend list limit reached (50). Remove a friend before adding another.",
+        )
+    return APIResponse(
+        data=FriendMutationResponse(
+            owner_handle=current.account.id,
+            friend=FriendListEntry(handle=user.handle, status="resolved", user=user),
+            count=count,
+            limit=MAX_FRIENDS_PER_OWNER,
+        ),
+        message="Friend added.",
+    )
+
+
+@router.delete(
+    "/friends/{friend_handle}",
+    response_model=APIResponse[FriendRemovalResponse],
+    responses={
+        401: {"model": ErrorResponse, "description": "Authentication required"},
+        404: {"model": ErrorResponse, "description": "Friend is not in this list"},
+    },
+)
+async def remove_account_friend(
+    friend_handle: str = Path(
+        ..., description="Codeforces handle", min_length=1, max_length=24
+    ),
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[FriendRemovalResponse]:
+    """Remove a friend from the signed-in account's list.
+
+    The handle travels in the path and no request body is read: several
+    proxies and edge adapters drop a DELETE body.
+    """
+    removal = await friends_service.remove_friend(
+        current.account.id, friend_handle.strip().lower()
+    )
+    if removal is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Friend is not in this application-level list.",
+        )
+    removed_handle, removed_count = removal
+    return APIResponse(
+        data=FriendRemovalResponse(
+            owner_handle=current.account.id,
+            friend_handle=removed_handle,
+            count=removed_count,
+            limit=MAX_FRIENDS_PER_OWNER,
+        ),
+        message="Friend removed.",
+    )
+
+
+@router.get(
+    "/saved-handles", response_model=APIResponse[SavedHandlesResponse], responses=AUTH_REQUIRED
+)
+async def get_saved_handles(
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[SavedHandlesResponse]:
+    """Return the handles the signed-in account keeps."""
+    return APIResponse(data=await _saved_handles_payload(current.account.id))
+
+
+@router.post(
+    "/saved-handles", response_model=APIResponse[SavedHandlesResponse], responses=AUTH_REQUIRED
+)
+async def add_saved_handle(
+    payload: SavedHandleInput = Body(...),
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[SavedHandlesResponse]:
+    """Save one handle for the signed-in account."""
+    await account_data_service.add_saved_handle(current.account.id, payload.handle)
+    return APIResponse(data=await _saved_handles_payload(current.account.id))
+
+
+@router.delete(
+    "/saved-handles/{handle}", response_model=APIResponse[SavedHandlesResponse], responses=AUTH_REQUIRED
+)
+async def remove_saved_handle(
+    handle: str = Path(..., description="Codeforces handle", min_length=1, max_length=24),
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[SavedHandlesResponse]:
+    """Remove one saved handle from the signed-in account."""
+    await account_data_service.remove_saved_handle(current.account.id, handle)
+    return APIResponse(data=await _saved_handles_payload(current.account.id))
+
+
+@router.get(
+    "/preferences", response_model=APIResponse[PreferencesResponse], responses=AUTH_REQUIRED
+)
+async def get_preferences(
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[PreferencesResponse]:
+    """Return the signed-in account's appearance preferences."""
+    preferences = await account_data_service.get_preferences(current.account.id)
+    return APIResponse(data=PreferencesResponse(preferences=preferences))
+
+
+@router.put(
+    "/preferences",
+    response_model=APIResponse[PreferencesResponse],
+    responses={
+        400: {"model": ErrorResponse, "description": "Unknown appearance value"},
+        401: {"model": ErrorResponse, "description": "Authentication required"},
+    },
+)
+async def put_preferences(
+    payload: PreferencesPayload = Body(...),
+    current: CurrentSession = Depends(require_user),
+) -> APIResponse[PreferencesResponse]:
+    """Replace the signed-in account's appearance preferences."""
+    try:
+        preferences = AppearancePreferences.model_validate(
+            {
+                "theme": payload.preferences.theme,
+                "color_scheme": payload.preferences.color_scheme,
+                "atmosphere": payload.preferences.atmosphere,
+                "motion": payload.preferences.motion,
+            }
+        )
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=400, detail="Unknown appearance preference value."
+        ) from error
+    await account_data_service.set_preferences(current.account.id, preferences)
+    return APIResponse(data=PreferencesResponse(preferences=preferences))

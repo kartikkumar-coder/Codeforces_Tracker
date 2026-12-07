@@ -33,7 +33,11 @@ if TYPE_CHECKING:
     from backend.storage import SqlValue
 
 
-MIGRATION_PATH = Path(__file__).resolve().parents[2] / "migrations" / "0001_init.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
+MIGRATION_PATHS = (
+    MIGRATIONS_DIR / "0001_init.sql",
+    MIGRATIONS_DIR / "0002_friends_user_id.sql",
+)
 
 
 class FakeBindingMetadata(BindingMetadata):
@@ -191,10 +195,11 @@ def _changes(cursor: sqlite3.Cursor) -> int:
 
 
 def migrated_connection() -> sqlite3.Connection:
-    """Return a SQLite database holding the D1 migration's schema."""
+    """Return a SQLite database holding the migrated D1 schema."""
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
-    connection.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+    for migration_path in MIGRATION_PATHS:
+        connection.executescript(migration_path.read_text(encoding="utf-8"))
     return connection
 
 

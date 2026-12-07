@@ -1,0 +1,291 @@
+"""Account-scoped persistence and wire shapes for saved handles and preferences."""
+
+from __future__ import annotations
+
+import sys
+import time
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from backend.config import get_settings
+from backend.storage import (
+    Database,
+    InvalidDatabaseArgumentError,
+    InvalidRowError,
+    Row,
+    SqliteDatabase,
+)
+
+Theme = Literal["light", "dark"]
+ColorScheme = Literal[
+    "default",
+    "ocean",
+    "forest",
+    "sunset",
+    "midnight",
+    "rose",
+    "amber",
+    "violet",
+    "emerald",
+    "crimson",
+]
+Atmosphere = Literal["meridian", "strata", "blueprint", "nebula", "contour", "void"]
+Motion = Literal["full", "subtle", "off"]
+
+DEFAULT_THEME: Final[Theme] = "light"
+DEFAULT_COLOR_SCHEME: Final[ColorScheme] = "default"
+DEFAULT_ATMOSPHERE: Final[Atmosphere] = "meridian"
+DEFAULT_MOTION: Final[Motion] = "full"
+
+SavedHandleText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=24,
+    ),
+]
+
+SAVED_HANDLES_SCHEMA_SQL: Final = """
+CREATE TABLE IF NOT EXISTS saved_handles (
+    user_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    handle_key TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (user_id, handle_key)
+);
+"""
+
+USER_PREFERENCES_SCHEMA_SQL: Final = """
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id TEXT PRIMARY KEY,
+    theme TEXT NOT NULL,
+    color_scheme TEXT NOT NULL,
+    atmosphere TEXT NOT NULL,
+    motion TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+"""
+
+ACCOUNT_DATA_SCHEMA_STATEMENTS: Final = (
+    SAVED_HANDLES_SCHEMA_SQL,
+    USER_PREFERENCES_SCHEMA_SQL,
+)
+
+
+class SavedHandleInput(BaseModel):
+    """One handle the account wants to keep."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    handle: SavedHandleText
+
+
+class SavedHandlesResponse(BaseModel):
+    """The handles one account keeps."""
+
+    handles: list[str]
+
+
+class AppearanceInput(BaseModel):
+    """The submitted appearance values; the vocabulary is checked on write."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    theme: str
+    color_scheme: str
+    atmosphere: str
+    motion: str
+
+
+class AppearancePreferences(BaseModel):
+    """The frozen appearance vocabulary one account stored."""
+
+    model_config = ConfigDict(frozen=True)
+
+    theme: Theme
+    color_scheme: ColorScheme
+    atmosphere: Atmosphere
+    motion: Motion
+
+
+class PreferencesPayload(BaseModel):
+    """The request body that replaces the account's appearance preferences."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preferences: AppearanceInput
+
+
+class PreferencesResponse(BaseModel):
+    """The account's stored appearance preferences."""
+
+    preferences: AppearancePreferences
+
+
+DEFAULT_PREFERENCES: Final[AppearancePreferences] = AppearancePreferences(
+    theme=DEFAULT_THEME,
+    color_scheme=DEFAULT_COLOR_SCHEME,
+    atmosphere=DEFAULT_ATMOSPHERE,
+    motion=DEFAULT_MOTION,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SavedHandle:
+    """One saved handle and its normalisation key."""
+
+    handle: str
+    handle_key: str
+    created_at: float
+
+
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
+
+
+def _read_text(row: Row, key: str) -> str:
+    """Read a required text column."""
+    value = row[key]
+    if isinstance(value, str):
+        return value
+    raise InvalidRowError(f"Database value for {key!r} is not text.")
+
+
+def _read_timestamp(row: Row, key: str) -> float:
+    """Read a required timestamp column."""
+    value = row[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InvalidRowError(f"Database value for {key!r} is not a timestamp.")
+    return float(value)
+
+
+class AccountDataService:
+    """Persist the saved handles and appearance preferences one account owns."""
+
+    def __init__(
+        self,
+        database: Database | str | None = None,
+        *,
+        db_path: str | None = None,
+    ) -> None:
+        """Bind the service to one database."""
+        self._database: Database | None = None
+        match database, db_path:
+            case None, None:
+                self.db_path = get_settings().db_path
+            case str() as path, None:
+                self.db_path = path
+            case None, str() as path:
+                self.db_path = path
+            case Database() as injected, None:
+                self.db_path = ""
+                self._database = injected
+            case _:
+                raise InvalidDatabaseArgumentError(
+                    "Provide a Database or one database path, not both."
+                )
+        self._schema_ready = False
+
+    @property
+    def database(self) -> Database:
+        """Return the injected database or one bound to the configured path."""
+        if self._database is not None:
+            return self._database
+        return SqliteDatabase(self.db_path)
+
+    async def init_db(self) -> None:
+        """Create the account tables natively; the D1 path owns its schema."""
+        if self._schema_ready or _runs_on_worker_runtime():
+            return
+        await self.database.init_schema(ACCOUNT_DATA_SCHEMA_STATEMENTS)
+        self._schema_ready = True
+
+    async def list_saved_handles(self, user_id: str) -> list[SavedHandle]:
+        """List the handles one account keeps, oldest first."""
+        await self.init_db()
+        rows = await self.database.fetch_all(
+            "SELECT handle, handle_key, created_at FROM saved_handles"
+            " WHERE user_id = ? ORDER BY created_at, rowid",
+            (user_id,),
+        )
+        return [
+            SavedHandle(
+                handle=_read_text(row, "handle"),
+                handle_key=_read_text(row, "handle_key"),
+                created_at=_read_timestamp(row, "created_at"),
+            )
+            for row in rows
+        ]
+
+    async def add_saved_handle(self, user_id: str, handle: str) -> None:
+        """Save one handle for an account, keeping the first save time."""
+        await self.init_db()
+        display_handle = handle.strip()
+        await self.database.execute(
+            "INSERT INTO saved_handles (user_id, handle, handle_key, created_at)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(user_id, handle_key) DO UPDATE SET handle = excluded.handle",
+            (user_id, display_handle, display_handle.lower(), time.time()),
+        )
+
+    async def remove_saved_handle(self, user_id: str, handle: str) -> None:
+        """Remove one saved handle from an account."""
+        await self.init_db()
+        await self.database.execute(
+            "DELETE FROM saved_handles WHERE user_id = ? AND handle_key = ?",
+            (user_id, handle.strip().lower()),
+        )
+
+    async def get_preferences(self, user_id: str) -> AppearancePreferences:
+        """Read one account's appearance preferences, or the frozen defaults."""
+        await self.init_db()
+        row = await self.database.fetch_one(
+            "SELECT theme, color_scheme, atmosphere, motion FROM user_preferences"
+            " WHERE user_id = ?",
+            (user_id,),
+        )
+        if row is None:
+            return DEFAULT_PREFERENCES
+        return AppearancePreferences.model_validate(
+            {
+                "theme": _read_text(row, "theme"),
+                "color_scheme": _read_text(row, "color_scheme"),
+                "atmosphere": _read_text(row, "atmosphere"),
+                "motion": _read_text(row, "motion"),
+            }
+        )
+
+    async def set_preferences(
+        self,
+        user_id: str,
+        preferences: AppearancePreferences,
+    ) -> AppearancePreferences:
+        """Replace one account's appearance preferences."""
+        await self.init_db()
+        await self.database.execute(
+            "INSERT INTO user_preferences"
+            " (user_id, theme, color_scheme, atmosphere, motion, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(user_id) DO UPDATE SET"
+            " theme = excluded.theme,"
+            " color_scheme = excluded.color_scheme,"
+            " atmosphere = excluded.atmosphere,"
+            " motion = excluded.motion,"
+            " updated_at = excluded.updated_at",
+            (
+                user_id,
+                preferences.theme,
+                preferences.color_scheme,
+                preferences.atmosphere,
+                preferences.motion,
+                time.time(),
+            ),
+        )
+        return preferences
+
+
+account_data_service = AccountDataService()

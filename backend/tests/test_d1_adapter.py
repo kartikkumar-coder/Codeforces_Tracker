@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
     from backend.storage import Database
 
+ACCOUNT_A = "account-a"
+ACCOUNT_B = "account-b"
+
 
 async def _cache_outcomes(database: Database) -> dict[str, object]:
     """Exercise the cache service and return every observable outcome."""
@@ -62,15 +65,15 @@ async def _friend_outcomes(database: Database) -> dict[str, object]:
     await service.init_db()
 
     outcomes: dict[str, object] = {}
-    outcomes["first"] = await service.add_friend("Tourist", "Petr")
+    outcomes["first"] = await service.add_friend(ACCOUNT_A, "Petr")
     try:
-        await service.add_friend("tourist", "PETR")
+        await service.add_friend(ACCOUNT_A, "PETR")
     except FriendAlreadyExistsError:
         outcomes["duplicate"] = "duplicate"
-    outcomes["listed"] = await service.list_friend_handles("Tourist")
-    outcomes["reverse"] = await service.add_friend("Petr", "tourist")
-    outcomes["removed"] = await service.remove_friend("tourist", "PETR")
-    outcomes["missing"] = await service.remove_friend("tourist", "petr")
+    outcomes["listed"] = await service.list_friend_handles(ACCOUNT_A)
+    outcomes["reverse"] = await service.add_friend(ACCOUNT_B, "tourist")
+    outcomes["removed"] = await service.remove_friend(ACCOUNT_A, "PETR")
+    outcomes["missing"] = await service.remove_friend(ACCOUNT_A, "petr")
     return outcomes
 
 
