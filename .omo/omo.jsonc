@@ -6,7 +6,7 @@
                                 },
                    "sisyphus-junior":  {
                                            "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                           "reasoning":  "max"
+                                           "reasoning":  "medium"
                                        },
                    "plan":  {
                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
@@ -51,7 +51,7 @@
     "categories":  {
                        "visual-engineering":  {
                                                   "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                                  "reasoning":  "max"
+                                                  "reasoning":  "medium"
                                               },
                        "ultrabrain":  {
                                           "model":  "nim/minimaxai/minimax-m3.1-flash",
@@ -59,7 +59,7 @@
                                       },
                        "deep-low":  {
                                         "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                        "reasoning":  "max"
+                                        "reasoning":  "medium"
                                     },
                        "quick":  {
                                      "model":  "nim/minimaxai/minimax-m3.1-flash",
@@ -71,7 +71,7 @@
                                            },
                        "unspecified-high":  {
                                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                                "reasoning":  "max"
+                                                "reasoning":  "medium"
                                             },
                        "writing":  {
                                        "model":  "nim/minimaxai/minimax-m3.1-flash",
