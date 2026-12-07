@@ -13,8 +13,9 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api", "/api/*"]
 
 # A Python entrypoint makes wrangler add only a PythonModule rule for **/*.py,
-# so a JavaScript module is excluded unless it is declared here. Todo 8's
-# password hashing calls a WebCrypto helper in this module.
+# so a JavaScript module is excluded from the bundle unless an ESModule rule
+# declares it. The rule is matched against paths relative to base_dir, and
+# "**/*.js" covers both root-level and nested JavaScript modules.
 [[rules]]
 type = "ESModule"
 globs = ["**/*.js"]
