@@ -85,5 +85,35 @@
     "_migrations":  [
                         "2026-08-reasoning-unification",
                         "2026-09-category-deep-split"
-                    ]
+                    ],
+    // Background-task harness tuning.
+    //
+    // staleTimeoutMs is the inactivity timeout that killed agents at 30 minutes
+    // (the default is 1800000). Raised to 4 hours.
+    //
+    // taskCleanupDelayMs is how long a COMPLETED task's session is kept before
+    // opencode deletes it. The default is 10 minutes, which is why agent
+    // transcripts vanished before they could be read. Raised to 7 days, so
+    // `session_read` keeps working and the transcripts can be archived.
+    //
+    // The circuit breaker stops an agent that repeats the same call over and
+    // over - the shape of the eleven-hour loop that rewrote one file endlessly.
+    //
+    // NOTE: opencode loads config once at startup. Quit and restart opencode
+    // for these values to take effect.
+    "background_task":  {
+                          "defaultConcurrency":  8,
+                          "staleTimeoutMs":  14400000,
+                          "messageStalenessTimeoutMs":  14400000,
+                          "sessionGoneTimeoutMs":  1800000,
+                          "taskTtlMs":  28800000,
+                          "taskCleanupDelayMs":  604800000,
+                          "syncPollTimeoutMs":  14400000,
+                          "maxToolCalls":  400,
+                          "circuitBreaker":  {
+                                                "enabled":  true,
+                                                "maxToolCalls":  400,
+                                                "consecutiveThreshold":  40
+                                            }
+                      }
 }
