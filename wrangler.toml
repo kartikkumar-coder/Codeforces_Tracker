@@ -19,3 +19,11 @@ run_worker_first = ["/api", "/api/*"]
 [[rules]]
 type = "ESModule"
 globs = ["**/*.js"]
+
+# wrangler 4.171 has no d1_migrations array: the D1 migration settings live in this block.
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-tracker"
+database_id = "990c6cc5-694b-4fe1-8b05-594e4616ba19"
+migrations_dir = "migrations"
+migrations_table = "d1_migrations"

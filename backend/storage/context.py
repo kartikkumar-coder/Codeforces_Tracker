@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Protocol
 
 from backend.storage.protocol import SqlValue
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
     from contextvars import Token
 
 
@@ -19,27 +20,53 @@ class BindingMetadata(Protocol):
     def changes(self) -> int: ...
 
 
-class BindingResult(Protocol):
-    """The result shape returned by a runtime database binding."""
+class BindingResult(Mapping[str, SqlValue]):
+    """The result shape returned by a runtime database binding.
+
+    The runtime hands back a JavaScript object. ``first()`` returns one row and
+    ``all()``/``run()`` return the envelope around it, so the static shape is a
+    mapping that also carries the envelope's metadata.
+    """
 
     @property
-    def results(self) -> list[Mapping[str, SqlValue]]: ...
+    def results(self) -> list[Mapping[str, SqlValue]]:
+        """Return every row of the executed statement."""
+        raise NotImplementedError
 
     @property
-    def success(self) -> bool: ...
+    def success(self) -> bool:
+        """Return whether the executed statement succeeded."""
+        raise NotImplementedError
 
     @property
-    def meta(self) -> BindingMetadata: ...
+    def meta(self) -> BindingMetadata:
+        """Return the execution metadata of the statement."""
+        raise NotImplementedError
 
 
-class BoundStatement(Protocol):
-    """A prepared statement with bound parameters."""
+class BoundStatement:
+    """A statement with bound parameters.
 
-    async def all(self) -> BindingResult: ...
+    The runtime returns the same statement type from ``bind()``, so a bound
+    statement still satisfies the prepared statement contract and can be handed
+    to ``batch()``.
+    """
 
-    async def first(self) -> BindingResult | None: ...
+    def bind(self, *values: SqlValue) -> BoundStatement:
+        """Refuse a second binding: the parameters are already bound."""
+        raise NotImplementedError
 
-    async def run(self) -> BindingResult: ...
+    async def all(self) -> BindingResult:
+        """Execute the statement and return every row."""
+        raise NotImplementedError
+
+    async def first(self) -> Mapping[str, SqlValue] | None:
+        """Execute the statement and return the first row."""
+        raise NotImplementedError
+
+    async def run(self) -> BindingResult:
+        """Execute the statement and return the result envelope."""
+        raise NotImplementedError
 
 
 class PreparedStatement(Protocol):
@@ -55,7 +82,7 @@ class DatabaseBinding(Protocol):
 
     async def batch(
         self,
-        statements: Sequence[PreparedStatement],
+        statements: Sequence[BoundStatement],
     ) -> list[BindingResult]: ...
 
 
@@ -89,5 +116,5 @@ def get_request_environment() -> WorkerEnvironment | None:
 
 
 def reset_request_environment(token: Token[WorkerEnvironment | None]) -> None:
-    """Restore the request context that was active before ``token`` was created."""
+    """Restore the request context that was active before ``token`` is created."""
     _request_environment.reset(token)

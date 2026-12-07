@@ -30,6 +30,26 @@ CREATE INDEX IF NOT EXISTS idx_friends_owner_handle
     ON friends(owner_handle)
 """
 
+_ADD_FRIEND_SQL = """
+INSERT INTO friends (
+    owner_handle,
+    friend_handle,
+    friend_handle_key,
+    created_at
+)
+SELECT ?, ?, ?, ?
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM friends
+    WHERE owner_handle = ? AND friend_handle_key = ?
+)
+AND (
+    SELECT COUNT(*)
+    FROM friends
+    WHERE owner_handle = ?
+) < ?
+"""
+
 
 def normalize_handle(handle: str) -> str:
     """Normalize a Codeforces handle for case-insensitive identity comparisons."""
@@ -90,9 +110,7 @@ class FriendsService:
 
     async def init_db(self) -> None:
         """Create the dedicated friend table and index without touching cache data."""
-        async with self.database.transaction(immediate=True) as database:
-            await database.execute(_FRIENDS_TABLE_SQL)
-            await database.execute(_FRIENDS_INDEX_SQL)
+        await self.database.init_schema((_FRIENDS_TABLE_SQL, _FRIENDS_INDEX_SQL))
 
     async def list_friend_handles(self, owner_handle: str) -> list[tuple[str, str]]:
         """List an owner's stored display handles and normalized keys."""
@@ -114,16 +132,31 @@ class FriendsService:
         display_handle = canonical_friend_handle.strip()
         friend_key = normalize_handle(display_handle)
         async with self.database.transaction(immediate=True) as database:
-            duplicate = await database.fetch_one(
-                """
-                SELECT 1
-                FROM friends
-                WHERE owner_handle = ? AND friend_handle_key = ?
-                """,
-                (owner_key, friend_key),
+            result = await database.execute(
+                _ADD_FRIEND_SQL,
+                (
+                    owner_key,
+                    display_handle,
+                    friend_key,
+                    time.time(),
+                    owner_key,
+                    friend_key,
+                    owner_key,
+                    MAX_FRIENDS_PER_OWNER,
+                ),
             )
-            if duplicate is not None:
-                raise FriendAlreadyExistsError
+            if result.rowcount == 0:
+                duplicate = await database.fetch_one(
+                    """
+                    SELECT 1
+                    FROM friends
+                    WHERE owner_handle = ? AND friend_handle_key = ?
+                    """,
+                    (owner_key, friend_key),
+                )
+                if duplicate is not None:
+                    raise FriendAlreadyExistsError
+                raise FriendListFullError
 
             count = row_as_int(
                 await database.fetch_one(
@@ -132,21 +165,7 @@ class FriendsService:
                 ),
                 0,
             )
-            if count >= MAX_FRIENDS_PER_OWNER:
-                raise FriendListFullError
-
-            await database.execute(
-                """
-                INSERT INTO friends (
-                    owner_handle,
-                    friend_handle,
-                    friend_handle_key,
-                    created_at
-                ) VALUES (?, ?, ?, ?)
-                """,
-                (owner_key, display_handle, friend_key, time.time()),
-            )
-            return count + 1
+            return count
 
     async def remove_friend(
         self,

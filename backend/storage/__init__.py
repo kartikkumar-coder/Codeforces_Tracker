@@ -12,6 +12,7 @@ from backend.storage.context import (
     reset_request_environment,
     set_request_environment,
 )
+from backend.storage.d1 import D1BindingUnavailableError, D1Database
 from backend.storage.protocol import (
     Database,
     ExecutionResult,
@@ -28,6 +29,8 @@ __all__ = [
     "BindingMetadata",
     "BindingResult",
     "BoundStatement",
+    "D1BindingUnavailableError",
+    "D1Database",
     "Database",
     "DatabaseBinding",
     "ExecutionResult",
