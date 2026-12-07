@@ -27,3 +27,13 @@ database_name = "cf-tracker"
 database_id = "990c6cc5-694b-4fe1-8b05-594e4616ba19"
 migrations_dir = "migrations"
 migrations_table = "d1_migrations"
+
+# The platform's single global upstream pacer. Only SQLite-backed Durable
+# Objects are available on the Workers Free plan.
+[[durable_objects.bindings]]
+name = "PACER"
+class_name = "GlobalPacer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GlobalPacer"]
