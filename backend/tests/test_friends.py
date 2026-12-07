@@ -8,8 +8,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import backend.middleware as middleware_module
 import backend.routes.users as users_routes
+from backend.config import get_settings
 from backend.models import CFUser
+from backend.services.auth import Account, Session
 from backend.services.cf_api import cf_api_service
 from backend.services.friends import (
     FriendAlreadyExistsError,
@@ -69,14 +72,43 @@ async def _mock_codeforces_bad_request() -> AsyncIterator[None]:
         cf_api_service.client = original_client
 
 
+class _SignedInStub:
+    """Resolve any presented session cookie into a signed-in account."""
+
+    def __init__(self) -> None:
+        self._account = Account(
+            id="test-account",
+            email="owner@example.com",
+            is_admin=False,
+            created_at=0.0,
+        )
+
+    async def resolve_session(self, token: str) -> Session | None:
+        """Return the signed-in account for any non-empty token."""
+        if not token:
+            return None
+        return Session(
+            id="test-session",
+            account=self._account,
+            expires_at=0.0,
+            token=token,
+        )
+
+
 @contextmanager
 def _api_client(
     friends_service: FriendsService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
-    """Use the isolated friend store in the real user routes."""
+    """Use the isolated friend store in the real user routes, signed in.
+
+    The friend MUTATIONS require a session, so the fixture presents a session
+    cookie. The assertions under test are unchanged.
+    """
     monkeypatch.setattr(users_routes, "friends_service", friends_service)
+    monkeypatch.setattr(middleware_module, "auth_service", _SignedInStub())
     client = TestClient(app)
+    client.cookies.set(get_settings().session_cookie_name, "test-session-token")
     try:
         yield client
     finally:

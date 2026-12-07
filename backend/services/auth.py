@@ -90,6 +90,7 @@ class Account:
     email: str
     is_admin: bool
     created_at: float
+    last_login_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +119,16 @@ def _read_timestamp(row: Row, key: str) -> float:
     return float(value)
 
 
+def _read_optional_timestamp(row: Row, key: str) -> float | None:
+    """Read a timestamp column that may be NULL."""
+    value = row[key]
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InvalidRowError(f"Database value for {key!r} is not a timestamp.")
+    return float(value)
+
+
 def _read_account(row: Row) -> Account:
     """Build an account from a stored row."""
     return Account(
@@ -125,6 +136,7 @@ def _read_account(row: Row) -> Account:
         email=_read_text(row, "email"),
         is_admin=row_as_int(row, "is_admin") != 0,
         created_at=_read_timestamp(row, "created_at"),
+        last_login_at=_read_optional_timestamp(row, "last_login_at"),
     )
 
 
@@ -200,8 +212,8 @@ class AuthService:
         if not email.strip():
             raise AuthError(400, "Email must not be empty.")
         row = await self.database.fetch_one(
-            "SELECT id, email, password_hash, is_admin, created_at FROM users "
-            "WHERE email = ? COLLATE NOCASE",
+            "SELECT id, email, password_hash, is_admin, created_at, last_login_at "
+            "FROM users WHERE email = ? COLLATE NOCASE",
             (email,),
         )
         if row is None:
@@ -241,7 +253,10 @@ class AuthService:
         if stored is None or not password_matches:
             raise InvalidCredentialsError
 
-        account = stored[0]
+        return await self.create_session(stored[0])
+
+    async def create_session(self, account: Account) -> Session:
+        """Issue one opaque session token for an already-verified account."""
         now = self._clock()
         expires_at = now + self._session_ttl_seconds()
         session_id = secrets.token_hex(ACCOUNT_ID_BYTES)
@@ -254,7 +269,12 @@ class AuthService:
         await self.database.execute(
             "UPDATE users SET last_login_at = ? WHERE id = ?", (now, account.id)
         )
-        return Session(id=session_id, account=account, expires_at=expires_at, token=token)
+        return Session(
+            id=session_id,
+            account=replace(account, last_login_at=now),
+            expires_at=expires_at,
+            token=token,
+        )
 
     async def logout(self, session_id: str) -> bool:
         """Delete one session and report whether a row was removed."""
@@ -266,7 +286,8 @@ class AuthService:
         row = await self.database.fetch_one(
             "SELECT s.id AS session_id, s.created_at AS session_created_at, "
             "s.expires_at AS session_expires_at, u.id AS id, u.email AS email, "
-            "u.is_admin AS is_admin, u.created_at AS created_at FROM sessions s "
+            "u.is_admin AS is_admin, u.created_at AS created_at, "
+            "u.last_login_at AS last_login_at FROM sessions s "
             "JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (_hash_session_token(token),),
         )
@@ -300,3 +321,6 @@ class AuthService:
             raise AuthError(409, "An account with that email exists with another password.")
         await self.database.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (account.id,))
         return replace(account, is_admin=True)
+
+
+auth_service = AuthService()

@@ -1,8 +1,9 @@
 """User-related API routes."""
 from typing import List
 
-from fastapi import APIRouter, Body, HTTPException, Path, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 
+from backend.middleware import CurrentSession, require_user
 from backend.services import (
     cf_api_service,
     friends_service,
@@ -183,6 +184,7 @@ async def get_user_friends(
 async def add_user_friend(
     handle: str = Path(..., description="Codeforces handle", min_length=1, max_length=24),
     request: FriendHandleRequest = Body(...),
+    current: CurrentSession = Depends(require_user),
 ) -> APIResponse[FriendMutationResponse]:
     """Add a Codeforces user to an owner's application-level friend list."""
     owner_key = _owner_key(handle)
@@ -237,6 +239,7 @@ async def add_user_friend(
 async def remove_user_friend(
     handle: str = Path(..., description="Codeforces handle", min_length=1, max_length=24),
     request: FriendHandleRequest = Body(...),
+    current: CurrentSession = Depends(require_user),
 ) -> APIResponse[FriendRemovalResponse]:
     """Remove a handle from an owner's application-level friend list."""
     owner_key = _owner_key(handle)

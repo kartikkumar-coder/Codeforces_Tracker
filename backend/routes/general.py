@@ -1,9 +1,10 @@
 """General API routes (contests, problems, health)."""
-from fastapi import APIRouter, HTTPException, Query, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Path, Request
 from typing import List
 import time
 from datetime import datetime, timezone
 
+from backend.middleware import CurrentSession, require_admin
 from backend.services import cf_api_service, CodeforcesAPIError
 from backend.models import (
     CFContest,
@@ -121,7 +122,9 @@ async def get_problem(
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def get_cache_stats() -> APIResponse[dict]:
+async def get_cache_stats(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Get cache statistics."""
     from backend.services.cache import cache_service
     stats = await cache_service.get_stats()
@@ -133,7 +136,9 @@ async def get_cache_stats() -> APIResponse[dict]:
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def clear_cache() -> APIResponse[dict]:
+async def clear_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Clear all cache entries."""
     from backend.services.cache import cache_service
     count = await cache_service.clear()
@@ -145,7 +150,9 @@ async def clear_cache() -> APIResponse[dict]:
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def cleanup_cache() -> APIResponse[dict]:
+async def cleanup_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Remove expired cache entries."""
     from backend.services.cache import cache_service
     count = await cache_service.cleanup_expired()

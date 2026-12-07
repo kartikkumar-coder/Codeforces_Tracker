@@ -4,16 +4,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import get_settings
 from backend.utils import setup_logging, get_logger
-from backend.services import cache_service, cf_api_service, friends_service
-from backend.middleware import setup_middleware
-from backend.routes import users_router, general_router
+from backend.services import auth_service, cache_service, cf_api_service, friends_service
+from backend.middleware import CurrentSession, require_admin, setup_middleware
+from backend.routes import auth_router, users_router, general_router
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
 
@@ -34,8 +34,10 @@ async def lifespan(app: FastAPI):
     # Initialize database
     await cache_service.init_db()
     await friends_service.init_db()
+    await auth_service.init_db()
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
+    logger.info("Account database initialized")
 
     # Warm up Codeforces API service
     await cf_api_service._get_client()
@@ -78,6 +80,7 @@ app.add_middleware(
 # Include routers
 app.include_router(users_router, prefix="/api")
 app.include_router(general_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent
@@ -118,13 +121,17 @@ async def api_version() -> APIResponse[dict]:
 
 # Cache management endpoints
 @app.get("/api/cache/stats", response_model=APIResponse[dict])
-async def cache_stats() -> APIResponse[dict]:
+async def cache_stats(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Get cache statistics."""
     return APIResponse(data=await cache_service.get_stats())
 
 
 @app.post("/api/cache/clear", response_model=APIResponse[dict])
-async def clear_cache() -> APIResponse[dict]:
+async def clear_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Clear all cache entries."""
     count = await cache_service.clear()
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")

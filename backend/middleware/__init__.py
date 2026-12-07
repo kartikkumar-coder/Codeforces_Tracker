@@ -3,6 +3,7 @@ import time
 import logging
 from typing import Callable, Dict
 from collections import defaultdict
+from dataclasses import dataclass
 
 from fastapi import Request, Response, HTTPException
 from fastapi.responses import JSONResponse
@@ -10,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from backend.config import get_settings
+from backend.services.auth import Account, Session, auth_service
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +143,41 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
                     "status_code": 500,
                 },
             )
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentSession:
+    """The authenticated session behind a request."""
+
+    session: Session
+    account: Account
+
+
+async def require_user(request: Request) -> CurrentSession:
+    """Resolve the session cookie into the signed-in account."""
+    settings = get_settings()
+    token = request.cookies.get(settings.session_cookie_name)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    session = await auth_service.resolve_session(token)
+    if session is None:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return CurrentSession(session=session, account=session.account)
+
+
+async def require_admin(request: Request) -> CurrentSession:
+    """Resolve the session cookie and require administrator rights.
+
+    An anonymous caller, a non-admin account and a deployment with no admin
+    configured all receive the SAME 404. The endpoints answer as if they did
+    not exist, so they are not discoverable.
+    """
+    settings = get_settings()
+    token = request.cookies.get(settings.session_cookie_name)
+    session = await auth_service.resolve_session(token) if token else None
+    if session is None or not session.account.is_admin:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return CurrentSession(session=session, account=session.account)
 
 
 def setup_middleware(app):
