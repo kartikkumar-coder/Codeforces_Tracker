@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Sun, Moon, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, Check } from 'lucide-react';
+import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Sun, Moon, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, Check, LogOut } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -13,6 +13,8 @@ import type { CFUser } from '@/types';
 import { downloadJSON } from '@/lib/utils';
 import { colorSchemeList, ColorSchemeName } from '@/lib/colorSchemes';
 import { BackgroundSection, MotionSection } from '@/components/appearance/AppearancePanel';
+import { openAuthDialog } from '@/components/account/authDialogEvents';
+import { useAccountStore } from '@/stores/accountStore';
 
 interface SettingsProps {
   user: CFUser | null;
@@ -24,6 +26,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
   const { theme, setLightTheme, setDarkTheme, colorScheme, setColorScheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>('profile');
   const reducedMotion = useReducedMotion();
+  const account = useAccountStore((state) => state.account);
 
   const handleExportData = () => {
     if (user) {
@@ -153,6 +156,28 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     <Key className='w-4 h-4 mr-2' />
                     Social Settings
                   </Button>
+                </div>
+
+                <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
+                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-1'>Account</h4>
+                  {account ? (
+                    <div className='flex items-center gap-3'>
+                      <div className='flex-1 min-w-0'>
+                        <p className='text-sm text-[rgb(var(--muted-foreground))]'>Signed in as</p>
+                        <p className='truncate font-medium text-[rgb(var(--foreground))]'>{account.email}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className='flex items-center justify-between gap-4'>
+                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>
+                        Sign in to keep your saved handles and preferences on every device.
+                      </p>
+                      <Button variant='outline' onClick={() => openAuthDialog()}>
+                        <User className='w-4 h-4 mr-2' />
+                        Sign in
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -395,12 +420,12 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                 <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
                   <div className='flex items-center justify-between'>
                     <div>
-                      <p className='font-medium text-[rgb(var(--foreground))]'>Danger Zone</p>
-                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>Irreversible actions</p>
+                      <p className='font-medium text-[rgb(var(--foreground))]'>Sign Out</p>
+                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>Ends this session and clears local data on this device</p>
                     </div>
                     <Button variant='destructive' onClick={onLogout}>
-                      <Trash2 className='w-4 h-4 mr-2' />
-                      Sign Out & Clear Data
+                      <LogOut className='w-4 h-4 mr-2' />
+                      Sign Out
                     </Button>
                   </div>
                 </div>

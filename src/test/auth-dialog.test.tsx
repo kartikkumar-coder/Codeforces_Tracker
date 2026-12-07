@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { AuthDialog } from '@/components/account/AuthDialog';
+import { openAuthDialog } from '@/components/account/authDialogEvents';
+import { createAxiosMock } from '@/test/axiosMock';
+import { resetAccountStoreForTests, useAccountStore } from '@/stores/accountStore';
+
+const axiosMocks = vi.hoisted(() => ({ current: null as ReturnType<typeof createAxiosMock> | null }));
+
+vi.mock('axios', async () => {
+  const { createAxiosMock: create } = await import('@/test/axiosMock');
+  const mock = create();
+  axiosMocks.current = mock;
+  return { default: mock.axios };
+});
+
+const ACCOUNT_USER = {
+  id: 'u-1',
+  email: 'tracked@example.com',
+  is_admin: false,
+  created_at: '2026-01-01T00:00:00Z',
+  last_login_at: null,
+};
+
+function mock() {
+  const current = axiosMocks.current;
+  if (!current) throw new Error('The axios mock was not installed');
+  return current;
+}
+
+function openDialog() {
+  render(<AuthDialog />);
+  act(() => {
+    openAuthDialog();
+  });
+}
+
+beforeEach(() => {
+  resetAccountStoreForTests();
+  mock().state.reset();
+  mock().state.handle = () => ({ status: 200, data: { user: ACCOUNT_USER } });
+  vi.mocked(localStorage.getItem).mockReturnValue(null);
+});
+
+describe('the sign-in and sign-up view', () => {
+  it('signs in with the email and password and stores the returned account', async () => {
+    openDialog();
+
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'tracked@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'correct horse' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    });
+
+    await waitFor(() => {
+      expect(useAccountStore.getState().account?.email).toBe('tracked@example.com');
+    });
+    expect(useAccountStore.getState().status).toBe('authenticated');
+
+    const login = mock().state.requests.find((request) => request.url === '/auth/login');
+    expect(login?.method).toBe('post');
+    expect(login?.body).toEqual({ email: 'tracked@example.com', password: 'correct horse' });
+  });
+
+  it('signs up with the email and password', async () => {
+    openDialog();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Sign up' }));
+    });
+
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'new@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'correct horse' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    });
+
+    await waitFor(() => {
+      expect(useAccountStore.getState().status).toBe('authenticated');
+    });
+
+    const registration = mock().state.requests.find((request) => request.url === '/auth/register');
+    expect(registration?.method).toBe('post');
+    expect(registration?.body).toEqual({ email: 'new@example.com', password: 'correct horse' });
+  });
+
+  it('shows the conflict error and keeps the email when the email is already registered', async () => {
+    mock().state.handle = (request) => {
+      if (request.url === '/auth/register') {
+        return { status: 409, data: { detail: 'Email already registered.' } };
+      }
+      return { status: 200, data: { user: ACCOUNT_USER } };
+    };
+
+    openDialog();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Sign up' }));
+    });
+
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'taken@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'correct horse' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('An account with that email already exists.');
+    expect(screen.getByLabelText(/Email/)).toHaveValue('taken@example.com');
+    expect(useAccountStore.getState().status).not.toBe('authenticated');
+  });
+});

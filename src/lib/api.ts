@@ -1,5 +1,8 @@
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { ApiError, toApiError } from '@/lib/apiError';
+import { isSameOriginRequest } from '@/lib/sameOrigin';
+import { notifyUnauthorized } from '@/lib/unauthorized';
+import type { AccountUser } from '@/types/account';
 import type {
   CFUser,
   CFSubmission,
@@ -75,6 +78,18 @@ interface FriendRemovalWire {
   limit: number;
 }
 
+interface AccountUserWire {
+  id: string | number;
+  email: string;
+  is_admin: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+interface AccountResponseWire {
+  user: AccountUserWire;
+}
+
 function isCancellation(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   if ('__CANCEL__' in error && error.__CANCEL__ === true) return true;
@@ -103,7 +118,10 @@ class CFApi {
     });
 
     this.client.interceptors.request.use(
-      (config: InternalAxiosRequestConfig) => config,
+      (config: InternalAxiosRequestConfig) => {
+        config.withCredentials = isSameOriginRequest(config);
+        return config;
+      },
       (error) => Promise.reject(error)
     );
 
@@ -111,6 +129,9 @@ class CFApi {
       (response) => response,
       (error: AxiosError) => {
         if (isCancellation(error)) throw error;
+        if (error.response?.status === 401) {
+          notifyUnauthorized();
+        }
         throw toApiError(error);
       }
     );
@@ -252,6 +273,62 @@ class CFApi {
       mapped.user = this.mapCFUser(entry.user);
     }
     return mapped;
+  }
+
+  private mapAccountUser(user: AccountUserWire): AccountUser {
+    return {
+      id: String(user.id),
+      email: user.email,
+      isAdmin: Boolean(user.is_admin),
+      createdAt: user.created_at,
+      lastLoginAt: user.last_login_at ?? null,
+    };
+  }
+
+  async getAccountUser(): Promise<AccountUser> {
+    try {
+      const response = await this.client.get<AccountResponseWire>('/auth/me');
+      return this.mapAccountUser(response.data.user);
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async registerAccount(email: string, password: string): Promise<AccountUser> {
+    try {
+      const response = await this.client.post<AccountResponseWire>('/auth/register', { email, password });
+      return this.mapAccountUser(response.data.user);
+    } catch (error) {
+      throw this.toAccountError(error, 'An account with that email already exists.');
+    }
+  }
+
+  async loginAccount(email: string, password: string): Promise<AccountUser> {
+    try {
+      const response = await this.client.post<AccountResponseWire>('/auth/login', { email, password });
+      return this.mapAccountUser(response.data.user);
+    } catch (error) {
+      throw this.toAccountError(error, 'That email and password do not match.');
+    }
+  }
+
+  async logoutAccount(): Promise<void> {
+    try {
+      await this.client.post('/auth/logout');
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  private toAccountError(error: unknown, conflictMessage: string): ApiError {
+    const apiError = toApiError(error);
+    if (apiError.status === 409) {
+      return new ApiError({ kind: 'invalid', message: conflictMessage, status: 409 });
+    }
+    if (apiError.status === 401) {
+      return new ApiError({ kind: 'invalid', message: conflictMessage, status: 401 });
+    }
+    return apiError;
   }
 
   async getUserInfo(handle: string): Promise<CFUser> {
