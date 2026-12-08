@@ -87,8 +87,10 @@ describe('the account surface', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('button', { name: /account menu for tracked@example\.com/i })).toBeInTheDocument();
-    expect(accountCalls()).toEqual([{ method: 'get', url: '/auth/me' }]);
+      expect(await screen.findByRole('button', { name: /account menu for tracked@example\.com/i })).toBeInTheDocument();
+      expect(accountCalls().filter((call) => call.url === '/auth/me')).toEqual([
+        { method: 'get', url: '/auth/me' },
+      ]);
   });
 
   it('signs out for real: it calls the logout endpoint, drops the saved handle and does not restore it on a remount', async () => {

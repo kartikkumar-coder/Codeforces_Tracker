@@ -10,6 +10,8 @@
 import { getReducedMotionSnapshot, subscribeReducedMotion } from '@/hooks/useReducedMotion';
 import { applyColorScheme, colorSchemes, getColorScheme } from '@/lib/colorSchemes';
 import type { ColorSchemeName } from '@/lib/colorSchemes';
+import type { AppearanceSyncBridge } from '@/lib/appearanceSync';
+import { createAppearanceSync, startAppearanceSync } from '@/lib/appearanceSync';
 
 export type Theme = 'light' | 'dark';
 
@@ -237,4 +239,30 @@ subscribeReducedMotion(() => {
   if (nextOsReduced === osReducedMotion) return;
   osReducedMotion = nextOsReduced;
   refresh();
+});
+
+const appearanceBridge: AppearanceSyncBridge = {
+  getState: () => {
+    const snapshot = appearanceStore.getSnapshot();
+    return {
+      theme: snapshot.theme,
+      colorScheme: snapshot.colorScheme,
+      atmosphere: snapshot.atmosphere,
+      motion: snapshot.motion,
+    };
+  },
+  applyState: (next) => {
+    appearanceStore.setTheme(next.theme);
+    appearanceStore.setColorScheme(next.colorScheme);
+    appearanceStore.setAtmosphere(next.atmosphere);
+    appearanceStore.setMotion(next.motion);
+  },
+};
+
+const appearanceSync = createAppearanceSync(appearanceBridge);
+
+startAppearanceSync(appearanceSync);
+
+appearanceStore.subscribe(() => {
+  void appearanceSync.push();
 });
