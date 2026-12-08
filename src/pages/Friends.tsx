@@ -72,13 +72,8 @@ function getErrorMessage(error: unknown, fallback: string): string {
  * list belongs to the signed-in account, so a list, a feedback message or a statistics
  * panel from another account is never shown here.
  */
-function scopeOf(accountId: string | null): string | null {
-  return accountId;
-}
-
-/** The scope as it stands right now, read straight from the session store. */
 function currentScope(): string | null {
-  return scopeOf(useAccountStore.getState().account?.id ?? null);
+  return useAccountStore.getState().account?.id ?? null;
 }
 
 export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
@@ -89,7 +84,8 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
    * send: the session cookie identifies the list.
    */
   const isSignedOut = accountStatus === 'anonymous';
-  const scope = scopeOf(account?.id ?? null);
+  const isSignedIn = accountStatus === 'authenticated';
+  const scope = account?.id ?? null;
 
   const [listState, setListState] = useState<ListState>({ status: 'loading' });
   const [feedback, setFeedback] = useState<FeedbackState>({ scope, kind: 'add', error: null, success: null });
@@ -141,7 +137,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   useEffect(() => {
     let cancelled = false;
 
-    if (isSignedOut) {
+    if (!isSignedIn) {
       return () => {
         cancelled = true;
       };
@@ -170,7 +166,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [isSignedOut, scope, reloadNonce]);
+  }, [isSignedIn, scope, reloadNonce]);
 
   useEffect(() => {
     statsRequestIdRef.current += 1;
