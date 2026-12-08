@@ -131,18 +131,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         current_time = time.time()
         window_start = current_time - self.settings.rate_limit_window
 
-        # Pop first so the client ends up last in the table, which makes the
-        # oldest entry the least recently active one.
+        # Popping and re-inserting keeps the table ordered least-recently-used.
         bucket = [
             req_time
             for req_time in self.requests.pop(client_address, [])
             if req_time > window_start
         ]
-        self.requests[client_address] = bucket
 
         # Check rate limit
         if len(bucket) >= self.settings.rate_limit_requests:
             logger.warning(f"Rate limit exceeded for {client_key}")
+            self.requests[client_address] = bucket
+            self._forget_least_recent_clients()
             return JSONResponse(
                 status_code=429,
                 content={
@@ -155,21 +155,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         # Record request
         bucket.append(current_time)
-        self._forget_idle_clients(window_start)
+        self.requests[client_address] = bucket
+        self._forget_least_recent_clients()
 
         return await call_next(request)
 
-    def _forget_idle_clients(self, window_start: float) -> None:
+    def _forget_least_recent_clients(self) -> None:
         """Keep the tracked-client table from growing without end."""
-        if len(self.requests) <= self.MAX_TRACKED_CLIENTS:
-            return
-        for address in [
-            address
-            for address, req_times in self.requests.items()
-            if not req_times or req_times[-1] <= window_start
-        ]:
-            del self.requests[address]
-        while len(self.requests) > self.MAX_TRACKED_CLIENTS:
+        overflow = len(self.requests) - self.MAX_TRACKED_CLIENTS
+        for _ in range(overflow):
             del self.requests[next(iter(self.requests))]
 
 
