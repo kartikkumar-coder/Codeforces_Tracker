@@ -59,20 +59,37 @@ class PacerState:
 
 @dataclass(frozen=True, slots=True)
 class UpstreamResult:
-    """The outcome of one upstream Codeforces request."""
+    """The outcome of one upstream Codeforces request.
+
+    ``content_type`` is the upstream's media type. Codeforces answers API
+    traffic with an HTML Cloudflare challenge page during a contest, and that
+    page can carry a 200 status, so the media type is the only reliable signal
+    that the response is not the JSON envelope the API promises.
+    """
 
     status_code: int
     body: str
+    content_type: str = ""
 
     def encode(self) -> str:
         """Encode the result for storage against the ticket."""
-        return json.dumps({"status_code": self.status_code, "body": self.body})
+        return json.dumps(
+            {
+                "status_code": self.status_code,
+                "body": self.body,
+                "content_type": self.content_type,
+            }
+        )
 
     @classmethod
     def decode(cls, payload: str) -> "UpstreamResult":
         """Parse a stored ticket result."""
         data = json.loads(payload)
-        return cls(status_code=int(data["status_code"]), body=str(data["body"]))
+        return cls(
+            status_code=int(data["status_code"]),
+            body=str(data["body"]),
+            content_type=str(data.get("content_type", "")),
+        )
 
 
 def encode_pacer_state(state: PacerState) -> str:

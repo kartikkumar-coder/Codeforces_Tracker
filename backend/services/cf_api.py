@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import sys
 from datetime import datetime
 from typing import Any, Dict, Final, List, Optional
 
@@ -10,6 +11,7 @@ import httpx
 from backend.config import get_settings
 from backend.services.cache import cache_service
 from backend.services.pacing import Pacer, get_global_pacer
+from backend.services.worker_upstream import WorkerUpstreamClient
 from backend.models import (
     CFUser,
     CFRatingChange,
@@ -35,21 +37,34 @@ class CodeforcesAPIError(Exception):
         self.detail = detail
 
 
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
+
+
 class CodeforcesAPIService:
     """Service for interacting with Codeforces API."""
 
     def __init__(self, pacer: Pacer | None = None) -> None:
+        """Service for interacting with Codeforces API."""
         self.settings = get_settings()
-        self.client: Optional[httpx.AsyncClient] = None
+        self.client: httpx.AsyncClient | WorkerUpstreamClient | None = None
         self.pacer = pacer if pacer is not None else get_global_pacer()
 
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Get or create HTTP client."""
+    async def _get_client(self) -> httpx.AsyncClient | WorkerUpstreamClient:
+        """Get or create the client that reaches the upstream.
+
+        The Worker runtime has no TLS socket support, so there the request runs
+        inside the platform's global Durable Object instead.
+        """
         if self.client is None or self.client.is_closed:
-            self.client = httpx.AsyncClient(
-                timeout=httpx.Timeout(self.settings.cf_api_timeout),
-                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
-            )
+            if _runs_on_worker_runtime():
+                self.client = WorkerUpstreamClient()
+            else:
+                self.client = httpx.AsyncClient(
+                    timeout=httpx.Timeout(self.settings.cf_api_timeout),
+                    limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                )
         return self.client
 
     async def close(self) -> None:

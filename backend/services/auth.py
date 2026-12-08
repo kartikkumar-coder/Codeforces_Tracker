@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Final
 from backend.config import get_settings
 from backend.security.password_hash import PBKDF2_ITERATIONS, hash_password, verify_password
 from backend.storage import Database, InvalidDatabaseArgumentError, InvalidRowError
-from backend.storage import SqliteDatabase, row_as_int
+from backend.storage import D1Database, SqliteDatabase, row_as_int
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -192,9 +192,15 @@ class AuthService:
 
     @property
     def database(self) -> Database:
-        """Return the injected database or one bound to the configured path."""
+        """Return the injected database, the Worker binding, or a local file.
+
+        Native runs read a SQLite file. The Worker runtime has no writable
+        disk, so there the binding is the only database that works.
+        """
         if self._database is not None:
             return self._database
+        if _runs_on_worker_runtime():
+            return D1Database()
         return SqliteDatabase(self.db_path)
 
     def _session_ttl_seconds(self) -> float:

@@ -47,6 +47,7 @@ from backend.services.pacer_state import (  # noqa: E402
     encode_pacer_state,
     parse_pacer_command,
 )
+from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from main import app  # noqa: E402
 
 
@@ -194,7 +195,13 @@ class GlobalPacer(DurableObject):
             response = await js_fetch(url)
         except JsException:
             return UpstreamResult(502, _failed_body("Upstream request failed")).encode()
-        return UpstreamResult(int(response.status), await response.text()).encode()
+        raw_content_type = response.headers.get("content-type")
+        content_type = raw_content_type if isinstance(raw_content_type, str) else ""
+        return UpstreamResult(
+            int(response.status),
+            await response.text(),
+            content_type,
+        ).encode()
 
     async def _arm_alarm(self, next_allowed_at: float) -> None:
         """Schedule the alarm that opens the next slot."""
@@ -262,6 +269,9 @@ class DurableObjectPacer:
         stub = self._namespace.getByName(GLOBAL_PACER_NAME)
         response = await stub.fetch(f"https://pacer.invalid/{action}", method="POST", body=body)
         return await response.text()
+
+
+register_worker_environment(app)
 
 
 @app.middleware("http")

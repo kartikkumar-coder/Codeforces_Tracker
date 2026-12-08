@@ -1,0 +1,137 @@
+"""Route upstream Codeforces requests through the platform's global pacer.
+
+The Worker runtime has no TLS socket support, so ``httpx`` cannot reach an
+HTTPS upstream there. The Durable Object performs the request with the
+runtime's own fetch and owns the one-request-per-interval guarantee for every
+isolate, so the caller hands it a ticket and collects the answer.
+
+This module is the native half of that conversation: it imports no runtime
+module, so it is unit-testable and it works in both runtimes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections.abc import Mapping
+from typing import Final
+from uuid import uuid4
+
+import httpx
+
+from backend.config import get_settings
+from backend.services.pacer_state import (
+    GLOBAL_PACER_NAME,
+    TICKET_POLL_INTERVAL_SECONDS,
+    TICKET_POLL_TIMEOUT_SECONDS,
+    UpstreamResult,
+    parse_pacer_command,
+)
+from backend.storage.context import get_request_environment
+
+#: The address the Durable Object stub is called on. It is never resolved: the
+#: stub is addressed by name, and the URL only names the action.
+PACER_URL_PREFIX: Final = "https://pacer.invalid"
+
+
+class WorkerUpstreamUnavailableError(RuntimeError):
+    """Raised when no Durable Object binding is bound to the current request."""
+
+
+class WorkerUpstreamClient:
+    """An httpx-shaped client that runs its requests inside the Durable Object.
+
+    The native path uses ``httpx.AsyncClient`` directly. This client has the
+    same call shape — ``get(url, params)`` returning an ``httpx.Response`` —
+    so the service that calls it does not branch on the runtime.
+    """
+
+    def __init__(self, api_base: str | None = None) -> None:
+        """Bind the client to the upstream base URL it strips from a request."""
+        self._api_base = api_base if api_base is not None else get_settings().cf_api_base
+        self._closed = False
+
+    @property
+    def is_closed(self) -> bool:
+        """Report whether the client has been closed."""
+        return self._closed
+
+    async def aclose(self) -> None:
+        """Close the client."""
+        self._closed = True
+
+    def _endpoint_for(self, url: str) -> str:
+        """Return the Codeforces endpoint inside one absolute URL."""
+        prefix = f"{self._api_base}/"
+        if url.startswith(prefix):
+            return url[len(prefix) :]
+        return url
+
+    async def _call(self, action: str, body: bytes) -> str:
+        """Send one command to the global object and return its answer."""
+        environment = get_request_environment()
+        if environment is None:
+            raise WorkerUpstreamUnavailableError(
+                "No Durable Object binding is bound to the current request."
+            )
+        stub = environment.PACER.getByName(GLOBAL_PACER_NAME)
+        response = await stub.fetch(
+            f"{PACER_URL_PREFIX}/{action}",
+            method="POST",
+            body=body,
+        )
+        return await response.text()
+
+    async def get(
+        self,
+        url: str,
+        params: Mapping[str, object] | None = None,
+    ) -> httpx.Response:
+        """Run one upstream request through the global object and answer it."""
+        endpoint = self._endpoint_for(url)
+        ticket_id = uuid4().hex
+        await self._call(
+            "submit",
+            json.dumps(
+                {
+                    "action": "submit",
+                    "ticket_id": ticket_id,
+                    "endpoint": endpoint,
+                    "params": [list(pair) for pair in (params or {}).items()],
+                }
+            ).encode("utf-8"),
+        )
+
+        deadline = time.time() + TICKET_POLL_TIMEOUT_SECONDS
+        while True:
+            command = parse_pacer_command(
+                await self._call(
+                    "collect",
+                    json.dumps(
+                        {"action": "collect", "ticket_id": ticket_id}
+                    ).encode("utf-8"),
+                )
+            )
+            if command.get("status") == "ready":
+                result = UpstreamResult.decode(str(command["payload"]))
+                headers = {}
+                if result.content_type:
+                    headers["content-type"] = result.content_type
+                return httpx.Response(
+                    result.status_code,
+                    headers=headers,
+                    content=result.body,
+                )
+            if time.time() >= deadline:
+                raise httpx.TimeoutException(
+                    "the global pacer did not answer the upstream ticket"
+                )
+            await asyncio.sleep(TICKET_POLL_INTERVAL_SECONDS)
+
+
+__all__ = [
+    "PACER_URL_PREFIX",
+    "WorkerUpstreamClient",
+    "WorkerUpstreamUnavailableError",
+]

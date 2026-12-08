@@ -311,3 +311,24 @@ def test_the_alarm_time_is_never_zero() -> None:
     """The runtime rejects an alarm time of zero or less."""
     assert alarm_time_ms(0.0) == 1
     assert alarm_time_ms(2.0) == 2000
+
+
+def test_an_upstream_result_round_trips_its_content_type() -> None:
+    """A stored result keeps the media type the upstream answered with."""
+    result = UpstreamResult(200, "{}", "application/json")
+
+    restored = UpstreamResult.decode(result.encode())
+
+    assert restored.status_code == 200
+    assert restored.body == "{}"
+    assert restored.content_type == "application/json"
+
+
+def test_an_upstream_result_without_a_content_type_decodes_with_an_empty_one() -> None:
+    """A result built without a media type decodes to an empty one."""
+    assert UpstreamResult.decode(UpstreamResult(502, "boom").encode()).content_type == ""
+
+
+def test_an_older_payload_without_a_content_type_still_decodes() -> None:
+    """A result stored by an older deploy still decodes."""
+    assert UpstreamResult.decode('{"status_code": 200, "body": "{}"}').content_type == ""

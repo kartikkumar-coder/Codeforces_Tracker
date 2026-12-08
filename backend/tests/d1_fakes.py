@@ -26,6 +26,7 @@ from backend.storage import (
     reset_request_environment,
     set_request_environment,
 )
+from backend.storage.context import DurableObjectNamespaceBinding, DurableObjectStub
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
@@ -162,17 +163,33 @@ class FakeD1Binding(DatabaseBinding):
         return results
 
 
+class FakePacerNamespace:
+    """A Durable Object namespace that the database tests never address."""
+
+    def getByName(self, name: str) -> DurableObjectStub:
+        """Refuse the address: the database tests never reach the Durable Object."""
+        raise AssertionError(
+            f"the database tests never address the Durable Object {name!r}"
+        )
+
+
 class FakeWorkerEnvironment(WorkerEnvironment):
     """Expose one database binding as the Worker's environment."""
 
     def __init__(self, binding: DatabaseBinding) -> None:
         """Store the binding exposed to the request."""
         self._binding = binding
+        self._pacer = FakePacerNamespace()
 
     @property
     def DB(self) -> DatabaseBinding:
         """Return the request's database binding."""
         return self._binding
+
+    @property
+    def PACER(self) -> DurableObjectNamespaceBinding:
+        """Return the Durable Object namespace the request is bound to."""
+        return self._pacer
 
 
 class FakeRequestScope(RequestScope):

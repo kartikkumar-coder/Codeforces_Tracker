@@ -1,11 +1,13 @@
 """Cache service for managing API response caching."""
 import json
+import sys
 import time
 from typing import Any, Dict, Optional
 
 from backend.config import get_settings
 from backend.storage import (
     Database,
+    D1Database,
     InvalidDatabaseArgumentError,
     SqliteDatabase,
     row_as_int,
@@ -25,6 +27,11 @@ _CACHE_SCHEMA_SQL = """
             """
 
 _CACHE_INDEX_SQL = "CREATE INDEX IF NOT EXISTS idx_cache_expires ON cache(expires_at)"
+
+
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
 
 
 class CacheService:
@@ -59,13 +66,21 @@ class CacheService:
 
     @property
     def database(self) -> Database:
-        """Return the injected database or one bound to the configured path."""
+        """Return the injected database, the Worker binding, or a local file.
+
+        Native runs read a SQLite file. The Worker runtime has no writable
+        disk, so there the binding is the only database that works.
+        """
         if self._database is not None:
             return self._database
+        if _runs_on_worker_runtime():
+            return D1Database()
         return SqliteDatabase(self.db_path)
 
     async def init_db(self) -> None:
-        """Initialize the cache database."""
+        """Create the cache schema natively; the D1 path owns schema in migrations."""
+        if _runs_on_worker_runtime():
+            return
         await self.database.init_schema((_CACHE_SCHEMA_SQL, _CACHE_INDEX_SQL))
 
     async def get(self, key: str) -> Any:

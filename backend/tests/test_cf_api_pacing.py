@@ -1,5 +1,6 @@
 """Regression tests for contained Codeforces upstream-request pacing."""
 import asyncio
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -12,7 +13,7 @@ from backend.config import Settings
 from backend.models import UserStatsResponse
 from backend.services.cache import CacheService
 from backend.services.cf_api import CodeforcesAPIService
-from backend.services.pacing import AsyncioPacer
+from backend.services.pacing import AsyncioPacer, NoOpPacer, get_global_pacer
 
 
 PACING_INTERVAL = 0.05
@@ -367,3 +368,57 @@ def test_minimum_upstream_interval_is_environment_overridable(
     monkeypatch.setenv("CF_API_MIN_REQUEST_INTERVAL", "0.125")
 
     assert Settings().cf_api_min_request_interval == 0.125
+
+
+def test_the_global_pacer_grants_every_slot_on_the_worker_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Worker runtime gets a pacer that grants every slot immediately."""
+    monkeypatch.setattr(sys, "platform", "emscripten")
+
+    assert isinstance(get_global_pacer(), NoOpPacer)
+
+
+def test_the_global_pacer_serialises_requests_natively() -> None:
+    """Native runtimes keep the serialising process-wide pacer."""
+    assert sys.platform != "emscripten"
+
+    assert isinstance(get_global_pacer(), AsyncioPacer)
+
+
+def test_the_no_op_pacer_never_waits(
+    pacing_service: CodeforcesAPIService,
+    codeforces_stub: CodeforcesStub,
+    fake_clock: FakeClock,
+) -> None:
+    """A service using the no-op pacer never records a pacing sleep."""
+    service = CodeforcesAPIService(pacer=NoOpPacer())
+
+    async def exercise() -> None:
+        codeforces_stub.install(service)
+        try:
+            await service.get_user_info("Tourist")
+            await service.get_user_info("Petr")
+        finally:
+            await service.close()
+
+    anyio.run(exercise)
+
+    assert fake_clock.sleep_delays == []
+    assert fake_clock.now == 0.0
+    assert [started_at for _, started_at in codeforces_stub.starts] == [0.0, 0.0]
+
+    # Control: the same fake clock does record a pacing delay for the native
+    # pacer, so the empty delay list above is a real observation rather than a
+    # recorder that was never wired up.
+    async def exercise_native() -> None:
+        codeforces_stub.install(pacing_service)
+        try:
+            await pacing_service.get_user_info("NativeA")
+            await pacing_service.get_user_info("NativeB")
+        finally:
+            await pacing_service.close()
+
+    anyio.run(exercise_native)
+
+    assert fake_clock.sleep_delays == [PACING_INTERVAL]

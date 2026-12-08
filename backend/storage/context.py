@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from backend.storage.protocol import SqlValue
 
@@ -86,11 +86,44 @@ class DatabaseBinding(Protocol):
     ) -> list[BindingResult]: ...
 
 
+@runtime_checkable
+class DurableObjectResponse(Protocol):
+    """The response a Durable Object stub returns.
+
+    The Worker runtime hands back a JavaScript object whose ``text()`` is
+    awaitable, so the native shape is an awaitable string.
+    """
+
+    async def text(self) -> str: ...
+
+
+@runtime_checkable
+class DurableObjectStub(Protocol):
+    """One addressed Durable Object."""
+
+    async def fetch(
+        self,
+        url: str,
+        method: str = "POST",
+        body: bytes = b"",
+    ) -> DurableObjectResponse: ...
+
+
+@runtime_checkable
+class DurableObjectNamespaceBinding(Protocol):
+    """The namespace that owns the platform's Durable Objects."""
+
+    def getByName(self, name: str) -> DurableObjectStub: ...
+
+
 class WorkerEnvironment(Protocol):
     """The Worker environment bindings available during a request."""
 
     @property
     def DB(self) -> DatabaseBinding: ...
+
+    @property
+    def PACER(self) -> DurableObjectNamespaceBinding: ...
 
 
 class RequestScope(Protocol):
