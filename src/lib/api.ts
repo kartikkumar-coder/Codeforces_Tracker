@@ -1,5 +1,7 @@
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { ApiError, toApiError } from '@/lib/apiError';
+import type { AtmosphereId, MotionLevel, Theme } from '@/lib/appearance';
+import type { ColorSchemeName } from '@/lib/colorSchemes';
 import { isSameOriginRequest } from '@/lib/sameOrigin';
 import { notifyUnauthorized } from '@/lib/unauthorized';
 import type { AccountUser } from '@/types/account';
@@ -88,6 +90,35 @@ interface AccountUserWire {
 
 interface AccountResponseWire {
   user: AccountUserWire;
+}
+
+/**
+ * The handles one account keeps, exactly as the backend sends them.
+ */
+export interface SavedHandlesResponse {
+  handles: string[];
+}
+
+/**
+ * One account's stored appearance preferences, in the backend's wire shape.
+ *
+ * The vocabulary is frozen: `theme` is `light | dark`, `color_scheme` is one of
+ * the scheme keys in `@/lib/colorSchemes`, `atmosphere` is one of
+ * `meridian | strata | blueprint | nebula | contour | void` and `motion` is one
+ * of `full | subtle | off`.
+ */
+export interface AppearancePreferences {
+  theme: Theme;
+  color_scheme: ColorSchemeName;
+  atmosphere: AtmosphereId;
+  motion: MotionLevel;
+}
+
+/**
+ * The preferences payload the backend returns.
+ */
+export interface PreferencesResponse {
+  preferences: AppearancePreferences;
 }
 
 function isCancellation(error: unknown): boolean {
@@ -401,11 +432,13 @@ class CFApi {
     return this.request<BackendUserStatsResponse>(`/user/${encodeURIComponent(handle)}/stats`, {}, signal);
   }
 
-  async getUserFriends(handle: string): Promise<FriendListResponse> {
+  // Account-scoped data: the friend list, the saved handles and the appearance
+  // preferences belong to the signed-in account, so no owner handle is sent.
+  // These endpoints use the shared `APIResponse` envelope.
+
+  async listFriends(): Promise<FriendListResponse> {
     try {
-      const response = await this.client.get<APIResponse<FriendListWire>>(
-        `/user/${encodeURIComponent(handle)}/friends`
-      );
+      const response = await this.client.get<APIResponse<FriendListWire>>('/auth/friends');
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -424,12 +457,11 @@ class CFApi {
     }
   }
 
-  async addUserFriend(ownerHandle: string, friendHandle: string): Promise<FriendMutationResponse> {
+  async addFriend(friendHandle: string): Promise<FriendMutationResponse> {
     try {
-      const response = await this.client.post<APIResponse<FriendMutationWire>>(
-        `/user/${encodeURIComponent(ownerHandle)}/friends`,
-        { friend_handle: friendHandle.trim() }
-      );
+      const response = await this.client.post<APIResponse<FriendMutationWire>>('/auth/friends', {
+        friend_handle: friendHandle.trim(),
+      });
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -448,14 +480,11 @@ class CFApi {
     }
   }
 
-  async removeUserFriend(
-    ownerHandle: string,
-    friendHandle: string
-  ): Promise<FriendRemovalResponse> {
+  async removeFriend(friendHandle: string): Promise<FriendRemovalResponse> {
     try {
+      // No request body: proxies and edge adapters drop a DELETE body.
       const response = await this.client.delete<APIResponse<FriendRemovalWire>>(
-        `/user/${encodeURIComponent(ownerHandle)}/friends`,
-        { data: { friend_handle: friendHandle.trim() } }
+        `/auth/friends/${encodeURIComponent(friendHandle.trim())}`
       );
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
@@ -473,6 +502,104 @@ class CFApi {
     } catch (error) {
       throw toApiError(error, 'remove');
     }
+  }
+
+  async listSavedHandles(): Promise<SavedHandlesResponse> {
+    try {
+      const response = await this.client.get<APIResponse<SavedHandlesResponse>>('/auth/saved-handles');
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return response.data.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async addSavedHandle(handle: string): Promise<SavedHandlesResponse> {
+    try {
+      const response = await this.client.post<APIResponse<SavedHandlesResponse>>(
+        '/auth/saved-handles',
+        { handle: handle.trim() }
+      );
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return response.data.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async removeSavedHandle(handle: string): Promise<SavedHandlesResponse> {
+    try {
+      // No request body: the handle to remove travels in the path.
+      const response = await this.client.delete<APIResponse<SavedHandlesResponse>>(
+        `/auth/saved-handles/${encodeURIComponent(handle.trim())}`
+      );
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return response.data.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async getPreferences(): Promise<PreferencesResponse> {
+    try {
+      const response = await this.client.get<APIResponse<PreferencesResponse>>('/auth/preferences');
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return response.data.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  async savePreferences(preferences: AppearancePreferences): Promise<PreferencesResponse> {
+    try {
+      const response = await this.client.put<APIResponse<PreferencesResponse>>('/auth/preferences', {
+        preferences,
+      });
+      if (!response.data.success) {
+        throw new Error(response.data.error || 'API request failed');
+      }
+      if (response.data.data === undefined) {
+        throw new Error('API request failed: response contained no data');
+      }
+      return response.data.data;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
+
+  /** @deprecated The friend list belongs to the signed-in account now; use {@link listFriends}. */
+  async getUserFriends(_ownerHandle: string): Promise<FriendListResponse> {
+    return this.listFriends();
+  }
+
+  /** @deprecated The friend list belongs to the signed-in account now; use {@link addFriend}. */
+  async addUserFriend(_ownerHandle: string, friendHandle: string): Promise<FriendMutationResponse> {
+    return this.addFriend(friendHandle);
+  }
+
+  /** @deprecated The friend list belongs to the signed-in account now; use {@link removeFriend}. */
+  async removeUserFriend(_ownerHandle: string, friendHandle: string): Promise<FriendRemovalResponse> {
+    return this.removeFriend(friendHandle);
   }
 
   async getContests(gym = false): Promise<CFContest[]> {
