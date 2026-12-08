@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 import backend.middleware as middleware_module
 import backend.routes.auth as auth_routes
-import backend.routes.users as users_routes
 import backend.services.cache as cache_module
 import backend.services.cf_api as cf_api_module
 from backend.config import get_settings
@@ -61,7 +60,7 @@ def client(
 
     friends = FriendsService(str(tmp_path / "friends.db"))
     anyio.run(friends.init_db)
-    monkeypatch.setattr(users_routes, "friends_service", friends)
+    monkeypatch.setattr(auth_routes, "friends_service", friends)
 
     test_client = TestClient(app)
     try:
@@ -114,7 +113,7 @@ def test_login_me_and_logout_round_trip(client: TestClient) -> None:
 
 def test_the_friend_mutation_requires_a_session(client: TestClient) -> None:
     """The friend mutation answers 401 without a session and succeeds with one."""
-    anonymous = client.post("/api/user/Tourist/friends", json={"friend_handle": "Petr"})
+    anonymous = client.post("/api/auth/friends", json={"friend_handle": "Petr"})
     assert anonymous.status_code == 401
 
     registered = client.post(
@@ -123,7 +122,7 @@ def test_the_friend_mutation_requires_a_session(client: TestClient) -> None:
     )
     assert registered.status_code == 200
 
-    authenticated = client.post("/api/user/Tourist/friends", json={"friend_handle": "Petr"})
+    authenticated = client.post("/api/auth/friends", json={"friend_handle": "Petr"})
     assert authenticated.status_code == 201
 
 
