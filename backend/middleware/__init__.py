@@ -2,7 +2,6 @@
 import time
 import logging
 from typing import Callable
-from collections import defaultdict
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -99,14 +98,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp):
         super().__init__(app)
         self.settings = get_settings()
-        self.requests: dict[str, list[float]] = defaultdict(list)
+        self.requests: dict[str, list[float]] = {}
 
     def _client_address(self, request: Request) -> str:
         """Return the address that identifies this request's bucket.
 
-        Without the trusted header the caller is unknown, so the request gets
-        an address of its own: a shared constant would turn the limit into one
-        global bucket for the whole platform.
+        Cloudflare overwrites CF-Connecting-IP at the edge, so it is the only
+        address that can be trusted here. Without it the caller is unknown, so
+        the request gets an address of its own: a shared constant would turn
+        the limit into one global bucket for the whole platform.
         """
         address = request.headers.get(self.TRUSTED_IP_HEADER, "").strip()
         if address:
@@ -131,13 +131,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         current_time = time.time()
         window_start = current_time - self.settings.rate_limit_window
 
-        # Clean old requests
-        self.requests[client_address] = [
-            req_time for req_time in self.requests[client_address] if req_time > window_start
+        # Pop first so the client ends up last in the table, which makes the
+        # oldest entry the least recently active one.
+        bucket = [
+            req_time
+            for req_time in self.requests.pop(client_address, [])
+            if req_time > window_start
         ]
+        self.requests[client_address] = bucket
 
         # Check rate limit
-        if len(self.requests[client_address]) >= self.settings.rate_limit_requests:
+        if len(bucket) >= self.settings.rate_limit_requests:
             logger.warning(f"Rate limit exceeded for {client_key}")
             return JSONResponse(
                 status_code=429,
@@ -150,13 +154,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         # Record request
-        self.requests[client_address].append(current_time)
-        self._forget_expired_clients(window_start)
+        bucket.append(current_time)
+        self._forget_idle_clients(window_start)
 
         return await call_next(request)
 
-    def _forget_expired_clients(self, window_start: float) -> None:
-        """Drop client buckets whose last request fell outside the window."""
+    def _forget_idle_clients(self, window_start: float) -> None:
+        """Keep the tracked-client table from growing without end."""
         if len(self.requests) <= self.MAX_TRACKED_CLIENTS:
             return
         for address in [
@@ -165,6 +169,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             if not req_times or req_times[-1] <= window_start
         ]:
             del self.requests[address]
+        while len(self.requests) > self.MAX_TRACKED_CLIENTS:
+            del self.requests[next(iter(self.requests))]
+
 
 
 class ErrorHandlingMiddleware(BaseHTTPMiddleware):
