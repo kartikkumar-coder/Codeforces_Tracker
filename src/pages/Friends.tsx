@@ -16,8 +16,8 @@ interface FriendsPageProps {
    * The handle the tracker is currently showing.
    *
    * The friend list belongs to the signed-in ACCOUNT, so this handle never travels
-   * with a request and never identifies the list. It is only accepted here so the app
-   * can keep its profile-navigation callback working.
+   * with a request and never identifies the list. It is only carried so the app can
+   * keep its profile-navigation callback working.
    */
   ownerHandle?: string;
   onOpenProfile?: (ownerHandle: string, friendHandle: string) => void | Promise<void>;
@@ -38,7 +38,7 @@ interface FailedListState {
   message: string;
 }
 
-type ListState = LoadedListState | FailedListState | { status: 'loading'; scope: string | null };
+type ListState = LoadedListState | FailedListState | { status: 'loading' };
 
 type FeedbackKind = 'add' | 'remove' | 'stats';
 
@@ -89,10 +89,9 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
    * send: the session cookie identifies the list.
    */
   const isSignedOut = accountStatus === 'anonymous';
-  const hasSession = accountStatus === 'authenticated';
   const scope = scopeOf(account?.id ?? null);
 
-  const [listState, setListState] = useState<ListState>({ status: 'loading', scope: null });
+  const [listState, setListState] = useState<ListState>({ status: 'loading' });
   const [feedback, setFeedback] = useState<FeedbackState>({ scope, kind: 'add', error: null, success: null });
   const [mutationState, setMutationState] = useState<MutationState>({ scope, adding: false, removingHandle: null });
   const [handleState, setHandleState] = useState<{ scope: string | null; value: string }>({ scope, value: '' });
@@ -113,7 +112,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
 
   const currentListState: ListState = listState.status === 'loading' || listState.scope === scope
     ? listState
-    : { status: 'loading', scope: null };
+    : { status: 'loading' };
   const currentFeedback: FeedbackState = feedback.scope === scope
     ? feedback
     : { scope, kind: 'add', error: null, success: null };
@@ -142,7 +141,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   useEffect(() => {
     let cancelled = false;
 
-    if (!hasSession) {
+    if (isSignedOut) {
       return () => {
         cancelled = true;
       };
@@ -171,7 +170,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [hasSession, scope, reloadNonce]);
+  }, [isSignedOut, scope, reloadNonce]);
 
   useEffect(() => {
     statsRequestIdRef.current += 1;
@@ -365,7 +364,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   };
 
   const retryLoad = () => {
-    setListState({ status: 'loading', scope });
+    setListState({ status: 'loading' });
     setFeedback({ scope, kind: 'add', error: null, success: null });
     setReloadNonce(current => current + 1);
   };
