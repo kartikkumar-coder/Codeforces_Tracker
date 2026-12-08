@@ -505,7 +505,17 @@ pre-commit install
 
 ## Deployment
 
+The deployed platform is a single **Cloudflare Worker** that serves the Vite
+build and the API from one origin. The build is `npm run build:worker` and the
+deploy is `npx wrangler deploy`. Every operator procedure — the one-time owner
+setup, the rollback, the D1 migrations, the backup and restore, the account
+deletion, the administrator provisioning, the lost-token recovery and the quota
+dashboards — is in [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
 ### Docker
+
+Docker is the **native** path, for running the backend on your own machine. It
+is not the deploy path.
 
 ```bash
 # Build image
@@ -525,9 +535,10 @@ SECRET_KEY=your-secret-key
 CORS_ORIGINS=https://yourdomain.com
 ```
 
-### Kubernetes
-
-See `k8s/` directory for deployment manifests.
+The Worker deployment reads `CLOUDFLARE_API_TOKEN` and `ACCOUNT_ID` from the
+environment, and the owner's own credentials come from `CF_OWNER_EMAIL` and
+`CF_OWNER_PASSWORD`. There is no session-signing secret: sessions are opaque
+random tokens stored hashed. See [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ---
 
