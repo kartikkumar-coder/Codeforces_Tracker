@@ -111,6 +111,49 @@ async def test_cache_enforces_configured_max_size(cache_service: CacheService) -
 
 
 @pytest.mark.anyio
+async def test_cache_returns_an_expired_payload_through_get_expired(cache_service: CacheService) -> None:
+    """An expired payload stays readable through the stale read path."""
+    await cache_service.set("expired", {"value": 42}, ttl=-1)
+
+    assert await cache_service.get("expired") is None
+    assert await cache_service.get_expired("expired") == {"value": 42}
+
+
+@pytest.mark.anyio
+async def test_cache_get_expired_returns_none_for_a_missing_key(cache_service: CacheService) -> None:
+    """A key that was never stored has no stale fallback."""
+    assert await cache_service.get_expired("never-stored") is None
+
+
+@pytest.mark.anyio
+async def test_cache_get_expired_returns_a_falsy_expired_payload(cache_service: CacheService) -> None:
+    """An expired empty payload is preserved rather than converted to a miss."""
+    await cache_service.set("falsy-expired", {}, ttl=-1)
+
+    assert await cache_service.get_expired("falsy-expired") == {}
+
+
+@pytest.mark.anyio
+async def test_cache_get_expired_does_not_refresh_the_row(cache_service: CacheService) -> None:
+    """Reading an expired row leaves its expiry untouched."""
+    await cache_service.set("kept", {"v": 1}, ttl=-1)
+
+    before = await cache_service.database.fetch_one(
+        "SELECT expires_at FROM cache WHERE key = ?",
+        ("kept",),
+    )
+    await cache_service.get_expired("kept")
+    after = await cache_service.database.fetch_one(
+        "SELECT expires_at FROM cache WHERE key = ?",
+        ("kept",),
+    )
+
+    assert before is not None
+    assert after is not None
+    assert before["expires_at"] == after["expires_at"]
+
+
+@pytest.mark.anyio
 async def test_cache_service_awaits_an_async_database_row() -> None:
     """The cache service awaits a row supplied by an async database implementation."""
     connection = sqlite3.connect(":memory:")

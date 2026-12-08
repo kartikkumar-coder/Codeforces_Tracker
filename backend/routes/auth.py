@@ -32,6 +32,7 @@ from backend.services.account_data import (
     SavedHandlesResponse,
     account_data_service,
 )
+from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
 from backend.services.friends import (
     FriendAlreadyExistsError,
@@ -41,6 +42,19 @@ from backend.services.friends import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _apply_cache_headers(response: Response) -> None:
+    """Tell the client whether the payload is stale and where it came from.
+
+    The service returns data, not a response, so it records the decision in a
+    ContextVar; the route reads it here, in the same request task.
+    """
+    if cf_api_service.is_stale_response():
+        response.headers[STALE_HEADER_NAME] = "1"
+    cache_state = cf_api_service.cache_state()
+    if cache_state:
+        response.headers[CACHE_HEADER_NAME] = cache_state.upper()
 
 AUTH_REQUIRED: Final[dict[int | str, dict[str, object]]] = {
     401: {"model": ErrorResponse, "description": "Authentication required"},
@@ -169,6 +183,7 @@ async def me(current: CurrentSession = Depends(require_user)) -> AccountResponse
 
 @router.get("/friends", response_model=APIResponse[FriendListResponse], responses=AUTH_REQUIRED)
 async def get_account_friends(
+    response: Response,
     current: CurrentSession = Depends(require_user),
 ) -> APIResponse[FriendListResponse]:
     """Return the signed-in account's application-level friend list."""
@@ -188,6 +203,7 @@ async def get_account_friends(
                     user=user,
                 )
             )
+    _apply_cache_headers(response)
     return APIResponse(
         data=FriendListResponse(
             owner_handle=current.account.id,

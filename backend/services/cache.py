@@ -97,6 +97,25 @@ class CacheService:
             case bool() | int() | float() | None:
                 raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
 
+    async def get_expired(self, key: str) -> Any | None:
+        """Get cached value by key even when it has expired.
+
+        Expired rows are retained until cleanup_expired() or size-pressure
+        eviction removes them, so an expired row is the stale fallback the
+        upstream-failure path serves. Returns None when no row exists at all.
+        """
+        row = await self.database.fetch_one(
+            "SELECT data FROM cache WHERE key = ?",
+            (key,),
+        )
+        if row is None:
+            return None
+        match row["data"]:
+            case str() | bytes() as payload:
+                return json.loads(payload)
+            case bool() | int() | float() | None:
+                raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
+
     async def set(self, key: str, data: object, ttl: Optional[int] = None) -> None:
         """Set cached value with TTL."""
         if ttl is None:

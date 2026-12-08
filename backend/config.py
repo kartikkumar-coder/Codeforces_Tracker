@@ -23,7 +23,6 @@ class Settings(BaseSettings):
     # Codeforces API
     cf_api_base: str = "https://codeforces.com/api"
     cf_api_timeout: int = 30
-    cf_api_rate_limit: int = 100  # requests per minute
     cf_api_min_request_interval: float = 2.0  # minimum seconds between upstream requests
 
     # Cache

@@ -12,8 +12,21 @@ Clock = Callable[[], float]
 Sleeper = Callable[[float], Awaitable[None]]
 
 
+class PacerQuotaExhausted(RuntimeError):
+    """Raised when the platform's outbound request budget is exhausted.
+
+    The pacer refuses to grant a slot because the shared upstream budget is
+    gone. The caller must serve what it already has and must not try to catch
+    up: the budget stays spent.
+    """
+
+
 class Pacer(Protocol):
-    """Contract for granting permission to make one upstream request."""
+    """Contract for granting permission to make one upstream request.
+
+    `acquire()` may raise `PacerQuotaExhausted` when the shared upstream
+    budget is exhausted.
+    """
 
     async def acquire(self) -> None:
         """Wait until the caller may issue an upstream request."""
@@ -74,4 +87,4 @@ def get_global_pacer() -> Pacer:
     return _global_pacer
 
 
-__all__ = ["AsyncioPacer", "NoOpPacer", "Pacer", "get_global_pacer"]
+__all__ = ["AsyncioPacer", "NoOpPacer", "Pacer", "PacerQuotaExhausted", "get_global_pacer"]

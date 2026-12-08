@@ -13,7 +13,12 @@ from backend.config import Settings
 from backend.models import UserStatsResponse
 from backend.services.cache import CacheService
 from backend.services.cf_api import CodeforcesAPIService
-from backend.services.pacing import AsyncioPacer, NoOpPacer, get_global_pacer
+from backend.services.pacing import (
+    AsyncioPacer,
+    NoOpPacer,
+    PacerQuotaExhausted,
+    get_global_pacer,
+)
 
 
 PACING_INTERVAL = 0.05
@@ -368,6 +373,15 @@ def test_minimum_upstream_interval_is_environment_overridable(
     monkeypatch.setenv("CF_API_MIN_REQUEST_INTERVAL", "0.125")
 
     assert Settings().cf_api_min_request_interval == 0.125
+
+
+def test_pacer_quota_exhausted_is_a_distinct_public_exception() -> None:
+    """The quota-exhaustion signal is a public RuntimeError subclass."""
+    import backend.services.pacing as pacing_module
+
+    assert issubclass(PacerQuotaExhausted, RuntimeError)
+    assert pacing_module.PacerQuotaExhausted is PacerQuotaExhausted
+    assert "PacerQuotaExhausted" in pacing_module.__all__
 
 
 def test_the_global_pacer_grants_every_slot_on_the_worker_runtime(
