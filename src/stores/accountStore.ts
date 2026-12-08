@@ -4,6 +4,20 @@ import { isApiError } from '@/lib/apiError';
 import { subscribeUnauthorized } from '@/lib/unauthorized';
 import type { AccountUser } from '@/types/account';
 
+/** The browser-local key that holds the last handle the visitor looked up. */
+const GUEST_LAST_HANDLE_KEY = 'cf-last-handle';
+
+/** The browser-local key that holds the visitor's recent searches. */
+const GUEST_RECENT_SEARCHES_KEY = 'cf-recent-searches';
+
+/**
+ * The marker that records that this device already donated its guest state.
+ *
+ * It is deliberately a device-level marker rather than an account-level one:
+ * a second sign-up on the same device must not import the guest state again.
+ */
+const GUEST_STATE_ADOPTED_KEY = 'cf-guest-state-adopted';
+
 export type AccountStatus = 'loading' | 'authenticated' | 'anonymous';
 
 export interface AccountState {
@@ -21,6 +35,63 @@ export interface AccountState {
 function describeError(error: unknown): string {
   if (isApiError(error)) return error.message;
   return 'Something went wrong. Please try again.';
+}
+
+/**
+ * Collect the handles this browser kept for the visitor.
+ *
+ * The guest state is best-effort: a corrupt value is ignored rather than
+ * allowed to break the sign-up that reads it.
+ */
+function readGuestHandles(): string[] {
+  const handles: string[] = [];
+
+  const lastHandle = window.localStorage.getItem(GUEST_LAST_HANDLE_KEY);
+  if (lastHandle) {
+    handles.push(lastHandle);
+  }
+
+  const stored = window.localStorage.getItem(GUEST_RECENT_SEARCHES_KEY);
+  if (stored) {
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (typeof entry === 'string') {
+            handles.push(entry);
+          }
+        }
+      }
+    } catch {
+      // A corrupt value is simply ignored: the guest state is best-effort.
+    }
+  }
+
+  return Array.from(new Set(handles.map(handle => handle.trim()).filter(handle => handle !== '')));
+}
+
+/**
+ * Copy the guest handles into the account's saved handles, once per device.
+ */
+async function adoptGuestState(): Promise<void> {
+  if (window.localStorage.getItem(GUEST_STATE_ADOPTED_KEY) !== null) {
+    return;
+  }
+  window.localStorage.setItem(GUEST_STATE_ADOPTED_KEY, '1');
+
+  const handles = readGuestHandles();
+  if (handles.length === 0) {
+    return;
+  }
+
+  const saved = await cfApi.listSavedHandles();
+  const existing = new Set(saved.handles.map(handle => handle.trim().toLowerCase()));
+  for (const handle of handles) {
+    if (existing.has(handle.toLowerCase())) {
+      continue;
+    }
+    await cfApi.addSavedHandle(handle);
+  }
 }
 
 /**
@@ -54,6 +125,11 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
     try {
       const account = await cfApi.registerAccount(email, password);
       set({ account, status: 'authenticated', error: null });
+      try {
+        await adoptGuestState();
+      } catch {
+        // A failed import must never break the sign-up.
+      }
       return account;
     } catch (error) {
       const message = describeError(error);
