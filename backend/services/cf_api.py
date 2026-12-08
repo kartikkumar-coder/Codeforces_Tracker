@@ -12,6 +12,11 @@ import httpx
 from backend.config import get_settings
 from backend.services.cache import cache_service
 from backend.services.pacing import Pacer, PacerQuotaExhausted, get_global_pacer
+from backend.services.upstream import (
+    CodeforcesAPIError,
+    map_status_error,
+    read_upstream_result,
+)
 from backend.services.worker_upstream import WorkerUpstreamClient
 from backend.models import (
     CFUser,
@@ -23,16 +28,15 @@ from backend.models import (
 
 logger = logging.getLogger(__name__)
 
-# Codeforces answers HTTP 400 with a "not found" comment for unknown handles.
-_USER_NOT_FOUND_COMMENT: Final[re.Pattern[str]] = re.compile(
-    r"user with handle\s+\S+\s+not found",
-    re.IGNORECASE,
-)
+
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
+
 
 #: The response header that tells a client the payload came from an expired
 #: cache row because the upstream refused the request.
 STALE_HEADER_NAME: Final = "X-CF-Stale"
-
 #: The response header that tells a client whether the payload came from the
 #: cache or from an upstream request.
 CACHE_HEADER_NAME: Final = "X-CF-Cache"
@@ -44,34 +48,6 @@ _stale_response: ContextVar[bool] = ContextVar("cf_stale_response", default=Fals
 
 #: Whether the last upstream decision was a cache hit or a cache miss.
 _cache_state: ContextVar[str] = ContextVar("cf_cache_state", default="")
-
-
-class CodeforcesAPIError(Exception):
-    """Custom exception for Codeforces API errors.
-
-    `upstream_refusal` is True when the upstream refused to answer: a timeout,
-    a 429, a 5xx, a FAILED envelope, or a non-JSON challenge page. A definitive
-    answer - a 404, or a 400 naming a missing handle - leaves it False, because
-    a stale row must not resurrect a handle that no longer exists.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        status_code: int = 400,
-        detail: Optional[str] = None,
-        *,
-        upstream_refusal: bool = False,
-    ):
-        super().__init__(message)
-        self.status_code = status_code
-        self.detail = detail
-        self.upstream_refusal = upstream_refusal
-
-
-def _runs_on_worker_runtime() -> bool:
-    """Report whether the service runs on the Cloudflare Worker runtime."""
-    return sys.platform == "emscripten"
 
 
 class CodeforcesAPIService:
@@ -196,39 +172,7 @@ class CodeforcesAPIService:
             response = await client.get(url, params=params)
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            status_code = e.response.status_code
-            logger.error(
-                f"HTTP error for {endpoint}: {status_code} - {e.response.text[:200]}"
-            )
-            if status_code == 404:
-                raise CodeforcesAPIError("Resource not found", status_code=404)
-            elif status_code == 429:
-                raise CodeforcesAPIError(
-                    "Rate limit exceeded",
-                    status_code=429,
-                    upstream_refusal=True,
-                )
-            detail = None
-            if status_code == 400:
-                try:
-                    payload = e.response.json()
-                except ValueError:
-                    payload = {}
-                comment = payload.get("comment") if isinstance(payload, dict) else None
-                if isinstance(comment, str):
-                    detail = comment
-                    if _USER_NOT_FOUND_COMMENT.search(comment):
-                        raise CodeforcesAPIError(
-                            "User not found",
-                            status_code=404,
-                            detail=detail,
-                        )
-            raise CodeforcesAPIError(
-                f"API error: {status_code}",
-                status_code=status_code,
-                detail=detail,
-                upstream_refusal=status_code >= 500,
-            )
+            raise map_status_error(endpoint, e.response)
         except httpx.TimeoutException:
             logger.error(f"Timeout for {endpoint}")
             raise CodeforcesAPIError(
@@ -244,69 +188,8 @@ class CodeforcesAPIService:
                 upstream_refusal=True,
             )
 
-        content_type = response.headers.get("content-type", "").lower()
-        if content_type and "json" not in content_type:
-            # Codeforces answered with HTML. During a contest it serves a
-            # Cloudflare challenge page, and it can do so with a 200 status:
-            # the status code is not a reliable refusal signal.
-            logger.warning(
-                f"Codeforces returned a non-JSON response for {endpoint}"
-                f" (content-type {content_type!r}, status {response.status_code})"
-            )
-            raise CodeforcesAPIError(
-                "Upstream refused the request",
-                status_code=502,
-                upstream_refusal=True,
-            )
+        result = read_upstream_result(endpoint, response)
 
-        try:
-            data = response.json()
-        except ValueError:
-            logger.warning(
-                f"Codeforces returned an unparsable response for {endpoint}"
-                f" (status {response.status_code})"
-            )
-            raise CodeforcesAPIError(
-                "Upstream refused the request",
-                status_code=502,
-                upstream_refusal=True,
-            ) from None
-        if not isinstance(data, dict):
-            logger.warning(
-                f"Codeforces returned an unexpected payload for {endpoint}"
-            )
-            raise CodeforcesAPIError(
-                "Upstream refused the request",
-                status_code=502,
-                upstream_refusal=True,
-            )
-
-        if data.get("status") != "OK":
-            comment = data.get("comment", "Unknown error")
-            logger.warning(f"Codeforces API error: {comment}")
-            if "call limit exceeded" in comment.lower():
-                raise CodeforcesAPIError(
-                    "Rate limit exceeded",
-                    status_code=429,
-                    detail=comment,
-                    upstream_refusal=True,
-                )
-            if _USER_NOT_FOUND_COMMENT.search(comment):
-                raise CodeforcesAPIError(
-                    "User not found",
-                    status_code=404,
-                    detail=comment,
-                )
-            raise CodeforcesAPIError(
-                comment,
-                status_code=400,
-                detail=comment,
-                upstream_refusal=True,
-            )
-
-        result = data["result"]
-
-        # Cache the result
         if use_cache:
             await cache_service.set(cache_key, result)
 
