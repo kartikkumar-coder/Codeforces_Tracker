@@ -91,8 +91,9 @@ describe('CFApi friend transport', () => {
       },
     });
 
-    const list = await cfApi.getUserFriends('owner');
+    const list = await cfApi.listFriends();
 
+    expect(axiosMocks.client.get).toHaveBeenCalledWith('/auth/friends');
     expect(list.friends).toHaveLength(2);
     expect(list.friends[0]?.status).toBe('resolved');
     expect(list.friends[0]?.user?.handle).toBe('friend');
@@ -116,8 +117,9 @@ describe('CFApi friend transport', () => {
       },
     });
 
-    const list = await cfApi.getUserFriends('owner');
+    const list = await cfApi.listFriends();
 
+    expect(axiosMocks.client.get).toHaveBeenCalledWith('/auth/friends');
     expect(list.friends[0]?.user).toEqual({
       handle: 'friend',
       email: 'friend@example.com',
@@ -166,10 +168,11 @@ describe('CFApi friend transport', () => {
         },
       });
 
-    const first = await cfApi.getUserFriends('owner');
-    const second = await cfApi.getUserFriends('owner');
+    const first = await cfApi.listFriends();
+    const second = await cfApi.listFriends();
 
     expect(axiosMocks.client.get).toHaveBeenCalledTimes(2);
+    expect(axiosMocks.client.get).toHaveBeenCalledWith('/auth/friends');
     expect(first.friends).toHaveLength(0);
     expect(second.friends[0]?.handle).toBe('new-friend');
   });
@@ -191,12 +194,12 @@ describe('CFApi friend transport', () => {
       },
     });
 
-    const result = await cfApi.addUserFriend('owner handle', '  friend  ');
+    const result = await cfApi.addFriend('  friend  ');
 
-    expect(axiosMocks.client.post).toHaveBeenCalledWith(
-      '/user/owner%20handle/friends',
-      { friend_handle: 'friend' }
-    );
+    expect(axiosMocks.client.post).toHaveBeenCalledTimes(1);
+    expect(axiosMocks.client.post).toHaveBeenCalledWith('/auth/friends', {
+      friend_handle: 'friend',
+    });
     expect(result).toEqual({
       ownerHandle: 'owner',
       friend: {
@@ -229,7 +232,7 @@ describe('CFApi friend transport', () => {
     });
   });
 
-  it('test_remove_user_friend_sends_a_delete_body_and_maps_the_response', async () => {
+  it('test_remove_user_friend_deletes_by_path_without_a_body_and_maps_the_response', async () => {
     axiosMocks.client.delete.mockResolvedValueOnce({
       data: {
         success: true,
@@ -242,11 +245,13 @@ describe('CFApi friend transport', () => {
       },
     });
 
-    const result = await cfApi.removeUserFriend('owner', '  friend  ');
+    const result = await cfApi.removeFriend('  friend  ');
 
-    expect(axiosMocks.client.delete).toHaveBeenCalledWith(
-      '/user/owner/friends',
-      { data: { friend_handle: 'friend' } }
+    expect(axiosMocks.client.delete).toHaveBeenCalledTimes(1);
+    expect(axiosMocks.client.delete).toHaveBeenCalledWith('/auth/friends/friend');
+    expect(axiosMocks.client.delete).not.toHaveBeenCalledWith(
+      '/auth/friends/friend',
+      expect.objectContaining({ data: expect.anything() })
     );
     expect(result).toEqual({
       ownerHandle: 'owner',
@@ -290,7 +295,7 @@ describe('CFApi friend transport', () => {
         makeAxiosError(errorCase.status, errorCase.detail)
       );
       await expect(
-        cfApi.addUserFriend('owner', 'friend')
+        cfApi.addFriend('friend')
       ).rejects.toThrow(new Error(errorCase.message));
     }
 
@@ -298,7 +303,7 @@ describe('CFApi friend transport', () => {
       makeAxiosError(404, 'Friend is not in this application-level list.')
     );
     await expect(
-      cfApi.removeUserFriend('owner', 'friend')
+      cfApi.removeFriend('friend')
     ).rejects.toThrow(
       new Error('This handle is not in the application-level friend list.')
     );
