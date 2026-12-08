@@ -122,6 +122,7 @@ class WorkerUpstreamClient:
                     result.status_code,
                     headers=headers,
                     content=result.body,
+                    request=httpx.Request("GET", url),
                 )
             if time.time() >= deadline:
                 raise httpx.TimeoutException(

@@ -131,6 +131,46 @@ async def test_the_client_returns_the_upstream_result_as_an_http_response() -> N
 
 
 @pytest.mark.anyio
+async def test_the_response_can_raise_for_status() -> None:
+    """A successful response passes the status check the service performs."""
+    stub = FakePacerStub([_ready_answer()])
+    environment = FakeWorkerEnvironment(FakePacerNamespace(stub))
+    token = set_request_environment({"env": environment})
+    try:
+        response = await WorkerUpstreamClient(api_base=API_BASE).get(
+            f"{API_BASE}/user.info",
+        )
+    finally:
+        reset_request_environment(token)
+
+    response.raise_for_status()
+
+
+@pytest.mark.anyio
+async def test_a_refused_response_raises_the_status_error() -> None:
+    """A refused response raises the same error httpx raises natively."""
+    stub = FakePacerStub(
+        [
+            {
+                "status": "ready",
+                "payload": UpstreamResult(502, "upstream refused").encode(),
+            }
+        ]
+    )
+    environment = FakeWorkerEnvironment(FakePacerNamespace(stub))
+    token = set_request_environment({"env": environment})
+    try:
+        response = await WorkerUpstreamClient(api_base=API_BASE).get(
+            f"{API_BASE}/user.info",
+        )
+    finally:
+        reset_request_environment(token)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        response.raise_for_status()
+
+
+@pytest.mark.anyio
 async def test_the_client_submits_the_endpoint_and_the_params() -> None:
     """The submit command carries the endpoint without the base URL and the params as pairs."""
     stub = FakePacerStub([_ready_answer()])
