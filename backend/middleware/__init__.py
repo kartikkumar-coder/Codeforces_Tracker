@@ -1,8 +1,9 @@
 """Middleware for logging, rate limiting, and error handling."""
 import time
 import logging
-from typing import Callable, Dict
-from collections import defaultdict
+from typing import Callable
+from dataclasses import dataclass
+from uuid import uuid4
 
 from fastapi import Request, Response, HTTPException
 from fastapi.responses import JSONResponse
@@ -10,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from backend.config import get_settings
+from backend.services.auth import Account, Session, auth_service
 
 logger = logging.getLogger(__name__)
 
@@ -71,37 +73,76 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Simple in-memory rate limiting middleware."""
+    """In-memory rate limiting, scoped to one worker isolate.
+
+    The counter never leaves the isolate: a genuinely shared counter would
+    cost a D1 row write per request against the Free plan's
+    100 000-rows-written-per-day quota. The strict global limit is spent on
+    the upstream pacer instead.
+    """
+
+    # The routers are mounted under "/api" (main.py), so the health check
+    # answers at "/api/general/health"; "/health" is the app-level copy.
+    EXEMPT_PATHS = frozenset({"/health", "/api/general/health"})
+
+    # Cloudflare overwrites this header at the edge, so it is the only address
+    # that can be trusted here. A client-supplied "X-Forwarded-For" chain is
+    # ignored on purpose.
+    TRUSTED_IP_HEADER = "cf-connecting-ip"
+
+    # Client keys whose last request fell out of the window are dropped once
+    # the table grows past this size, so the per-request fallback keys cannot
+    # grow the table without end.
+    MAX_TRACKED_CLIENTS = 1000
 
     def __init__(self, app: ASGIApp):
         super().__init__(app)
         self.settings = get_settings()
-        self.requests: Dict[str, list] = defaultdict(list)
+        self.requests: dict[str, list[float]] = {}
+
+    def _client_address(self, request: Request) -> str:
+        """Return the address that identifies this request's bucket.
+
+        Cloudflare overwrites CF-Connecting-IP at the edge, so it is the only
+        address that can be trusted here. Without it the caller is unknown, so
+        the request gets an address of its own: a shared constant would turn
+        the limit into one global bucket for the whole platform.
+        """
+        address = request.headers.get(self.TRUSTED_IP_HEADER, "").strip()
+        if address:
+            return address
+        return f"unknown-{uuid4().hex}"
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         if not self.settings.rate_limit_enabled:
             return await call_next(request)
 
         # Skip rate limiting for health checks
-        if request.url.path in ("/health", "/general/health", "/general/cache/stats"):
+        if request.url.path in self.EXEMPT_PATHS:
             return await call_next(request)
 
-        # Get client identifier (IP + User-Agent for basic identification)
-        client_ip = request.client.host if request.client else "unknown"
+        # The bucket is the client address alone, so a client cannot dodge the
+        # limit by rotating its User-Agent. The historic "ip:user-agent" shape
+        # is kept for the client label that names the offender in the log.
+        client_address = self._client_address(request)
         user_agent = request.headers.get("user-agent", "unknown")
-        client_key = f"{client_ip}:{hash(user_agent) % 10000}"
+        client_key = f"{client_address}:{hash(user_agent) % 10000}"
 
         current_time = time.time()
         window_start = current_time - self.settings.rate_limit_window
 
-        # Clean old requests
-        self.requests[client_key] = [
-            req_time for req_time in self.requests[client_key] if req_time > window_start
+        # Popping and re-inserting keeps the table ordered least-recently-used.
+        bucket = [
+            req_time
+            for req_time in self.requests.pop(client_address, [])
+            if req_time > window_start
         ]
 
         # Check rate limit
-        if len(self.requests[client_key]) >= self.settings.rate_limit_requests:
+        if len(bucket) >= self.settings.rate_limit_requests:
             logger.warning(f"Rate limit exceeded for {client_key}")
+            self.requests[client_address] = bucket
+            self._forget_least_recent_clients()
             return JSONResponse(
                 status_code=429,
                 content={
@@ -113,9 +154,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         # Record request
-        self.requests[client_key].append(current_time)
+        bucket.append(current_time)
+        self.requests[client_address] = bucket
+        self._forget_least_recent_clients()
 
         return await call_next(request)
+
+    def _forget_least_recent_clients(self) -> None:
+        """Keep the tracked-client table from growing without end."""
+        overflow = len(self.requests) - self.MAX_TRACKED_CLIENTS
+        for _ in range(overflow):
+            del self.requests[next(iter(self.requests))]
+
 
 
 class ErrorHandlingMiddleware(BaseHTTPMiddleware):
@@ -141,6 +191,41 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
                     "status_code": 500,
                 },
             )
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentSession:
+    """The authenticated session behind a request."""
+
+    session: Session
+    account: Account
+
+
+async def require_user(request: Request) -> CurrentSession:
+    """Resolve the session cookie into the signed-in account."""
+    settings = get_settings()
+    token = request.cookies.get(settings.session_cookie_name)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    session = await auth_service.resolve_session(token)
+    if session is None:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return CurrentSession(session=session, account=session.account)
+
+
+async def require_admin(request: Request) -> CurrentSession:
+    """Resolve the session cookie and require administrator rights.
+
+    An anonymous caller, a non-admin account and a deployment with no admin
+    configured all receive the SAME 404. The endpoints answer as if they did
+    not exist, so they are not discoverable.
+    """
+    settings = get_settings()
+    token = request.cookies.get(settings.session_cookie_name)
+    session = await auth_service.resolve_session(token) if token else None
+    if session is None or not session.account.is_admin:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return CurrentSession(session=session, account=session.account)
 
 
 def setup_middleware(app):

@@ -1,18 +1,23 @@
 """Codeforces API service for fetching user data."""
-import asyncio
 import json
 import logging
 import re
-from asyncio import sleep
+import sys
 from contextvars import ContextVar
 from datetime import datetime
-from time import monotonic
 from typing import Any, Dict, Final, List, Optional
 
 import httpx
 
 from backend.config import get_settings
 from backend.services.cache import cache_service
+from backend.services.pacing import Pacer, PacerQuotaExhausted, get_global_pacer
+from backend.services.upstream import (
+    CodeforcesAPIError,
+    map_status_error,
+    read_upstream_result,
+)
+from backend.services.worker_upstream import WorkerUpstreamClient
 from backend.models import (
     CFUser,
     CFRatingChange,
@@ -23,48 +28,69 @@ from backend.models import (
 
 logger = logging.getLogger(__name__)
 
-_paced_upstream_request: Final[ContextVar[bool]] = ContextVar(
-    "paced_upstream_request",
-    default=False,
-)
 
-# Codeforces answers HTTP 400 with a "not found" comment for unknown handles.
-_USER_NOT_FOUND_COMMENT: Final[re.Pattern[str]] = re.compile(
-    r"user with handle\s+\S+\s+not found",
-    re.IGNORECASE,
-)
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
 
 
-class CodeforcesAPIError(Exception):
-    """Custom exception for Codeforces API errors."""
-    def __init__(self, message: str, status_code: int = 400, detail: Optional[str] = None):
-        super().__init__(message)
-        self.status_code = status_code
-        self.detail = detail
+#: The response header that tells a client the payload came from an expired
+#: cache row because the upstream refused the request.
+STALE_HEADER_NAME: Final = "X-CF-Stale"
+#: The response header that tells a client whether the payload came from the
+#: cache or from an upstream request.
+CACHE_HEADER_NAME: Final = "X-CF-Cache"
+
+#: Whether the current request served stale cached data. A ContextVar is used
+#: because the service returns data, not a response: the route layer reads this
+#: flag after the service call and writes the header.
+_stale_response: ContextVar[bool] = ContextVar("cf_stale_response", default=False)
+
+#: Whether the last upstream decision was a cache hit or a cache miss.
+_cache_state: ContextVar[str] = ContextVar("cf_cache_state", default="")
 
 
 class CodeforcesAPIService:
     """Service for interacting with Codeforces API."""
 
-    def __init__(self) -> None:
+    def __init__(self, pacer: Pacer | None = None) -> None:
+        """Service for interacting with Codeforces API."""
         self.settings = get_settings()
-        self.client: Optional[httpx.AsyncClient] = None
-        self._pacing_lock = asyncio.Lock()
-        self._last_upstream_request_at: Optional[float] = None
+        self.client: httpx.AsyncClient | WorkerUpstreamClient | None = None
+        self.pacer = pacer if pacer is not None else get_global_pacer()
 
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Get or create HTTP client."""
+    async def _get_client(self) -> httpx.AsyncClient | WorkerUpstreamClient:
+        """Get or create the client that reaches the upstream.
+
+        The Worker runtime has no TLS socket support, so there the request runs
+        inside the platform's global Durable Object instead.
+        """
         if self.client is None or self.client.is_closed:
-            self.client = httpx.AsyncClient(
-                timeout=httpx.Timeout(self.settings.cf_api_timeout),
-                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
-            )
+            if _runs_on_worker_runtime():
+                self.client = WorkerUpstreamClient()
+            else:
+                self.client = httpx.AsyncClient(
+                    timeout=httpx.Timeout(self.settings.cf_api_timeout),
+                    limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                )
         return self.client
 
     async def close(self) -> None:
         """Close HTTP client."""
         if self.client and not self.client.is_closed:
             await self.client.aclose()
+
+    def is_stale_response(self) -> bool:
+        """Report whether the current request served stale cached data."""
+        return _stale_response.get()
+
+    def cache_state(self) -> str:
+        """Report the last upstream decision: "hit", "miss" or ""."""
+        return _cache_state.get()
+
+    def _mark_stale(self) -> None:
+        """Mark the current request as having served stale cached data."""
+        _stale_response.set(True)
 
     def _build_cache_key(self, endpoint: str, params: Dict[str, Any]) -> str:
         """Build cache key from endpoint and params."""
@@ -83,85 +109,89 @@ class CodeforcesAPIService:
         params: Optional[Dict[str, Any]] = None,
         use_cache: bool = True,
     ) -> Any:
-        """Make request to Codeforces API with caching."""
+        """Make request to Codeforces API with caching and a stale fallback.
+
+        A fresh cache row is served without touching the upstream. When the
+        upstream refuses, the expired row for the same key is served instead
+        and the response is marked stale. A genuine miss still raises the
+        mapped error.
+        """
         params = params or {}
         cache_key = self._build_cache_key(endpoint, params)
 
         # Check cache first
         if use_cache:
-            cached = cache_service.get(cache_key)
+            cached = await cache_service.get(cache_key)
             if cached is not None:
                 logger.debug(f"Cache hit for {endpoint}")
+                _cache_state.set("hit")
                 return cached
+        _cache_state.set("miss")
 
-        # Make API request
+        try:
+            return await self._request_upstream(endpoint, params, cache_key, use_cache)
+        except CodeforcesAPIError as error:
+            if not (use_cache and error.upstream_refusal):
+                raise
+            stale = await cache_service.get_expired(cache_key)
+            if stale is None:
+                raise
+            self._mark_stale()
+            logger.warning(
+                f"Serving stale cached data for {endpoint} after an upstream refusal"
+            )
+            return stale
+        except PacerQuotaExhausted:
+            # The shared upstream budget is gone. Serve what we have; never
+            # bypass the pacer to catch up, and never issue an upstream call.
+            if not use_cache:
+                raise
+            stale = await cache_service.get_expired(cache_key)
+            if stale is None:
+                raise
+            self._mark_stale()
+            logger.warning(
+                f"Serving stale cached data for {endpoint}: upstream budget spent"
+            )
+            return stale
+
+    async def _request_upstream(
+        self,
+        endpoint: str,
+        params: Dict[str, Any],
+        cache_key: str,
+        use_cache: bool,
+    ) -> Any:
+        """Make the upstream request and map its failures."""
         client = await self._get_client()
         url = f"{self.settings.cf_api_base}/{endpoint}"
 
         try:
             logger.debug(f"Requesting {url} with params: {params}")
-            if _paced_upstream_request.get():
-                async with self._pacing_lock:
-                    now = monotonic()
-                    if self._last_upstream_request_at is not None:
-                        elapsed = now - self._last_upstream_request_at
-                        remaining = self.settings.cf_api_min_request_interval - elapsed
-                        if remaining > 0:
-                            await sleep(remaining)
-                    self._last_upstream_request_at = monotonic()
-                    response = await client.get(url, params=params)
-            else:
-                response = await client.get(url, params=params)
+            await self.pacer.acquire()
+            response = await client.get(url, params=params)
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            logger.error(f"HTTP error for {endpoint}: {e.response.status_code} - {e.response.text}")
-            if e.response.status_code == 404:
-                raise CodeforcesAPIError("Resource not found", status_code=404)
-            elif e.response.status_code == 429:
-                raise CodeforcesAPIError("Rate limit exceeded", status_code=429)
-            detail = None
-            if e.response.status_code == 400:
-                try:
-                    payload = e.response.json()
-                except ValueError:
-                    payload = {}
-                comment = payload.get("comment") if isinstance(payload, dict) else None
-                if isinstance(comment, str):
-                    detail = comment
-                    if _USER_NOT_FOUND_COMMENT.search(comment):
-                        raise CodeforcesAPIError(
-                            "User not found",
-                            status_code=404,
-                            detail=detail,
-                        )
-            raise CodeforcesAPIError(
-                f"API error: {e.response.status_code}",
-                status_code=e.response.status_code,
-                detail=detail,
-            )
+            raise map_status_error(endpoint, e.response)
         except httpx.TimeoutException:
             logger.error(f"Timeout for {endpoint}")
-            raise CodeforcesAPIError("Request timed out", status_code=504)
+            raise CodeforcesAPIError(
+                "Request timed out",
+                status_code=504,
+                upstream_refusal=True,
+            )
         except httpx.RequestError as e:
             logger.error(f"Request error for {endpoint}: {str(e)}")
-            raise CodeforcesAPIError(f"Request failed: {str(e)}", status_code=500)
+            raise CodeforcesAPIError(
+                f"Request failed: {str(e)}",
+                status_code=500,
+                upstream_refusal=True,
+            )
 
-        data = response.json()
+        result = read_upstream_result(endpoint, response)
 
-        if data.get("status") != "OK":
-            comment = data.get("comment", "Unknown error")
-            logger.warning(f"Codeforces API error: {comment}")
-            if "call limit exceeded" in comment.lower():
-                raise CodeforcesAPIError("Rate limit exceeded", status_code=429, detail=comment)
-            if _USER_NOT_FOUND_COMMENT.search(comment):
-                raise CodeforcesAPIError("User not found", status_code=404, detail=comment)
-            raise CodeforcesAPIError(comment, status_code=400, detail=comment)
-
-        result = data["result"]
-
-        # Cache the result
         if use_cache:
-            cache_service.set(cache_key, result)
+            await cache_service.set(cache_key, result)
 
         return result
 
@@ -172,29 +202,52 @@ class CodeforcesAPIService:
             raise CodeforcesAPIError("User not found", status_code=404)
         return CFUser.model_validate(result[0])
 
+    async def _stale_single(self, handle: str) -> Any | None:
+        """Return the expired per-handle row and mark the response stale."""
+        stale = await cache_service.get_expired(
+            self._build_cache_key("user.info", {"handles": handle})
+        )
+        if stale is not None:
+            self._mark_stale()
+        return stale
+
+    async def _stale_batch(self, batch_key: str) -> Any | None:
+        """Return the expired batch row and mark the response stale."""
+        stale = await cache_service.get_expired(batch_key)
+        if stale is not None:
+            self._mark_stale()
+        return stale
+
     async def get_users_info(self, handles: List[str]) -> Dict[str, Optional[CFUser]]:
         """Resolve normalized handles with one batched Codeforces request when possible."""
         normalized_handles = list(dict.fromkeys(handle.strip().lower() for handle in handles))
         raw_users: Dict[str, Dict[str, Any]] = {}
         unresolved: set[str] = set()
         misses: List[str] = []
+        served_from_cache = False
 
         for handle in normalized_handles:
-            cached = cache_service.get(self._build_cache_key("user.info", {"handles": handle}))
+            cached = await cache_service.get(
+                self._build_cache_key("user.info", {"handles": handle})
+            )
             if cached is None:
                 misses.append(handle)
-            elif cached:
-                raw_users[handle] = cached[0]
             else:
-                unresolved.add(handle)
+                served_from_cache = True
+                if cached:
+                    raw_users[handle] = cached[0]
+                else:
+                    unresolved.add(handle)
 
         if misses:
             batch_key = self._build_cache_key(
                 "user.info.batch",
                 {"handles": ";".join(normalized_handles)},
             )
-            cached_batch = cache_service.get(batch_key)
+            cached_batch = await cache_service.get(batch_key)
             if cached_batch is not None:
+                served_from_cache = True
+                stale_served = False
                 for raw_user in cached_batch.get("users", []):
                     returned_handle = str(raw_user.get("handle", "")).lower()
                     if returned_handle in normalized_handles:
@@ -205,13 +258,43 @@ class CodeforcesAPIService:
                 # For Codeforces' documented invalid-handle response, each retry removes one
                 # bad handle. The loop therefore makes at most one request per handle, no worse
                 # than the previous per-friend lookup, and exactly one when all handles exist.
+                stale_served = False
                 while remaining:
+                    stale_before = _stale_response.get()
                     try:
-                        result = await self._request(
-                            "user.info",
-                            {"handles": ";".join(remaining)},
-                        )
+                        try:
+                            result = await self._request(
+                                "user.info",
+                                {"handles": ";".join(remaining)},
+                            )
+                        except PacerQuotaExhausted as exhausted:
+                            # A spent upstream budget is a refusal as well, so
+                            # the stale fallback below has to see it as one.
+                            raise CodeforcesAPIError(
+                                "Upstream refused the request",
+                                status_code=503,
+                                upstream_refusal=True,
+                            ) from exhausted
                     except CodeforcesAPIError as error:
+                        stale_served = False
+                        if error.upstream_refusal:
+                            stale_batch = await self._stale_batch(batch_key)
+                            if stale_batch is not None:
+                                stale_served = True
+                                for raw_user in stale_batch.get("users", []):
+                                    returned_handle = str(raw_user.get("handle", "")).lower()
+                                    if returned_handle in normalized_handles:
+                                        raw_users[returned_handle] = raw_user
+                            for handle in remaining:
+                                stale_single = await self._stale_single(handle)
+                                if stale_single is None:
+                                    continue
+                                stale_served = True
+                                if stale_single:
+                                    raw_users[handle] = stale_single[0]
+                            if stale_served:
+                                unresolved.update(set(remaining) - raw_users.keys())
+                                break
                         if error.status_code == 429:
                             raise
                         invalid_handle = None
@@ -230,6 +313,7 @@ class CodeforcesAPIService:
                             remaining.remove(invalid_handle)
                             continue
                         for handle in remaining:
+                            stale_before = _stale_response.get()
                             try:
                                 individual_result = await self._request(
                                     "user.info",
@@ -242,12 +326,16 @@ class CodeforcesAPIService:
                                     unresolved.add(handle)
                                     continue
                                 raise
+                            if _stale_response.get() and not stale_before:
+                                stale_served = True
                             if individual_result:
                                 raw_handle = str(individual_result[0].get("handle", "")).lower()
                                 raw_users[raw_handle] = individual_result[0]
                             else:
                                 unresolved.add(handle)
                         break
+                    if _stale_response.get() and not stale_before:
+                        stale_served = True
                     for raw_user in result:
                         returned_handle = str(raw_user.get("handle", "")).lower()
                         if returned_handle in remaining:
@@ -255,15 +343,18 @@ class CodeforcesAPIService:
                     unresolved.update(set(remaining) - raw_users.keys())
                     break
 
-            for handle, raw_user in raw_users.items():
-                single_value: Any = [raw_user]
-                single_key = self._build_cache_key("user.info", {"handles": handle})
-                cache_service.set(single_key, single_value)
-            for handle in unresolved:
-                unresolved_value: Any = []
-                single_key = self._build_cache_key("user.info", {"handles": handle})
-                cache_service.set(single_key, unresolved_value)
-            cache_service.set(batch_key, {"users": list(raw_users.values())})
+            if not stale_served:
+                for handle, raw_user in raw_users.items():
+                    single_value: Any = [raw_user]
+                    single_key = self._build_cache_key("user.info", {"handles": handle})
+                    await cache_service.set(single_key, single_value)
+                for handle in unresolved:
+                    unresolved_value: Any = []
+                    single_key = self._build_cache_key("user.info", {"handles": handle})
+                    await cache_service.set(single_key, unresolved_value)
+                await cache_service.set(batch_key, {"users": list(raw_users.values())})
+
+        _cache_state.set("hit" if served_from_cache else "miss")
 
         users: Dict[str, Optional[CFUser]] = {}
         for handle in normalized_handles:
@@ -301,13 +392,9 @@ class CodeforcesAPIService:
 
     async def get_user_stats(self, handle: str) -> UserStatsResponse:
         """Get comprehensive user stats (aggregated from multiple endpoints)."""
-        pacing_token = _paced_upstream_request.set(True)
-        try:
-            user = await self.get_user_info(handle)
-            submissions = await self.get_user_submissions(handle)
-            rating_history = await self.get_user_rating_history(handle)
-        finally:
-            _paced_upstream_request.reset(pacing_token)
+        user = await self.get_user_info(handle)
+        submissions = await self.get_user_submissions(handle)
+        rating_history = await self.get_user_rating_history(handle)
 
         # Calculate stats
         stats = self._calculate_stats(submissions, rating_history, user)

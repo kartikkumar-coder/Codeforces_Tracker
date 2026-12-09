@@ -9,6 +9,7 @@ import { RankBadge } from './RankBadge';
 import { Avatar } from './ui/Avatar';
 import { Tooltip } from './ui/Tooltip';
 import { AppearanceTrigger } from './appearance/AppearanceTrigger';
+import { AccountControl } from './account/AccountControl';
 import type { CFUser } from '@/types';
 
 interface SciFiHeaderProps {
@@ -257,6 +258,8 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                       )}
                     </MagneticButton>
                   </Tooltip>
+
+                  <AccountControl />
 
                   {user ? (
                     <>

@@ -1,19 +1,19 @@
 """Codeforces Tracker Backend - Modular FastAPI Application."""
-import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import get_settings
 from backend.utils import setup_logging, get_logger
-from backend.services import cache_service, cf_api_service, friends_service
-from backend.middleware import setup_middleware
-from backend.routes import users_router, general_router
+from backend.services import auth_service, cache_service, cf_api_service, friends_service
+from backend.middleware import CurrentSession, require_admin, setup_middleware
+from backend.routes import auth_router, users_router, general_router
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
 
@@ -32,10 +32,12 @@ async def lifespan(app: FastAPI):
     logger.info(f"Environment: {settings.environment}")
 
     # Initialize database
-    cache_service.init_db()
-    friends_service.init_db()
+    await cache_service.init_db()
+    await friends_service.init_db()
+    await auth_service.init_db()
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
+    logger.info("Account database initialized")
 
     # Warm up Codeforces API service
     await cf_api_service._get_client()
@@ -78,12 +80,20 @@ app.add_middleware(
 # Include routers
 app.include_router(users_router, prefix="/api")
 app.include_router(general_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parent
+DIST_ROOT = REPOSITORY_ROOT / "dist"
+STATIC_ROOT = REPOSITORY_ROOT / "static"
+PUBLIC_ROOT = REPOSITORY_ROOT / "public"
 
 
 # Serve React build from dist folder (production)
-if os.path.exists("dist"):
-    app.mount("/assets", StaticFiles(directory="dist/assets"), name="assets")
-    app.mount("/static", StaticFiles(directory="static"), name="static")
+if (DIST_ROOT / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=DIST_ROOT / "assets"), name="assets")
+if STATIC_ROOT.is_dir():
+    app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
 
 
 # Health check endpoint (also available at /health via general router)
@@ -111,29 +121,43 @@ async def api_version() -> APIResponse[dict]:
 
 # Cache management endpoints
 @app.get("/api/cache/stats", response_model=APIResponse[dict])
-async def cache_stats() -> APIResponse[dict]:
+async def cache_stats(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Get cache statistics."""
-    return APIResponse(data=cache_service.get_stats())
+    return APIResponse(data=await cache_service.get_stats())
 
 
 @app.post("/api/cache/clear", response_model=APIResponse[dict])
-async def clear_cache() -> APIResponse[dict]:
+async def clear_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Clear all cache entries."""
-    count = cache_service.clear()
+    count = await cache_service.clear()
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
 
 
 # Serve React app for all non-API routes (SPA fallback)
 @app.get("/{full_path:path}")
-async def serve_spa(full_path: str, request: Request) -> Response:
-    """Serve React SPA for all non-API routes."""
+async def serve_spa(full_path: str) -> Response:
+    """Serve React SPA for all non-API routes (SPA fallback)."""
     # Don't intercept API routes
-    if full_path.startswith("api/"):
+    if full_path == "api" or full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API endpoint not found")
 
+    public_root = PUBLIC_ROOT.resolve()
+    public_file = (PUBLIC_ROOT / full_path.lstrip("/")).resolve()
+    if (
+        public_file != public_root
+        and public_file.is_relative_to(public_root)
+        and public_file.is_file()
+    ):
+        return FileResponse(public_file)
+
     # Serve index.html for all other routes (React Router handles routing)
-    if os.path.exists("dist/index.html"):
-        return FileResponse("dist/index.html")
+    index_file = DIST_ROOT / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
 
     # Fallback for development
     return HTMLResponse(

@@ -164,7 +164,7 @@ describe('App backend health', () => {
     const notice = screen.getByText(/unreachable/i);
     expect(notice.textContent).not.toMatch(/not found/i);
 
-    await flushTimers(3000);
+    await flushTimers(60000);
     await flushTimers();
 
     expect(vi.mocked(cfApi.getUserInfo)).toHaveBeenCalledTimes(2);
@@ -203,7 +203,7 @@ describe('App backend health', () => {
     });
     await flushTimers();
 
-    await flushTimers(3000);
+    await flushTimers(60000);
     await flushTimers();
 
     const requested = vi.mocked(cfApi.getUserInfo).mock.calls.map(([handle]) => handle);

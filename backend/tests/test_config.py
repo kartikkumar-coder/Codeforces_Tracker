@@ -54,3 +54,14 @@ def test_settings_environment_overrides_dotenv(
     monkeypatch.setenv("CACHE_TTL", "456")
 
     assert Settings().cache_ttl == 456
+
+
+def test_the_dead_rate_limit_knob_is_gone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unused requests-per-minute knob is no longer a declared setting."""
+    monkeypatch.chdir(tmp_path)
+
+    assert "cf_api_rate_limit" not in Settings.model_fields
+    assert Settings().cf_api_min_request_interval == 2.0

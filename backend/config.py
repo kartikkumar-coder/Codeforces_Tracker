@@ -2,6 +2,7 @@
 from functools import lru_cache
 from typing import Optional
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,7 +23,6 @@ class Settings(BaseSettings):
     # Codeforces API
     cf_api_base: str = "https://codeforces.com/api"
     cf_api_timeout: int = 30
-    cf_api_rate_limit: int = 100  # requests per minute
     cf_api_min_request_interval: float = 2.0  # minimum seconds between upstream requests
 
     # Cache
@@ -53,12 +53,26 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     access_token_expire_minutes: int = 30
 
+    # Sessions
+    # Sessions are opaque random tokens stored HASHED, so there is no
+    # session-signing secret to configure here.
+    session_cookie_name: str = "cf_session"
+    session_ttl_days: int = Field(default=30, gt=0)
+    session_cookie_secure: bool = True
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _apply_session_cookie_secure_default(self) -> "Settings":
+        """Default the session cookie's secure flag to true in production only."""
+        if "session_cookie_secure" not in self.model_fields_set:
+            self.session_cookie_secure = self.environment.lower() == "production"
+        return self
 
 
 @lru_cache()

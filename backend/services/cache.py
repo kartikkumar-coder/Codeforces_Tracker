@@ -1,66 +1,136 @@
 """Cache service for managing API response caching."""
 import json
-import sqlite3
+import sys
 import time
-from contextlib import contextmanager
 from typing import Any, Dict, Optional
 
 from backend.config import get_settings
+from backend.storage import (
+    Database,
+    D1Database,
+    InvalidDatabaseArgumentError,
+    SqliteDatabase,
+    row_as_int,
+)
 
 
-class CacheService:
-    """SQLite-based cache service with TTL support."""
+class InvalidCacheDataError(Exception):
+    """Raised when a cached payload is not JSON text."""
 
-    def __init__(self, db_path: Optional[str] = None):
-        self.settings = get_settings()
-        self.db_path = db_path or self.settings.db_path
 
-    @contextmanager
-    def _get_connection(self):
-        """Get database connection with row factory."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        try:
-            yield conn
-        finally:
-            conn.close()
-
-    def init_db(self) -> None:
-        """Initialize the cache database."""
-        with self._get_connection() as conn:
-            conn.execute("""
+_CACHE_SCHEMA_SQL = """
                 CREATE TABLE IF NOT EXISTS cache (
                     key TEXT PRIMARY KEY,
                     data TEXT NOT NULL,
                     expires_at REAL NOT NULL
                 )
-            """)
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_cache_expires ON cache(expires_at)")
-            conn.commit()
+            """
 
-    def get(self, key: str) -> Any:
+_CACHE_INDEX_SQL = "CREATE INDEX IF NOT EXISTS idx_cache_expires ON cache(expires_at)"
+
+
+def _runs_on_worker_runtime() -> bool:
+    """Report whether the service runs on the Cloudflare Worker runtime."""
+    return sys.platform == "emscripten"
+
+
+class CacheService:
+    """SQLite-based cache service with TTL support."""
+
+    def __init__(
+        self,
+        database: Database | str | None = None,
+        *,
+        db_path: str | None = None,
+    ) -> None:
+        self.settings = get_settings()
+        self._database: Database | None = None
+        match database, db_path:
+            case None, None:
+                self.db_path = self.settings.db_path
+            case str() as path, None:
+                self.db_path = path
+            case None, str() as path:
+                self.db_path = path
+            case Database() as injected_database, None:
+                self.db_path = ""
+                self._database = injected_database
+            case str(), str():
+                raise InvalidDatabaseArgumentError(
+                    "Provide either a Database or one database path, not both."
+                )
+            case Database(), str():
+                raise InvalidDatabaseArgumentError(
+                    "Provide either a Database or one database path, not both."
+                )
+
+    @property
+    def database(self) -> Database:
+        """Return the injected database, the Worker binding, or a local file.
+
+        Native runs read a SQLite file. The Worker runtime has no writable
+        disk, so there the binding is the only database that works.
+        """
+        if self._database is not None:
+            return self._database
+        if _runs_on_worker_runtime():
+            return D1Database()
+        return SqliteDatabase(self.db_path)
+
+    async def init_db(self) -> None:
+        """Create the cache schema natively; the D1 path owns schema in migrations."""
+        if _runs_on_worker_runtime():
+            return
+        await self.database.init_schema((_CACHE_SCHEMA_SQL, _CACHE_INDEX_SQL))
+
+    async def get(self, key: str) -> Any:
         """Get cached value by key if not expired."""
-        with self._get_connection() as conn:
-            row = conn.execute(
-                "SELECT data, expires_at FROM cache WHERE key = ? AND expires_at > ?",
-                (key, time.time())
-            ).fetchone()
-            if row:
-                return json.loads(row["data"])
+        row = await self.database.fetch_one(
+            "SELECT data, expires_at FROM cache WHERE key = ? AND expires_at > ?",
+            (key, time.time()),
+        )
+        if row is None:
             return None
+        match row["data"]:
+            case str() | bytes() as payload:
+                return json.loads(payload)
+            case bool() | int() | float() | None:
+                raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
 
-    def set(self, key: str, data: Dict[str, Any], ttl: Optional[int] = None) -> None:
+    async def get_expired(self, key: str) -> Any | None:
+        """Get cached value by key even when it has expired.
+
+        Expired rows are retained until cleanup_expired() or size-pressure
+        eviction removes them, so an expired row is the stale fallback the
+        upstream-failure path serves. Returns None when no row exists at all.
+        """
+        row = await self.database.fetch_one(
+            "SELECT data FROM cache WHERE key = ?",
+            (key,),
+        )
+        if row is None:
+            return None
+        match row["data"]:
+            case str() | bytes() as payload:
+                return json.loads(payload)
+            case bool() | int() | float() | None:
+                raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
+
+    async def set(self, key: str, data: object, ttl: Optional[int] = None) -> None:
         """Set cached value with TTL."""
         if ttl is None:
             ttl = self.settings.cache_ttl
-        with self._get_connection() as conn:
-            conn.execute(
+        async with self.database.transaction() as database:
+            await database.execute(
                 "INSERT OR REPLACE INTO cache (key, data, expires_at) VALUES (?, ?, ?)",
-                (key, json.dumps(data), time.time() + ttl)
+                (key, json.dumps(data), time.time() + ttl),
             )
-            row_count = conn.execute("SELECT COUNT(*) FROM cache").fetchone()[0]
+            row_count = row_as_int(
+                await database.fetch_one("SELECT COUNT(*) FROM cache"),
+                0,
+            )
             if row_count > self.settings.cache_max_size:
-                conn.execute(
+                await database.execute(
                     """
                     DELETE FROM cache
                     WHERE key IN (
@@ -71,41 +141,46 @@ class CacheService:
                     """,
                     (row_count - self.settings.cache_max_size,),
                 )
-            conn.commit()
 
-    def delete(self, key: str) -> bool:
+    async def delete(self, key: str) -> bool:
         """Delete cached value by key."""
-        with self._get_connection() as conn:
-            cursor = conn.execute("DELETE FROM cache WHERE key = ?", (key,))
-            conn.commit()
-            return cursor.rowcount > 0
+        result = await self.database.execute("DELETE FROM cache WHERE key = ?", (key,))
+        return result.rowcount > 0
 
-    def clear(self) -> int:
+    async def clear(self) -> int:
         """Clear all cached values."""
-        with self._get_connection() as conn:
-            cursor = conn.execute("DELETE FROM cache")
-            conn.commit()
-            return cursor.rowcount
+        result = await self.database.execute("DELETE FROM cache")
+        return result.rowcount
 
-    def cleanup_expired(self) -> int:
+    async def cleanup_expired(self) -> int:
         """Remove expired cache entries."""
-        with self._get_connection() as conn:
-            cursor = conn.execute("DELETE FROM cache WHERE expires_at <= ?", (time.time(),))
-            conn.commit()
-            return cursor.rowcount
+        result = await self.database.execute(
+            "DELETE FROM cache WHERE expires_at <= ?",
+            (time.time(),),
+        )
+        return result.rowcount
 
-    def get_stats(self) -> Dict[str, Any]:
+    async def get_stats(self) -> Dict[str, Any]:
         """Get cache statistics."""
-        with self._get_connection() as conn:
-            total = conn.execute("SELECT COUNT(*) as count FROM cache").fetchone()["count"]
-            expired = conn.execute("SELECT COUNT(*) as count FROM cache WHERE expires_at <= ?", (time.time(),)).fetchone()["count"]
-            valid = total - expired
-            return {
-                "total_entries": total,
-                "valid_entries": valid,
-                "expired_entries": expired,
-                "max_size": self.settings.cache_max_size,
-            }
+        async with self.database.transaction() as database:
+            total = row_as_int(
+                await database.fetch_one("SELECT COUNT(*) as count FROM cache"),
+                "count",
+            )
+            expired = row_as_int(
+                await database.fetch_one(
+                    "SELECT COUNT(*) as count FROM cache WHERE expires_at <= ?",
+                    (time.time(),),
+                ),
+                "count",
+            )
+        valid = total - expired
+        return {
+            "total_entries": total,
+            "valid_entries": valid,
+            "expired_entries": expired,
+            "max_size": self.settings.cache_max_size,
+        }
 
 
 # Global cache service instance

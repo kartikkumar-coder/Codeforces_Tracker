@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithProviders } from './setup';
 import { Friends } from '@/pages/Friends';
 import { cfApi } from '@/lib/api';
+import { resetAccountStoreForTests, useAccountStore } from '@/stores/accountStore';
 import type {
   BackendUserStatsResponse,
   CFUser,
@@ -14,9 +15,9 @@ import type {
 
 vi.mock('@/lib/api', () => ({
   cfApi: {
-    getUserFriends: vi.fn(),
-    addUserFriend: vi.fn(),
-    removeUserFriend: vi.fn(),
+    listFriends: vi.fn(),
+    addFriend: vi.fn(),
+    removeFriend: vi.fn(),
     getUserStats: vi.fn(),
   },
 }));
@@ -68,7 +69,7 @@ function listResponse(friends: FriendListEntry[], count = friends.length, limit 
 }
 
 function renderFriends(
-  ownerHandle = 'tourist',
+  ownerHandle?: string,
   onOpenProfile: (ownerHandle: string, friendHandle: string) => void | Promise<void> = vi.fn()
 ) {
   return renderWithProviders(<Friends ownerHandle={ownerHandle} onOpenProfile={onOpenProfile} />);
@@ -84,16 +85,28 @@ function closestCommonAncestor(first: Element, second: Element): HTMLElement {
 }
 
 beforeEach(() => {
-  vi.mocked(cfApi.getUserFriends).mockReset().mockResolvedValue(listResponse([]));
-  vi.mocked(cfApi.addUserFriend).mockReset();
-  vi.mocked(cfApi.removeUserFriend).mockReset();
+  resetAccountStoreForTests();
+  useAccountStore.setState({
+    status: 'authenticated',
+    account: {
+      id: 'test-account',
+      email: 'owner@example.com',
+      isAdmin: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastLoginAt: null,
+    },
+    error: null,
+  });
+  vi.mocked(cfApi.listFriends).mockReset().mockResolvedValue(listResponse([]));
+  vi.mocked(cfApi.addFriend).mockReset();
+  vi.mocked(cfApi.removeFriend).mockReset();
   vi.mocked(cfApi.getUserStats).mockReset();
   vi.mocked(localStorage.getItem).mockReturnValue(null);
 });
 
 describe('Friends page', () => {
   it('test_friends_page_renders_resolved_and_unresolved_entries', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'Tourist', status: 'resolved', user: TOURIST },
       { handle: 'missing_user', status: 'unresolved' },
     ]));
@@ -116,10 +129,10 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_shows_inline_duplicate_feedback_without_adding_a_row', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
-    vi.mocked(cfApi.addUserFriend).mockRejectedValue(
+    vi.mocked(cfApi.addFriend).mockRejectedValue(
       new Error('This handle is already in the application-level friend list.')
     );
 
@@ -139,7 +152,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_updates_only_after_add_and_remove_settle', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
 
@@ -147,7 +160,7 @@ describe('Friends page', () => {
     const addPromise = new Promise<FriendMutationResponse>(resolve => {
       resolveAdd = resolve;
     });
-    vi.mocked(cfApi.addUserFriend).mockReturnValue(addPromise);
+    vi.mocked(cfApi.addFriend).mockReturnValue(addPromise);
 
     renderFriends();
     await screen.findByText('tourist');
@@ -156,7 +169,7 @@ describe('Friends page', () => {
     fireEvent.change(input, { target: { value: 'petya' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add friend' }));
 
-    await waitFor(() => expect(cfApi.addUserFriend).toHaveBeenCalledWith('tourist', 'petya'));
+    await waitFor(() => expect(cfApi.addFriend).toHaveBeenCalledWith('petya'));
     expect(screen.queryByText('petya')).not.toBeInTheDocument();
     expect(input).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add friend' })).toBeDisabled();
@@ -174,10 +187,10 @@ describe('Friends page', () => {
     const removePromise = new Promise<FriendRemovalResponse>(resolve => {
       resolveRemove = resolve;
     });
-    vi.mocked(cfApi.removeUserFriend).mockReturnValue(removePromise);
+    vi.mocked(cfApi.removeFriend).mockReturnValue(removePromise);
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove petya' }));
-    await waitFor(() => expect(cfApi.removeUserFriend).toHaveBeenCalledWith('tourist', 'petya'));
+    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('petya'));
     expect(screen.getByText('petya')).toBeInTheDocument();
 
     await act(async () => {
@@ -195,7 +208,7 @@ describe('Friends page', () => {
       handle: `friend_${index}`,
       status: 'unresolved',
     }));
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse(friends, 50, 50));
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse(friends, 50, 50));
 
     renderFriends();
     await screen.findByText('friend_0');
@@ -209,7 +222,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_shows_load_error_and_retries', async () => {
-    vi.mocked(cfApi.getUserFriends)
+    vi.mocked(cfApi.listFriends)
       .mockRejectedValueOnce(new Error('Could not load the application-level friend list.'))
       .mockResolvedValueOnce(listResponse([{ handle: 'tourist', status: 'resolved', user: TOURIST }]));
 
@@ -221,23 +234,23 @@ describe('Friends page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('tourist')).toBeInTheDocument();
-    expect(cfApi.getUserFriends).toHaveBeenCalledTimes(2);
-    expect(cfApi.getUserFriends).toHaveBeenLastCalledWith('tourist');
+    expect(cfApi.listFriends).toHaveBeenCalledTimes(2);
+    expect(cfApi.listFriends).toHaveBeenLastCalledWith();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('test_friends_page_uses_the_current_owner_handle_for_mutations', async () => {
+  it('test_friends_page_does_not_send_an_owner_handle_for_mutations', async () => {
     vi.mocked(localStorage.getItem).mockReturnValue('stale-handle');
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'existing_friend', status: 'unresolved' },
     ]));
-    vi.mocked(cfApi.addUserFriend).mockResolvedValue({
+    vi.mocked(cfApi.addFriend).mockResolvedValue({
       ownerHandle: 'owner-handle',
       friend: { handle: 'new_friend', status: 'unresolved' },
       count: 2,
       limit: 50,
     });
-    vi.mocked(cfApi.removeUserFriend).mockResolvedValue({
+    vi.mocked(cfApi.removeFriend).mockResolvedValue({
       ownerHandle: 'owner-handle',
       friendHandle: 'existing_friend',
       count: 1,
@@ -253,18 +266,18 @@ describe('Friends page', () => {
       await Promise.resolve();
     });
     await screen.findByText('new_friend');
-    expect(cfApi.addUserFriend).toHaveBeenCalledWith('owner-handle', 'new_friend');
+    expect(cfApi.addFriend).toHaveBeenCalledWith('new_friend');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove existing_friend' }));
       await Promise.resolve();
     });
-    await waitFor(() => expect(cfApi.removeUserFriend).toHaveBeenCalledWith('owner-handle', 'existing_friend'));
+    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('existing_friend'));
     expect(localStorage.getItem).not.toHaveBeenCalled();
   });
 
   it('test_friends_page_discloses_friend_details_through_an_accessible_trigger', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
 
@@ -289,7 +302,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_collapses_the_expanded_row_on_escape_and_restores_focus_to_the_trigger', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
 
@@ -320,7 +333,7 @@ describe('Friends page', () => {
 
   it('test_friends_page_exposes_the_collapsed_tracker_profile_action_only_for_resolved_friends', async () => {
     const onOpenProfile = vi.fn();
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'missing_user', status: 'unresolved' },
     ]));
@@ -358,7 +371,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_keeps_the_friend_row_free_of_nested_interactive_elements', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
 
@@ -380,7 +393,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_disables_other_statistics_controls_while_one_request_is_loading', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'petya', status: 'resolved', user: PETYA },
     ]));
@@ -418,7 +431,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_blocks_a_new_statistics_target_for_the_cooldown_window', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'petya', status: 'resolved', user: PETYA },
     ]));
@@ -478,7 +491,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_applies_a_late_statistics_response_only_to_the_friend_that_requested_it', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'petya', status: 'resolved', user: PETYA },
     ]));
@@ -517,11 +530,11 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_shows_a_failed_removal_inside_the_list_card', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'petya', status: 'resolved', user: PETYA },
     ]));
-    vi.mocked(cfApi.removeUserFriend).mockRejectedValue(
+    vi.mocked(cfApi.removeFriend).mockRejectedValue(
       new Error('This handle is not in the application-level friend list.')
     );
 
@@ -544,7 +557,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_hides_the_cooldown_notice_after_a_successful_statistics_load', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
 
@@ -575,12 +588,12 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_moves_focus_to_the_next_row_after_removing_the_focused_row', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
       { handle: 'petya', status: 'resolved', user: PETYA },
       { handle: 'mike', status: 'unresolved' },
     ]));
-    vi.mocked(cfApi.removeUserFriend).mockResolvedValue({
+    vi.mocked(cfApi.removeFriend).mockResolvedValue({
       ownerHandle: 'tourist',
       friendHandle: 'petya',
       count: 2,
@@ -610,10 +623,10 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_moves_focus_to_the_handle_input_after_removing_the_last_friend', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
-    vi.mocked(cfApi.removeUserFriend).mockResolvedValue({
+    vi.mocked(cfApi.removeFriend).mockResolvedValue({
       ownerHandle: 'tourist',
       friendHandle: 'tourist',
       count: 0,
@@ -638,7 +651,7 @@ describe('Friends page', () => {
   });
 
   it('test_friends_page_cancels_a_loading_statistics_request_without_showing_an_error', async () => {
-    vi.mocked(cfApi.getUserFriends).mockResolvedValue(listResponse([
+    vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'tourist', status: 'resolved', user: TOURIST },
     ]));
     vi.mocked(cfApi.getUserStats).mockImplementation(

@@ -76,7 +76,7 @@ cd cf-tracker
 npm install
 
 # Install backend dependencies
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 
 # Install shared types
 cd shared-types && npm install && npm run build && cd ..
@@ -182,20 +182,35 @@ cf-tracker/
 | `GET /api/user/{handle}/rating` | Rating history |
 | `GET /api/user/{handle}/submissions` | Recent submissions |
 | `GET /api/user/{handle}/stats` | Aggregated statistics |
-| `GET /api/user/{handle}/friends` | Application-level friend list for a handle |
-| `POST /api/user/{handle}/friends` | Add a Codeforces handle to the application-level friend list |
-| `DELETE /api/user/{handle}/friends` | Remove a handle from the application-level friend list |
+
+### Accounts
+| Endpoint | Description |
+|----------|-------------|
+| `POST /api/auth/register` | Create an account and sign in |
+| `POST /api/auth/login` | Sign in |
+| `POST /api/auth/logout` | End the session |
+| `GET /api/auth/me` | The signed-in account |
+| `GET /api/auth/friends` | The account's friend list |
+| `POST /api/auth/friends` | Add a Codeforces handle to the account's friend list |
+| `DELETE /api/auth/friends/{friend_handle}` | Remove a handle from the account's friend list |
+| `GET /api/auth/saved-handles` | The account's saved handles |
+| `POST /api/auth/saved-handles` | Save a handle for the account |
+| `DELETE /api/auth/saved-handles/{handle}` | Remove a saved handle |
+| `GET /api/auth/preferences` | The account's appearance preferences |
+| `PUT /api/auth/preferences` | Replace the account's appearance preferences |
 
 ### Application-level friend lists
 
-Friend lists belong to the Codeforces handle in the URL and are **one-directional**: adding
-`tourist -> petr` does not add `petr -> tourist`. They are stored in the app's own SQLite
-database and are unrelated to the `friendOfCount` value that Codeforces reports on a profile.
+Friend lists belong to the **signed-in account** and are **one-directional**: adding
+`tourist -> petr` does not add `petr -> tourist`. They are stored in the platform's own
+database — D1 when the platform is deployed, SQLite natively — and are unrelated to the
+`friendOfCount` value that Codeforces reports on a profile.
 
-- The list holds at most 50 handles per owner.
+- The list holds at most 50 handles per account.
 - Adding requires an existing Codeforces handle; a handle that no longer resolves stays in the
   list and is shown as unavailable.
-- The API is public, like the rest of this API: the owner handle is not authenticated.
+- The list needs a session: it is **not** addressable by a URL handle, and one account can
+  neither read nor change another account's list.
 
 ### General
 | Endpoint | Description |
@@ -230,7 +245,7 @@ PORT=8000
 # Codeforces API
 CF_API_BASE=https://codeforces.com/api
 CF_API_TIMEOUT=30
-CF_API_RATE_LIMIT=100
+CF_API_MIN_REQUEST_INTERVAL=2.0
 
 # Cache
 CACHE_TTL=3600
@@ -253,6 +268,27 @@ RATE_LIMIT_WINDOW=60
 SECRET_KEY=change-me-in-production
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
+
+### Deployment (.env.cloudflare)
+
+The Worker deployment reads two more variables from the environment, and the owner's own
+credentials come from two more. Keep them in a **gitignored** `.env.cloudflare` — never in this
+file, and never on a command line, where they would land in the shell history.
+
+```env
+# The Cloudflare CLI reads both of these.
+CLOUDFLARE_API_TOKEN=
+ACCOUNT_ID=
+
+# The inputs to the administrator-provisioning command and to the legacy
+# friend-list migration.
+CF_OWNER_EMAIL=
+CF_OWNER_PASSWORD=
+```
+
+There is **no session-signing secret**: sessions are opaque random tokens stored hashed, so
+nothing secret needs provisioning or rotating. See [`DEPLOYMENT.md`](DEPLOYMENT.md) for the
+procedures.
 
 ### Frontend (Vite Config)
 
@@ -300,7 +336,39 @@ mypy backend/ backend_manager.py backend_lifecycle.py   # MyPy
 
 ## Deployment
 
+The deployed platform is a single **Cloudflare Worker** that serves the Vite build and the API
+from one origin — there is no CORS and no second host to keep alive. The live URL is
+`https://cf-tracker.spike-python.workers.dev`.
+
+The Worker runs on the **Cloudflare Workers Free plan with no payment method on file**: the
+recurring cost is $0 and there is no path to a surprise invoice. When a quota is exhausted the
+account is suspended rather than billed, and the platform degrades rather than dies — a refused
+Codeforces request is answered from the cache with an `X-CF-Stale: 1` header.
+
+```bash
+# Build the frontend and the Worker bundle
+npm run build:worker
+
+# Deploy
+npx wrangler deploy
+```
+
+Every operator procedure — the one-time owner setup, the rollback, the D1 migrations, the backup
+and restore, the account deletion, the administrator provisioning, the lost-token recovery and the
+quota dashboards — is in **[`DEPLOYMENT.md`](DEPLOYMENT.md)**.
+
+### What this platform does not have
+
+- **No email is ever sent.** There is no verification and no password reset, so a forgotten password
+  means a **new** account — and that new account does **not** inherit the old one's friend list.
+- No payments, no advertising and no account-deletion button.
+- No admin screens: the cache-admin endpoints answer 404 for anybody who is not the administrator.
+- No card on file anywhere.
+
 ### Docker
+
+Docker is the **native** path, for running the backend on your own machine. It is not the deploy
+path.
 
 ```bash
 # Build image

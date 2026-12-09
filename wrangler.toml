@@ -1,0 +1,39 @@
+name = "cf-tracker"
+main = "worker.py"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["python_workers"]
+base_dir = ".worker-source"
+
+[build]
+command = "node scripts/build-worker.mjs --stage"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*"]
+
+# A Python entrypoint makes wrangler add only a PythonModule rule for **/*.py,
+# so a JavaScript module is excluded from the bundle unless an ESModule rule
+# declares it. The rule is matched against paths relative to base_dir, and
+# "**/*.js" covers both root-level and nested JavaScript modules.
+[[rules]]
+type = "ESModule"
+globs = ["**/*.js"]
+
+# wrangler 4.171 has no d1_migrations array: the D1 migration settings live in this block.
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-tracker"
+database_id = "990c6cc5-694b-4fe1-8b05-594e4616ba19"
+migrations_dir = "migrations"
+migrations_table = "d1_migrations"
+
+# The platform's single global upstream pacer. Only SQLite-backed Durable
+# Objects are available on the Workers Free plan.
+[[durable_objects.bindings]]
+name = "PACER"
+class_name = "GlobalPacer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GlobalPacer"]

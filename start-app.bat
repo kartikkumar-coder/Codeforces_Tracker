@@ -22,7 +22,7 @@ if not exist "venv\Scripts\python.exe" (
   echo [ERROR] Backend Python environment not found: "%CD%\venv\Scripts\python.exe"
   echo The backend cannot start without it. Create it from this folder with:
   echo   python -m venv venv
-  echo   venv\Scripts\python -m pip install -r requirements.txt
+  echo   venv\Scripts\python -m pip install -r backend\requirements.txt
   pause
   exit /b 1
 )

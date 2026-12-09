@@ -30,6 +30,9 @@ import { Problems } from '@/pages/Problems';
 import { SearchPage } from '@/pages/Search';
 import { Settings } from '@/pages/Settings';
 import { Solving } from '@/pages/Solving';
+import { AuthDialog } from '@/components/account/AuthDialog';
+import { useAccountStore } from '@/stores/accountStore';
+import { useCacheStore } from '@/stores/cacheStore';
 
 
 
@@ -61,6 +64,8 @@ const queryClient = new QueryClient({
 
 function AppContent() {
   const { atmosphere, effectiveMotion } = useTheme();
+  const bootstrapAccount = useAccountStore((state) => state.bootstrapAccount);
+  const signOutAccount = useAccountStore((state) => state.signOut);
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
@@ -213,15 +218,25 @@ function AppContent() {
   }, [navigate]);
 
   const handleLogout = useCallback(() => {
-    setFriendProfileContext(null);
-    setCurrentUser(null);
-    setSubmissions([]);
-    setRatingHistory([]);
-    setContests([]);
-    setStats(null);
-    navigate('search', true);
-    cfApi.clearCache();
-  }, [navigate]);
+    void (async () => {
+      try {
+        await signOutAccount();
+      } catch (error) {
+        console.warn('Sign-out request failed', error);
+      }
+      setFriendProfileContext(null);
+      setCurrentUser(null);
+      setSubmissions([]);
+      setRatingHistory([]);
+      setContests([]);
+      setStats(null);
+      localStorage.removeItem('cf-last-handle');
+      localStorage.removeItem('cf-recent-searches');
+      useCacheStore.getState().clear();
+      cfApi.clearCache();
+      navigate('search', true);
+    })();
+  }, [navigate, signOutAccount]);
 
   const handleClearCache = useCallback(() => {
     cfApi.clearCache();
@@ -229,6 +244,11 @@ function AppContent() {
       loadUserData(currentUser.handle);
     }
   }, [currentUser, loadUserData]);
+
+  // A failed session read (a 401 for a guest) must not block the guest boot.
+  useEffect(() => {
+    void bootstrapAccount();
+  }, [bootstrapAccount]);
 
   // Load last searched handle on startup
   useEffect(() => {
@@ -460,6 +480,7 @@ function AppContent() {
       <CommandPalette />
       {/* Keyboard shortcuts help modal */}
       <KeyboardShortcutsHelp />
+      <AuthDialog />
     </div>
   );
 }

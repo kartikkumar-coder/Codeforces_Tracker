@@ -29,7 +29,7 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
     Write-Host "[ERROR] Backend Python environment not found: $venvPython" -ForegroundColor Red
     Write-Host 'The backend cannot start without it. Create it from this folder with:'
     Write-Host '  python -m venv venv'
-    Write-Host '  venv\Scripts\python -m pip install -r requirements.txt'
+    Write-Host '  venv\Scripts\python -m pip install -r backend\requirements.txt'
     Read-Host 'Press Enter to close this window'
     exit 1
 }

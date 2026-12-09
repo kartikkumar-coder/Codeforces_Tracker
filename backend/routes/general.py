@@ -1,10 +1,12 @@
 """General API routes (contests, problems, health)."""
-from fastapi import APIRouter, HTTPException, Query, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Path, Request, Response
 from typing import List
 import time
 from datetime import datetime, timezone
 
+from backend.middleware import CurrentSession, require_admin
 from backend.services import cf_api_service, CodeforcesAPIError
+from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.models import (
     CFContest,
     CFProblem,
@@ -15,6 +17,19 @@ from backend.models import (
 from backend.config import get_settings
 
 router = APIRouter(prefix="/general", tags=["general"])
+
+
+def _apply_cache_headers(response: Response) -> None:
+    """Tell the client whether the payload is stale and where it came from.
+
+    The service returns data, not a response, so it records the decision in a
+    ContextVar; the route reads it here, in the same request task.
+    """
+    if cf_api_service.is_stale_response():
+        response.headers[STALE_HEADER_NAME] = "1"
+    cache_state = cf_api_service.cache_state()
+    if cache_state:
+        response.headers[CACHE_HEADER_NAME] = cache_state.upper()
 
 
 @router.get(
@@ -41,11 +56,13 @@ async def health_check(request: Request) -> HealthCheckResponse:
     },
 )
 async def get_contests(
+    response: Response,
     gym: bool = Query(False, description="Include gym contests"),
 ) -> APIResponse[List[CFContest]]:
     """Get all Codeforces contests."""
     try:
         contests = await cf_api_service.get_contests(gym)
+        _apply_cache_headers(response)
         return APIResponse(data=contests)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
@@ -60,6 +77,7 @@ async def get_contests(
     },
 )
 async def get_contest(
+    response: Response,
     contest_id: int = Path(..., description="Contest ID"),
 ) -> APIResponse[CFContest]:
     """Get a specific contest by ID."""
@@ -68,6 +86,7 @@ async def get_contest(
         contest = next((c for c in contests if c.id == contest_id), None)
         if not contest:
             raise HTTPException(status_code=404, detail="Contest not found")
+        _apply_cache_headers(response)
         return APIResponse(data=contest)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
@@ -80,10 +99,11 @@ async def get_contest(
         429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
     },
 )
-async def get_problems() -> APIResponse[dict]:
+async def get_problems(response: Response) -> APIResponse[dict]:
     """Get all Codeforces problems with statistics."""
     try:
         problems = await cf_api_service.get_problemset()
+        _apply_cache_headers(response)
         return APIResponse(data=problems)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
@@ -98,6 +118,7 @@ async def get_problems() -> APIResponse[dict]:
     },
 )
 async def get_problem(
+    response: Response,
     contest_id: int = Path(..., description="Contest ID"),
     index: str = Path(..., description="Problem index (e.g., 'A', 'B1')"),
 ) -> APIResponse[CFProblem]:
@@ -111,6 +132,7 @@ async def get_problem(
         )
         if not problem:
             raise HTTPException(status_code=404, detail="Problem not found")
+        _apply_cache_headers(response)
         return APIResponse(data=problem)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
@@ -121,10 +143,12 @@ async def get_problem(
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def get_cache_stats() -> APIResponse[dict]:
+async def get_cache_stats(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Get cache statistics."""
     from backend.services.cache import cache_service
-    stats = cache_service.get_stats()
+    stats = await cache_service.get_stats()
     return APIResponse(data=stats)
 
 
@@ -133,10 +157,12 @@ async def get_cache_stats() -> APIResponse[dict]:
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def clear_cache() -> APIResponse[dict]:
+async def clear_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Clear all cache entries."""
     from backend.services.cache import cache_service
-    count = cache_service.clear()
+    count = await cache_service.clear()
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
 
 
@@ -145,8 +171,10 @@ async def clear_cache() -> APIResponse[dict]:
     response_model=APIResponse[dict],
     tags=["cache"],
 )
-async def cleanup_cache() -> APIResponse[dict]:
+async def cleanup_cache(
+    current: CurrentSession = Depends(require_admin),
+) -> APIResponse[dict]:
     """Remove expired cache entries."""
     from backend.services.cache import cache_service
-    count = cache_service.cleanup_expired()
+    count = await cache_service.cleanup_expired()
     return APIResponse(data={"removed_entries": count}, message=f"Removed {count} expired cache entries")

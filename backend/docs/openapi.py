@@ -3,6 +3,8 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from typing import Dict, Any
 
+from backend.config import get_settings
+
 
 def custom_openapi(app: FastAPI) -> Dict[str, Any]:
     """Generate custom OpenAPI schema."""
@@ -26,16 +28,30 @@ A comprehensive API for tracking Codeforces competitive programming statistics.
 - Application-level friend lists
 
 ### Application-level friend lists
-The friend-list routes are public and require no account or sign-in. Each list is
-one-directional from the owner handle in the URL to the stored friend handles.
-A list can contain at most 50 entries and is stored separately from cached API
-responses. GET resolves stored Codeforces profiles concurrently; a profile that
-no longer exists remains in the list with status `unresolved`. POST stores the
-canonical Codeforces handle spelling after resolving the candidate, and DELETE
-removes a case-insensitive match.
+Each list is one-directional from the owner handle in the URL to the stored friend
+handles. A list can contain at most 50 entries and is stored separately from cached API
+responses. GET resolves stored Codeforces profiles concurrently; a profile that no longer
+exists remains in the list with status `unresolved`. POST stores the canonical Codeforces
+handle spelling after resolving the candidate, and DELETE removes a case-insensitive match.
+**Adding and removing entries require a signed-in account**; the read routes stay open.
 
 ### Authentication
-Currently, the API is public and doesn't require authentication. Rate limiting is applied per IP address.
+Most of the API stays open to guests, so a visitor can track any Codeforces handle
+without an account. **Accounts are optional** and unlock persistence: an account owns its
+saved handles, its friend list and its appearance settings.
+
+- `POST /api/auth/register` and `POST /api/auth/login` accept an email and a password
+  and set a session cookie. The cookie is `HttpOnly`, so scripts can never read it; the
+  browser sends it automatically.
+- `POST /api/auth/logout` ends the session and clears the cookie.
+- `GET /api/auth/me` returns the signed-in account, or `401` when there is none.
+- The cache-management routes are **administrator-only**. An anonymous caller, a
+  non-administrator and a deployment with no administrator configured all receive
+  `404`, so those routes are not discoverable.
+- Sessions are opaque random tokens stored only as a hash. There is no signing secret
+  and no password-reset flow: a forgotten password means starting a new account.
+
+Rate limiting is applied per IP address.
 
 ### Rate Limits
 - 100 requests per minute per IP
@@ -67,7 +83,11 @@ All errors follow a consistent format:
             },
             {
                 "name": "cache",
-                "description": "Cache management endpoints",
+                "description": "Cache management endpoints (administrator only)",
+            },
+            {
+                "name": "auth",
+                "description": "Account registration, sign-in and session endpoints",
             },
             {
                 "name": "health",
@@ -78,11 +98,15 @@ All errors follow a consistent format:
 
     # Add security schemes
     openapi_schema["components"]["securitySchemes"] = {
-        "ApiKeyAuth": {
+        "SessionCookie": {
             "type": "apiKey",
-            "in": "header",
-            "name": "X-API-Key",
-            "description": "API key for authenticated access (future use)",
+            "in": "cookie",
+            "name": get_settings().session_cookie_name,
+            "description": (
+                "The opaque session cookie set by /api/auth/login and "
+                "/api/auth/register. It is HttpOnly, so only the browser can "
+                "send it."
+            ),
         }
     }
 
