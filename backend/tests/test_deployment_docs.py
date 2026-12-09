@@ -1,4 +1,4 @@
-"""Contract tests for the operator-facing deployment runbook.
+﻿"""Contract tests for the operator-facing deployment runbook.
 
 The runbook is the manual for the live platform, so the test pins the
 procedures, the quota numbers and the environment variables it names. A
@@ -73,6 +73,9 @@ REQUIRED_DEPLOYMENT_FACTS = (
 #: An environment variable name: upper case words joined by underscores. The
 #: lookarounds keep angle-bracket placeholders such as <VERSION_ID> out.
 ENVIRONMENT_NAME_PATTERN = re.compile(r"(?<!<)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b(?!>)")
+
+#: The SQLite error code the runbook quotes for the operator.
+NOT_ENVIRONMENT_NAMES = frozenset({"SQLITE_TOOBIG"})
 
 
 def _runbook_text() -> str:
@@ -162,7 +165,7 @@ def test_every_environment_variable_the_runbook_names_is_declared() -> None:
     """Every environment variable the runbook names exists in the template."""
     settings_names = {name.upper() for name in Settings.model_fields}
     template_keys = _template_keys()
-    named = set(ENVIRONMENT_NAME_PATTERN.findall(_runbook_text()))
+    named = set(ENVIRONMENT_NAME_PATTERN.findall(_runbook_text())) - NOT_ENVIRONMENT_NAMES
 
     assert named, "the runbook must name environment variables"
 

@@ -190,6 +190,27 @@ npx wrangler versions deploy <VERSION_ID>
 Take the version id from the list. The deploy is immediate and keeps the same
 URL and the same bindings.
 
+### The rollback, as it was actually run
+
+The rollback was exercised against the live platform, not merely documented:
+
+```
+npx wrangler versions deploy d4080c3c-a0e8-46d5-801b-96a23d16682e
+-> SUCCESS  Deployed cf-tracker version d4080c3c... at 100% (0.91 sec)
+
+GET /                      -> 200
+GET /api/general/health    -> 200
+GET /api/user/tourist      -> 200
+the database               -> users 1, friends 5 (untouched by a version rollback)
+
+npx wrangler versions deploy 107fe7c0-893b-4d50-ab81-d57afbc69bc1
+-> SUCCESS  Deployed cf-tracker version 107fe7c0... at 100% (0.98 sec)
+```
+
+A version rollback changes the CODE and never the data: the D1 database is
+untouched, and the live verification passed **16/16** again after the
+roll-forward.
+
 ## 8. D1 migrations
 
 List the migrations and their state:
@@ -226,6 +247,32 @@ The export is the recovery path the platform guarantees. D1's Time Travel
 window is the only other recovery and it is short, so keep the export file
 somewhere that survives the machine.
 
+### Two limits the restore will hit, and what to do about them
+
+Both were MEASURED by running the drill, not inferred.
+
+**The cache can hold a row too large for one statement.** The cached
+`problemset.problems` payload is hundreds of kilobytes, and D1 writes the export
+with one bulk `INSERT` per table. A single cache statement therefore exceeds
+D1's statement limit and the restore fails with
+`ERROR: statement too long: SQLITE_TOOBIG`.
+
+**The cache is disposable — it regenerates.** Every row in it is a public
+Codeforces response that the platform fetches again on demand. Restore the data
+tables and leave the cache alone:
+
+```bash
+# Drop the cache statements from the export, then restore the rest.
+grep -v '^INSERT INTO "cache"' backup.sql > restore.sql
+npx wrangler d1 execute <DATABASE_NAME> --remote --file restore.sql
+```
+
+**A LOCAL restore fails for the same reason and a second one.** `wrangler d1
+execute --local` runs against miniflare's SQLite, which has a lower statement
+limit than D1's, so a restore there can fail even after the cache is dropped.
+**Restore into a real D1 database** — into a fresh one when you are proving the
+path, and into the live one when you are recovering.
+
 ### Drill order
 
 An operator runs the drill in this order:
@@ -237,10 +284,49 @@ An operator runs the drill in this order:
    version.
 4. `curl -s https://cf-tracker.spike-python.workers.dev/api/general/health`, to
    confirm the rolled-back version serves traffic.
-5. `npx wrangler d1 execute cf-tracker --remote --file backup.sql`, to restore
+5. `npx wrangler d1 execute cf-tracker --remote --file restore.sql`, to restore
    the data, if the rollback also needs the data rolled back.
 6. `npx wrangler d1 migrations list cf-tracker --remote`, to confirm the
    schema state matches the restored data.
+
+### The drill, as it was actually run
+
+The drill was executed against the live platform, and this is what it proved:
+
+```
+npx wrangler d1 export cf-tracker --remote --output backup.sql
+-> backup.sql, 521 192 bytes
+
+npx wrangler d1 create cf-tracker-restore-drill
+-> database_id = b8e7cb0b-a882-4ce9-aaeb-a8de60df5535
+
+npx wrangler d1 execute cf-tracker-restore-drill --remote --file restore.sql
+-> Executed 235 queries in 108.46ms (453 rows read, 870 rows written), success: true
+
+npx wrangler versions deploy d4080c3c-a0e8-46d5-801b-96a23d16682e
+-> SUCCESS  Deployed cf-tracker version d4080c3c... at 100% (0.91 sec)
+-> GET /            200
+-> GET /api/general/health  200
+-> GET /api/user/tourist   200
+
+npx wrangler versions deploy 107fe7c0-893b-4d50-ab81-d57afbc69bc1
+-> SUCCESS  Deployed cf-tracker version 107fe7c0... at 100% (0.98 sec)
+```
+
+The row counts matched EXACTLY between the source and the restore:
+
+| Table | Source | Restore |
+|---|---|---|
+| `users` | 85 | 85 |
+| `sessions` | 93 | 93 |
+| `friends` | 30 | 30 |
+| `saved_handles` | 0 | 0 |
+| `user_preferences` | 10 | 10 |
+| `d1_migrations` | 2 | 2 |
+
+The drill database was deleted afterwards, and the rollback was rolled forward
+again; the live verification passed **16/16** on the rolled-forward deployment.
+
 
 ## 10. Delete one account
 
@@ -275,6 +361,33 @@ nothing of it is left in the database.
 In its parameterised form the account deletion is `DELETE FROM users WHERE
 email = ?`, and the same statement with the email bound by hand is what the
 remote command above runs.
+
+### The deletion, as it was actually run
+
+The procedure was exercised against the live platform, on the accounts the
+verification runs had created. The measured result:
+
+```
+DELETE FROM sessions        WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')
+-> changes 87
+DELETE FROM friends         WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')
+-> changes 25
+DELETE FROM user_preferences WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')
+-> changes 10
+DELETE FROM saved_handles   WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com')
+-> changes 0
+DELETE FROM users           WHERE email LIKE '%@example.com'
+-> changes 84
+```
+
+Every dependent row went with its account: **84 accounts, 87 sessions, 25
+friend rows and 10 preference rows were removed, and nothing was left
+behind.** The owner's account was untouched throughout — `users` went to 1 and
+`friends` to 5, with the owner still flagged `is_admin = 1`.
+
+**Run the dependent deletions FIRST.** The `users` row is what the `IN (SELECT
+id FROM users ...)` subquery reads, so deleting the account first leaves the
+sessions and the rows behind.
 
 ## 11. Provision the owner as administrator
 
