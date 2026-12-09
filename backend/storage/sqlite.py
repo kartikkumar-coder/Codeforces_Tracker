@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from contextvars import ContextVar
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from backend.storage.protocol import Database, ExecutionResult, Row, SqlValue, Statement
@@ -26,9 +27,22 @@ class SqliteDatabase:
 
     def _connect(self) -> sqlite3.Connection:
         """Open a connection with the application's row factory."""
+        self._ensure_parent_directory()
         connection = sqlite3.connect(self._path)
         connection.row_factory = sqlite3.Row
         return connection
+
+    def _ensure_parent_directory(self) -> None:
+        """Create the directory the database lives in, when it is missing.
+
+        The database directory is gitignored, so a fresh checkout has no
+        `data/` and the application cannot open its own database. The
+        directory is created here rather than by the caller, so every path
+        that opens the file works, not only the startup path.
+        """
+        parent = Path(self._path).parent
+        if parent and not parent.exists():
+            parent.mkdir(parents=True, exist_ok=True)
 
     async def fetch_one(
         self,
