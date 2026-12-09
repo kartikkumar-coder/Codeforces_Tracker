@@ -1,119 +1,112 @@
 {
-    "agents":  {
-                   "sisyphus":  {
-                                    "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                    "reasoning":  "max"
-                                },
-                   "sisyphus-junior":  {
-                                           "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                           "reasoning":  "medium"
-                                       },
-                   "plan":  {
-                                "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                "reasoning":  "max"
-                            },
-                   "prometheus":  {
-                                      "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                      "reasoning":  "max"
-                                  },
-                   "metis":  {
-                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                 "reasoning":  "max"
-                             },
-                   "momus":  {
-                                 "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                 "reasoning":  "max"
-                             },
-                   "oracle":  {
-                                  "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                  "reasoning":  "max"
-                              },
-                   "librarian":  {
-                                     "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                     "reasoning":  "max"
-                                 },
-                   "explore":  {
-                                   "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                   "reasoning":  "max"
-                               },
-                   "frontend-ui-ux-engineer":  {
-                                                   "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                                   "reasoning":  "max"
-                                               },
-                   "document-writer":  {
-                                           "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                           "reasoning":  "max"
-                                       },
-                   "multimodal-looker":  {
-                                             "model":  "nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
-                                         }
-               },
-    "categories":  {
-                       "visual-engineering":  {
-                                                  "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                                  "reasoning":  "medium"
-                                              },
-                       "ultrabrain":  {
-                                          "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                          "reasoning":  "max"
-                                      },
-                       "deep-low":  {
-                                        "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                        "reasoning":  "medium"
-                                    },
-                       "quick":  {
-                                     "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                     "reasoning":  "max"
-                                 },
-                       "unspecified-low":  {
-                                               "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                               "reasoning":  "max"
-                                           },
-                       "unspecified-high":  {
-                                                "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                                "reasoning":  "medium"
-                                            },
-                       "writing":  {
-                                       "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                       "reasoning":  "max"
-                                   },
-                       "artistry":  {
-                                        "model":  "nim/minimaxai/minimax-m3.1-flash",
-                                        "reasoning":  "max"
-                                    }
-                   },
-    "_migrations":  [
-                        "2026-08-reasoning-unification",
-                        "2026-09-category-deep-split"
-                    ],
-    // Background-task harness tuning.
-    //
-    // staleTimeoutMs is the inactivity timeout that killed agents at 30 minutes
-    // (the default is 1800000). Raised to 4 hours.
-    //
-    // taskCleanupDelayMs is how long a COMPLETED task's session is kept before
-    // opencode deletes it. The default is 10 minutes, which is why agent
-    // transcripts vanished before they could be read. Raised to 7 days, so
-    // `session_read` keeps working and the transcripts can be archived.
-    //
-    // The circuit breaker stops an agent that repeats the same call over and
-    // over - the shape of the eleven-hour loop that rewrote one file endlessly.
-    //
-    // NOTE: opencode loads config once at startup. Quit and restart opencode
-    // for these values to take effect.
-    "background_task":  {
-                          "defaultConcurrency":  8,
-                          "staleTimeoutMs":  14400000,
-                          "messageStalenessTimeoutMs":  14400000,
-                          "sessionGoneTimeoutMs":  1800000,
-                          "taskTtlMs":  28800000,
-                          "taskCleanupDelayMs":  604800000,
-                          "syncPollTimeoutMs":  14400000,
-                          "maxToolCalls":  400,
-                          "circuitBreaker":  {
-                                                "enabled":  true,
-                                                "maxToolCalls":  400,
-                                                "consecutiveThreshold":  40
-                                            }
-                      }
+  // The plugin's own configuration for this project.
+  //
+  // The background-task timeouts and the per-provider concurrency live in
+  // `~/.config/opencode/opencode.json` under its `background_task` block, which
+  // the plugin reads from the opencode config. The block that used to sit here
+  // was inert: this config has its own shape, and an unknown key here is
+  // ignored, so the settings it carried never reached the harness.
+  //
+  // This layer governs the PARALLEL EXECUTION model, and its `global_concurrency`
+  // defaults to `max(8, cores * 2)` — 32 on this machine. That default is what
+  // let the fan-out overrun the provider's 40-requests-per-minute budget.
+  "agents": {
+    "sisyphus": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "sisyphus-junior": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "plan": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "prometheus": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "metis": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "momus": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "oracle": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "librarian": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "explore": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "frontend-ui-ux-engineer": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "document-writer": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "multimodal-looker": {
+      "model": "nim/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    }
+  },
+  "categories": {
+    "visual-engineering": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "ultrabrain": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    },
+    "deep-low": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "quick": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "unspecified-low": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "unspecified-high": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "writing": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "medium"
+    },
+    "artistry": {
+      "model": "nim/minimaxai/minimax-m3.1-flash",
+      "reasoning": "max"
+    }
+  },
+  "task": {
+    // Four at a time, for the same reason the provider cap is four: the key
+    // allows about 40 requests a minute, and every agent turn is a request.
+    "global_concurrency": 4,
+    "default_concurrency": 4,
+    "provider_concurrency": {
+      "nim": 4
+    },
+    "model_concurrency": {
+      "nim/minimaxai/minimax-m3.1-flash": 4
+    }
+  },
+  "_migrations": [
+    "2026-08-reasoning-unification",
+    "2026-09-category-deep-split"
+  ]
 }

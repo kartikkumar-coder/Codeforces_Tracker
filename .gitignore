@@ -77,3 +77,6 @@ auto_start_task.xml
 *.njsproj
 *.sln
 *.sw?
+
+# The dispatch queue is runtime state, not source.
+.agents/queue.json
