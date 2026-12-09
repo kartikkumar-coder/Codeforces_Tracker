@@ -103,8 +103,24 @@ These steps are done once. Everything after them is an operator command.
 The repository secret and the local file hold the same token. A token is
 rotated in one place and both copies are updated together.
 
-## 4. Loading the credentials on Windows
+### Publishing the branch
 
+`main` is the deployed state: the CI workflow's deploy job runs on a push to
+`main`. The work lands on a feature branch and is merged once its gates are
+green.
+
+```bash
+git remote add origin https://github.com/kartikkumar-coder/Codeforces_Tracker.git
+git push -u origin main
+```
+
+**A credential note.** The push needs an authenticated Git session. If Git
+hangs on a prompt, the machine's credential helper is the cause: check that
+`git config --get credential.helper` names a helper that exists on `PATH`.
+The token itself is never written into a command line, a file in the
+repository, or a log.
+
+## 4. Loading the credentials on Windows
 The loader script `load-cloudflare-env.ps1` lives in the run root, next to the
 deployment plan. It reads `.env.cloudflare` and puts the five keys into the
 process environment. It never prints a value, only the name of each key and

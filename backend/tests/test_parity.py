@@ -71,7 +71,8 @@ class TamperedAdapter:
 
 def _native_results() -> dict[str, object]:
     """Run the suite natively. Every scenario runs here, including the two faults."""
-    return run_scenarios(NativeAdapter(), drivable=drivable_ids())
+    with NativeAdapter() as adapter:
+        return run_scenarios(adapter, drivable=drivable_ids())
 
 
 def test_the_non_drivable_set_is_exactly_the_two_faults() -> None:
@@ -124,10 +125,11 @@ def test_a_broken_adapter_is_caught() -> None:
     a non-zero exit" the suite has to produce.
     """
     with pytest.raises(AssertionError):
-        run_scenarios(
-            TamperedAdapter(NativeAdapter()),
-            drivable=drivable_ids(NON_DRIVABLE_ON_WORKER),
-        )
+        with NativeAdapter() as adapter:
+            run_scenarios(
+                TamperedAdapter(adapter),
+                drivable=drivable_ids(NON_DRIVABLE_ON_WORKER),
+            )
 
 
 def test_the_worker_mode_is_selected_by_the_environment() -> None:
