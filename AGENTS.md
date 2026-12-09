@@ -55,9 +55,13 @@ change to the config, and after an opencode upgrade.
 3. **The brief says what it must NOT touch.** Two agents editing one file
    produce a corrupted file, and a resumed agent has overwritten a file it was
    told to leave alone.
-4. **The agent runs ONE verification command: its own targeted test.** The
-   full suite is the orchestrator's job, run serially. Several agents running
-   the full suite at once contend for the same ports and the same fixtures.
+4. **The agent runs ONE verification command: its own targeted test, plus the
+   type checker for its language.** The full suite is the orchestrator's job,
+   run serially. Several agents running the full suite at once contend for the
+   same ports and the same fixtures.
+   **The code in the brief must already pass that command.** A brief whose
+   inline code does not type-check hands the agent a defect to find, and the
+   agent that only runs the test suite will not find it.
 5. **A fresh agent beats a resumed one** for producing code: a resume carries
    the whole session history into the new turn. Resume only to finish a
    specific, named remainder.
@@ -80,7 +84,7 @@ If a turn ends with items pending, CONTINUE - the harness will resume you.
 Do NOT stop with work undone.**
 <the exact code to write, inline>
 <the exact new tests, named>
-<the exact verification command>
+<the exact verification command, and the type checker for the language>
 
 5. MUST NOT DO
 <the files it must not touch, and the rules that keep the diff clean>
