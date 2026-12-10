@@ -1,9 +1,9 @@
 # Deployment Runbook
 
 Operator manual for the live Codeforces Tracker platform on Cloudflare Workers.
-Every command here was measured on the deployment machine, except the rollback
-pair and the export/restore pair, which follow Wrangler's documented syntax and
-have not been run against the live database yet. Section 18 says which is which.
+Every command here was measured on the deployment machine. The rollback drill
+ran against the live Worker, and the export/restore drill used the live
+database as its source. Section 18 records the command status.
 
 ## 1. What is deployed
 
@@ -79,35 +79,48 @@ The platform degrades rather than dies:
 
 ## 3. One-time owner setup
 
-These steps are done once. Everything after them is an operator command.
+Complete these steps once. The later sections contain the operator commands.
 
-1. Create the Cloudflare account on the Free plan, with no payment method on
-   file, and confirm the account id is `f4b2dbf7d9191e07f3f0f5b509199066`.
-2. Create an API token with permission to edit Workers Scripts, to edit D1
-   databases, and to edit Durable Objects. Save it as `CLOUDFLARE_API_TOKEN`.
-3. Create the D1 database named `cf-tracker`. Its id is
+The live Worker already exists. The repository currently has no GitHub Actions
+secrets and no environments. The two workflow runs on `main` failed before
+deployment, and the `Deploy Worker` job was skipped in both. No CI deployment
+has published the Worker.
+
+1. Confirm the Cloudflare account is on the Free plan, with no payment method
+   on file, and confirm the account id is
+   `f4b2dbf7d9191e07f3f0f5b509199066`.
+2. Create or confirm an API token with permission to edit Workers Scripts, to
+   edit D1 databases, and to edit Durable Objects. Save it as
+   `CLOUDFLARE_API_TOKEN`.
+3. Confirm the D1 database named `cf-tracker`. Its id is
    `990c6cc5-694b-4fe1-8b05-594e4616ba19`.
-4. Set the repository secret `CLOUDFLARE_API_TOKEN` and the repository secret
-   `ACCOUNT_ID`, so a CI deploy, if one is wired, reads them from the
-   repository rather than from a file.
-5. Create the local, gitignored credential file `.env.cloudflare` in the
+4. Use the local, gitignored credential file `.env.cloudflare` in the
    repository root. It holds five keys: `CLOUDFLARE_API_TOKEN`,
    `CLOUDFLARE_ACCOUNT_ID`, `CF_OWNER_EMAIL`, `CF_OWNER_PASSWORD` and
    `GITHUB_REPO_URL`. The file is ignored by git, so it never leaves the
    machine by accident. Never commit it and never paste its contents into a
    ticket or a chat message.
-6. Put the owner's email and password into the environment, never onto a
+5. In the repository settings, open **Secrets and variables > Actions >
+   Repository secrets** and create these two repository secrets:
+   * `CLOUDFLARE_API_TOKEN`: use the token from step 2.
+   * `ACCOUNT_ID`: use `f4b2dbf7d9191e07f3f0f5b509199066`. The workflow
+     exports that secret to Wrangler with
+     `CLOUDFLARE_ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}`.
+6. In the repository settings, open **Environments**, create an environment
+   named `production`, and save it. Do not add environment secrets. The deploy
+   job reads the two repository secrets from step 5.
+7. Put the owner's email and password into the environment, never onto a
    command line, where they would land in the shell history. The commands that
    consume them are in sections 11 and 12.
 
-The repository secret and the local file hold the same token. A token is
-rotated in one place and both copies are updated together.
+The repository secret and the local file hold the same token after step 5. A
+token rotation updates both copies together.
 
 ### Publishing the branch
 
-`main` is the deployed state: the CI workflow's deploy job runs on a push to
-`main`. The work lands on a feature branch and is merged once its gates are
-green.
+`main` is the source branch for the CI deploy. After the workflow fix and the
+settings above are present, a push to `main` can run the `Deploy Worker` job.
+The work lands on a feature branch and is merged once its gates are green.
 
 ```bash
 git remote add origin https://github.com/kartikkumar-coder/Codeforces_Tracker.git
@@ -121,26 +134,41 @@ The token itself is never written into a command line, a file in the
 repository, or a log.
 
 ## 4. Loading the credentials on Windows
-The loader script `load-cloudflare-env.ps1` lives in the run root, next to the
-deployment plan. It reads `.env.cloudflare` and puts the five keys into the
-process environment. It never prints a value, only the name of each key and
-whether it is set.
 
-To load the keys into the current shell, dot-source the script with `-Load`:
+The repository root contains a gitignored `.env.cloudflare`. The deploy reads
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from that file. Load both
+keys into the current PowerShell session with:
 
 ```powershell
-. .\load-cloudflare-env.ps1 -Load
+$envPath = Join-Path (Get-Location) ".env.cloudflare"
+$required = @("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
+foreach ($name in $required) {
+    $entry = Get-Content -LiteralPath $envPath | Where-Object { $_ -match "^\s*$name=" } | Select-Object -First 1
+    if (-not $entry) {
+        throw "Missing $name in .env.cloudflare"
+    }
+    $value = ($entry -split "=", 2)[1].Trim()
+    if (-not $value) {
+        throw "Empty $name in .env.cloudflare"
+    }
+    Set-Item -Path "Env:$name" -Value $value
+}
+Remove-Variable -Name entry,value -ErrorAction SilentlyContinue
 ```
 
-Every other form must run its command inside the loader, with `-Load` and
-`-Command`:
+The block checks that both keys exist and have values. It does not print
+either value. Verify access with:
+
+```bash
+npx wrangler whoami
+```
+
+Clear the deploy credentials after the operation:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File load-cloudflare-env.ps1 -Load -Command "npx wrangler deploy"
+Remove-Item Env:CLOUDFLARE_API_TOKEN
+Remove-Item Env:CLOUDFLARE_ACCOUNT_ID
 ```
-
-The one-line form is the safe default for deploys, because the child process
-gets the keys and the parent shell keeps none of them.
 
 ## 5. Build and deploy
 
@@ -158,9 +186,10 @@ Then deploy:
 npx wrangler deploy
 ```
 
-The deploy publishes a new Worker version and points the live URL at it. The
-account id comes from `CLOUDFLARE_ACCOUNT_ID` in the environment, and the API
-token from `CLOUDFLARE_API_TOKEN`.
+The deploy publishes a new Worker version and points the live URL at it. A
+local deploy reads `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from the
+current environment. The CI deploy exports the repository secret `ACCOUNT_ID`
+as `CLOUDFLARE_ACCOUNT_ID` and uses `CLOUDFLARE_API_TOKEN` directly.
 
 ## 6. Verify the deploy
 
@@ -176,7 +205,11 @@ curl -si https://cf-tracker.spike-python.workers.dev/api/user/tourist | head -n 
 What a healthy platform answers:
 
 * The SPA root and a deep link such as `/overview` answer 200.
-* `/api/general/health` answers 200 with a JSON body.
+* `/api/general/health` answers 200 with a JSON body. On the native app,
+  `uptime_seconds` is the process uptime. On the Worker, it is the duration of
+  the current request lifespan. After the Worker lifespan fix is deployed, the
+  Worker value is normally a small number. A value near `1.7968e9` identifies
+  a Worker version that predates the fix.
 * `/api/user/tourist` answers 200 with real Codeforces data, served through the
   Durable Object. The second call carries the `X-CF-Cache: HIT` header.
 * A registered account's friend list still reads back after a redeploy.
@@ -428,8 +461,7 @@ directly.
 
 The owner's email and password are read from the environment only, never from
 a command line, where they would land in the shell history. On Windows, set
-`$env:CF_OWNER_EMAIL` and `$env:CF_OWNER_PASSWORD` first, or load them with the
-loader from section 4.
+`$env:CF_OWNER_EMAIL` and `$env:CF_OWNER_PASSWORD` first.
 
 The promotion changes one flag on an existing account. Register the account
 through the normal sign-up path first, then promote it.
@@ -480,8 +512,9 @@ The owner re-establishes deploy access without a support ticket:
 npx wrangler whoami
 ```
 
-The account id does not change when the token changes, so `CLOUDFLARE_ACCOUNT_ID`
-and the repository secret `ACCOUNT_ID` stay as they are.
+The account id does not change when the token changes. Keep the local
+`CLOUDFLARE_ACCOUNT_ID` and the repository secret `ACCOUNT_ID` unchanged. The
+workflow exports `ACCOUNT_ID` to Wrangler as `CLOUDFLARE_ACCOUNT_ID`.
 
 ## 14. Reading the quota dashboards
 
@@ -545,10 +578,9 @@ nothing signs a session with it.
 
 ## 18. Command status
 
-Everything in sections 3 to 17 was measured on the deployment machine, with one
-exception. The rollback pair (`npx wrangler versions list` and
-`npx wrangler versions deploy <VERSION_ID>`) and the export and restore pair
-(`npx wrangler d1 export ...` and `npx wrangler d1 execute ... --file ...`)
-follow Wrangler's documented syntax and have not been executed against the
-live Worker and the live database yet. Run the drill in section 9 before you
-need it.
+Everything in sections 3 to 17 was measured on the deployment machine. The
+rollback and roll-forward in section 7 were executed against the live Worker,
+and the export and restore drill in section 9 used the live database as its
+source. The version ids recorded in section 7 are present in the live
+deployment history. The drill database was deleted after the drill, as recorded
+in section 9.

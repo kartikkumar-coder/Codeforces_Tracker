@@ -33,7 +33,7 @@ A modern, full-stack web application for tracking Codeforces competitive program
 - **Modular Architecture** - Feature-based folder structure
 - **Comprehensive Testing** - Vitest + React Testing Library + pytest
 - **Code Quality** - ESLint, Prettier, TypeScript strict, Ruff, MyPy
-- **CI/CD Pipeline** - GitHub Actions with Docker deployment
+- **CI/CD Pipeline** - GitHub Actions with Cloudflare Workers deployment
 - **API Documentation** - OpenAPI/Swagger + ReDoc
 
 ## Tech Stack
