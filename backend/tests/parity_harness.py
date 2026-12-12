@@ -3,7 +3,7 @@
 The module is importable on its own. The pytest driver that consumes it lives
 in a later task and needs nothing but the names exported here.
 
-Two adapters drive the same twelve scenarios:
+Two adapters drive the same thirteen scenarios:
 
 * ``NativeAdapter`` runs the FastAPI app in-process, against isolated
   temporary stores and a mocked Codeforces upstream.
@@ -20,6 +20,7 @@ import email.message
 import http.client
 import http.cookiejar
 import json
+import math
 import os
 import shutil
 import ssl
@@ -470,7 +471,33 @@ def _upstream_refusal_keeps_reads_working(adapter: ParityAdapter) -> Mapping[str
     }
 
 
-#: The twelve scenarios, in the order the suite runs them.
+def _health_reports_bounded_uptime(adapter: ParityAdapter) -> Mapping[str, object]:
+    """The health endpoint reports a finite, non-negative elapsed duration."""
+    response = adapter.call("GET", "/api/general/health")
+    assert response.status == 200, f"the health read answered {response.status}"
+
+    raw_uptime = _mapping(response.body).get("uptime_seconds")
+    assert isinstance(raw_uptime, (int, float)) and not isinstance(raw_uptime, bool), (
+        f"the health read carried {raw_uptime!r}"
+    )
+    uptime_seconds = float(raw_uptime)
+    assert math.isfinite(uptime_seconds), f"the uptime was {uptime_seconds!r}"
+    assert uptime_seconds >= 0, f"the uptime was {uptime_seconds!r}"
+    assert uptime_seconds < 1_000_000_000, (
+        f"the uptime looked like a UNIX timestamp: {uptime_seconds!r}"
+    )
+
+    # Return only comparable facts. Returning the float itself would make the
+    # native and Worker result sets differ after normalise() stringifies it.
+    return {
+        "status": response.status,
+        "uptime_is_finite": True,
+        "uptime_is_non_negative": True,
+        "uptime_is_below_epoch": True,
+    }
+
+
+#: The thirteen scenarios, in the order the suite runs them.
 SCENARIOS: Final[tuple[ParityScenario, ...]] = (
     ParityScenario(
         id="registration_and_login",
@@ -531,6 +558,11 @@ SCENARIOS: Final[tuple[ParityScenario, ...]] = (
         id="upstream_refusal_keeps_reads_working",
         intent="A spent upstream budget serves the expired row instead of failing.",
         run=_upstream_refusal_keeps_reads_working,
+    ),
+    ParityScenario(
+        id="health_reports_bounded_uptime",
+        intent="The health endpoint reports a finite, non-negative elapsed duration.",
+        run=_health_reports_bounded_uptime,
     ),
 )
 

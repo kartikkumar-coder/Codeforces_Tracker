@@ -31,6 +31,17 @@
   opacity: 0.85;
 }
 
+@media (max-width: 639px) {
+  .atmosphere,
+  .light .atmosphere {
+    opacity: 0.5;
+  }
+
+  .atmosphere[data-atmosphere='meridian'] > .atmosphere__layer[data-layer='3'] {
+    display: none;
+  }
+}
+
 /* The art is translucent, so a preview swatch needs the same base the page
    gives the field - the app's own background token. Without it a swatch
    composites with whatever the page behind the chooser is tinted with, and the

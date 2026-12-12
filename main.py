@@ -27,6 +27,11 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
+    # The Worker runs this lifespan once per request, and its deployment
+    # snapshot freezes the wall clock at zero. A monotonic baseline captured
+    # here is valid on both runtimes: elapsed process time natively, and the
+    # duration of the current request lifespan on the Worker.
+    app.state.startup_time = time.monotonic()
     # Startup
     logger.info(f"Starting {settings.app_name} v{settings.app_version}")
     logger.info(f"Environment: {settings.environment}")
@@ -60,7 +65,7 @@ app = FastAPI(
     redoc_url="/redoc" if settings.debug else None,
     lifespan=lifespan,
 )
-app.state.startup_time = time.time()
+app.state.startup_time = time.monotonic()
 
 # Setup OpenAPI documentation
 setup_openapi(app)
@@ -104,7 +109,7 @@ async def health_check() -> HealthCheckResponse:
         status="healthy",
         version=settings.app_version,
         timestamp=datetime.now(timezone.utc),
-        uptime_seconds=time.time() - app.state.startup_time,
+        uptime_seconds=time.monotonic() - app.state.startup_time,
     )
 
 

@@ -8,6 +8,8 @@ import { calculateProblemStats } from '@/lib/stats';
 import { isPage, pageToPath, pathToPage, type Page } from '@/lib/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
 import { AppNotice } from '@/components/AppNotice';
+import { SubmissionCoverage } from '@/components/SubmissionCoverage';
+import { LatestContestReview } from '@/components/overview/LatestContestReview';
 import {
   getBackendHealthSnapshot,
   subscribeBackendHealth,
@@ -38,6 +40,7 @@ import { useCacheStore } from '@/stores/cacheStore';
 
 const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends', 'settings']);
 const MAX_AUTO_RETRIES = 5;
+const SUBMISSION_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'heatmap']);
 
 const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly description: string }>> = {
   overview: { title: 'Standing', description: 'Where this account sits in the Codeforces ladder.' },
@@ -46,7 +49,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
   contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
   heatmap: { title: 'Activity', description: 'Every day with submissions, across the year.' },
-  friends: { title: 'Friends', description: 'The friend list kept for this handle.' },
+  friends: { title: 'Friends', description: 'Manage the friend list saved to your account.' },
   settings: { title: 'Settings', description: 'Account, appearance and cached data.' },
   search: { title: '', description: '' },
 };
@@ -68,12 +71,13 @@ function AppContent() {
   const signOutAccount = useAccountStore((state) => state.signOut);
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
+  const [submissionsAvailable, setSubmissionsAvailable] = useState(false);
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
   const [contests, setContests] = useState<CFContest[]>([]);
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [isLoading, setIsLoading] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
-  const pendingRef = useRef<{ handle: string; navigateTo: Page | null; attempts: number; lastEpoch: number; generation: number } | null>(null);
+  const pendingRef = useRef<{ handle: string; navigateTo: Page | null; attempts: number; lastEpoch: number } | null>(null);
   const loadGenerationRef = useRef(0);
   const [stats, setStats] = useState<CFProblemStats | null>(null);
   const initialPathRef = useRef(window.location.pathname);
@@ -89,6 +93,7 @@ function AppContent() {
     } else {
       window.history.pushState({ page }, '', path);
     }
+    document.scrollingElement?.scrollTo?.(0, 0);
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
@@ -97,8 +102,11 @@ function AppContent() {
   const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
     loadGenerationRef.current = generation;
+    const previousPending = pendingRef.current;
+    pendingRef.current = null;
     cfApi.clearCache(); // Clear cache to ensure fresh data
     await Promise.resolve();
+    if (loadGenerationRef.current !== generation) return false;
     setIsLoading(true);
     setNotice(null);
     try {
@@ -107,6 +115,7 @@ function AppContent() {
         cfApi.getUserSubmissions(handle),
         cfApi.getUserRatingHistory(handle),
       ]);
+      if (loadGenerationRef.current !== generation) return false;
 
       const user = userResult.status === 'fulfilled' ? userResult.value : null;
       const userSubmissions = submissionsResult.status === 'fulfilled' ? submissionsResult.value : [];
@@ -151,26 +160,25 @@ function AppContent() {
       setIsLoading(false);
       setCurrentUser(user);
       setSubmissions(userSubmissions);
+      setSubmissionsAvailable(submissionsSuccess);
       setRatingHistory(userRatingHistory);
       setStats(calculateProblemStats(userSubmissions));
-      const pending = pendingRef.current;
-      if (pending && pending.generation <= generation) {
-        pendingRef.current = null;
-      }
       return true;
     } catch (err) {
+      if (loadGenerationRef.current !== generation) return false;
       const apiError = toApiError(err);
       const retryable = apiError.kind === 'unreachable' || apiError.kind === 'timeout';
       setNotice({ tone: retryable ? 'warning' : 'error', message: apiError.kind === 'not-found' ? USER_NOT_FOUND_MESSAGE : apiError.message });
-      const current = pendingRef.current;
       pendingRef.current = retryable
-        ? (current && current.handle === handle ? current : { handle, navigateTo, attempts: 0, lastEpoch: -1, generation })
+        ? (previousPending?.handle === handle
+          ? { ...previousPending, navigateTo: navigateTo ?? previousPending.navigateTo }
+          : { handle, navigateTo, attempts: 0, lastEpoch: -1 })
         : null;
       setIsLoading(false);
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
-      setContests([]);
+      setSubmissionsAvailable(false);
       setStats(null);
       return false;
     }
@@ -178,7 +186,10 @@ function AppContent() {
 
   const handleOpenFriendProfile = useCallback(async (ownerHandle: string, friendHandle: string) => {
     setFriendProfileContext({ ownerHandle, friendHandle });
-    const loaded = await loadUserData(friendHandle, 'overview');
+    const request = loadUserData(friendHandle, 'overview');
+    const generation = loadGenerationRef.current;
+    const loaded = await request;
+    if (loadGenerationRef.current !== generation) return;
     if (!loaded) {
       setFriendProfileContext(null);
       return;
@@ -198,37 +209,50 @@ function AppContent() {
     setFriendProfileContext(null);
     const loaded = await loadUserData(handle, 'overview');
     if (loaded) navigate('overview');
+    return loaded;
   }, [loadUserData, navigate]);
 
   const handleBackendUnavailable = useCallback((handle: string) => {
     setNotice({ tone: 'warning', message: BACKEND_UNAVAILABLE_MESSAGE });
     const current = pendingRef.current;
     if (!current || current.handle !== handle) {
-      pendingRef.current = { handle, navigateTo: 'overview', attempts: 0, lastEpoch: -1, generation: loadGenerationRef.current };
+      pendingRef.current = { handle, navigateTo: 'overview', attempts: 0, lastEpoch: -1 };
     }
   }, []);
 
   const handleRetry = useCallback(() => {
-    const handle = currentUser?.handle ?? localStorage.getItem('cf-last-handle');
-    if (handle) void loadUserData(handle);
-  }, [currentUser, loadUserData]);
+    const pending = pendingRef.current;
+    const handle = pending?.handle ?? currentUser?.handle ?? localStorage.getItem('cf-last-handle');
+    if (!handle) return;
+    const request = loadUserData(handle, pending?.navigateTo);
+    const generation = loadGenerationRef.current;
+    void request.then(loaded => {
+      if (loaded && pending?.navigateTo && loadGenerationRef.current === generation) navigate(pending.navigateTo);
+    });
+  }, [currentUser, loadUserData, navigate]);
 
   const handleNavigate = useCallback((page: string) => {
     if (isPage(page)) navigate(page);
   }, [navigate]);
 
   const handleLogout = useCallback(() => {
+    loadGenerationRef.current += 1;
+    pendingRef.current = null;
+    setIsLoading(false);
     void (async () => {
       try {
         await signOutAccount();
       } catch (error) {
         console.warn('Sign-out request failed', error);
       }
+      loadGenerationRef.current += 1;
+      pendingRef.current = null;
+      setIsLoading(false);
       setFriendProfileContext(null);
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
-      setContests([]);
+      setSubmissionsAvailable(false);
       setStats(null);
       localStorage.removeItem('cf-last-handle');
       localStorage.removeItem('cf-recent-searches');
@@ -281,11 +305,8 @@ function AppContent() {
       retryInFlightRef.current = true;
       const generation = loadGenerationRef.current + 1;
       void loadUserData(attempt.handle, attempt.navigateTo).then((loaded) => {
-        if (loaded) {
-          pendingRef.current = null;
-          if (attempt.navigateTo && loadGenerationRef.current === generation) {
-            navigate(attempt.navigateTo);
-          }
+        if (loaded && attempt.navigateTo && loadGenerationRef.current === generation) {
+          navigate(attempt.navigateTo);
         }
         retryInFlightRef.current = false;
       });
@@ -422,7 +443,7 @@ function AppContent() {
 
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
-        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
           {pageTitle ? (
             <div className="mb-6">
               <h1 className="font-display text-2xl font-bold tracking-tight text-[rgb(var(--foreground))]">
@@ -456,6 +477,17 @@ function AppContent() {
               console.error('App ErrorBoundary caught:', error, errorInfo);
             }}
           >
+            {currentUser && !isLoading && SUBMISSION_PAGES.has(activePage) && (
+              <SubmissionCoverage submissions={submissionsAvailable ? submissions : null} />
+            )}
+            {activePage === 'overview' && currentUser && !isLoading && (
+              <LatestContestReview
+                key={currentUser.handle}
+                ratingHistory={ratingHistory}
+                contests={contests}
+                submissions={submissionsAvailable ? submissions : null}
+              />
+            )}
             {renderPage()}
           </ErrorBoundary>
         </main>
@@ -463,12 +495,11 @@ function AppContent() {
         {!currentUser && activePage === 'search' && (
           <footer className="border-t border-[rgb(var(--card-border))]/50 py-8 px-4 relative">
             <div className="relative mx-auto max-w-7xl text-center text-[rgb(var(--muted-foreground))]">
-              <p className="text-lg mb-2">Enter a Codeforces handle to begin tracking</p>
               <p className="text-sm">
                 Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
               </p>
               <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]/50">
-                Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">⌘K</kbd> to focus search
+                Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">Ctrl/⌘ + K</kbd> to focus search
               </p>
             </div>
           </footer>

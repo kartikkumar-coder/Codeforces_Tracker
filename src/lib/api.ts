@@ -4,6 +4,7 @@ import type { AtmosphereId, MotionLevel, Theme } from '@/lib/appearance';
 import type { ColorSchemeName } from '@/lib/colorSchemes';
 import { isSameOriginRequest } from '@/lib/sameOrigin';
 import { notifyUnauthorized } from '@/lib/unauthorized';
+import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import type { AccountUser } from '@/types/account';
 import type {
   CFUser,
@@ -377,7 +378,7 @@ class CFApi {
     }
   }
 
-  async getUserSubmissions(handle: string, count = 10000): Promise<CFSubmission[]> {
+  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT): Promise<CFSubmission[]> {
     const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, { params: { count } });
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });

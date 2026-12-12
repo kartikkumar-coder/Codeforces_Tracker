@@ -82,8 +82,8 @@ def test_the_non_drivable_set_is_exactly_the_two_faults() -> None:
 
 def test_every_scenario_is_defined() -> None:
     """The suite covers every scenario the platform promises."""
-    assert len(SCENARIOS) == 12
-    assert len({scenario.id for scenario in SCENARIOS}) == 12
+    assert len(SCENARIOS) == 13
+    assert len({scenario.id for scenario in SCENARIOS}) == 13
 
 
 def test_the_native_run_proves_every_scenario() -> None:

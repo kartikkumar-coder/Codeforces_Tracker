@@ -73,7 +73,7 @@ export function AuthDialog() {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] grid place-items-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-dialog-title"
@@ -84,7 +84,7 @@ export function AuthDialog() {
         aria-hidden="true"
       />
 
-      <Card variant="glass-strong" padding="lg" className="relative w-full max-w-sm">
+      <Card variant="glass-strong" padding="lg" className="relative max-h-[calc(100dvh_-_2rem)] w-full max-w-sm overflow-y-auto">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <h2 id="auth-dialog-title" className="text-lg font-semibold text-[rgb(var(--foreground))]">

@@ -44,7 +44,7 @@ async def health_check(request: Request) -> HealthCheckResponse:
         status="healthy",
         version=settings.app_version,
         timestamp=datetime.now(timezone.utc),
-        uptime_seconds=time.time() - request.app.state.startup_time,
+        uptime_seconds=time.monotonic() - request.app.state.startup_time,
     )
 
 

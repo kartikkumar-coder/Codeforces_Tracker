@@ -8,7 +8,7 @@ import { computeActivityYearStats } from '@/components/heatmap/activityStats';
 import { DonutChart, HorizontalBarChart } from '@/components/charts';
 import { Skeleton, SkeletonCard, SkeletonChart, SkeletonStatCard } from '@/components/ui/Skeleton';
 import type { CFSubmission } from '@/types';
-import { getHourlyActivity, getLanguageStats, getMonthlyActivity, getVerdictStats } from '@/lib/stats';
+import { getHourlyActivity, getLanguageStats, getLocalDayKey, getMonthlyActivity, getVerdictStats } from '@/lib/stats';
 import { getLanguageColor, getVerdictColor, verdictLabel } from '@/lib/palette';
 
 interface HeatmapPageProps {
@@ -36,10 +36,10 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
   const yearlyData = useMemo(() => {
     if (!submissions) return {};
     const data: Record<string, number> = {};
+    const yearPrefix = currentYear + '-';
     for (const submission of submissions) {
-      const date = new Date(submission.creationTimeSeconds * 1000);
-      if (date.getUTCFullYear() === currentYear) {
-        const key = date.toISOString().split('T')[0];
+      const key = getLocalDayKey(submission.creationTimeSeconds);
+      if (key.startsWith(yearPrefix)) {
         data[key] = (data[key] ?? 0) + 1;
       }
     }
@@ -108,11 +108,8 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
     <div className="space-y-6 animate-in stagger-1">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-400 to-accent-400 bg-clip-text text-transparent">
-            Activity
-          </h1>
           <p className="text-[rgb(var(--muted-foreground))] mt-1">
-            {submissions.length} total submissions • {yearStats.activeDays} active days this year
+            {submissions.length} total submissions • {yearStats.activeDays} active days in {currentYear}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -132,7 +129,7 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
             value={currentYear}
             onChange={(event) => setCurrentYear(Number.parseInt(event.target.value, 10))}
             aria-label="Select year"
-            className="input-field w-auto min-w-[100px] text-center font-mono text-lg font-bold bg-transparent"
+            className="input-field w-auto min-w-0 text-center font-mono text-lg font-bold bg-transparent"
           >
             {Array.from({ length: maxYear - FIRST_TRACKED_YEAR + 1 }, (_, index) => maxYear - index).map(
               (year) => (
@@ -169,7 +166,7 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2 min-w-0" padding="lg">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-            <CardTitle>Contribution Heatmap</CardTitle>
+            <CardTitle subtitle="Days follow your local time zone.">Contribution Heatmap</CardTitle>
             <HeatmapLegend max={yearStats.maxDay} />
           </CardHeader>
           <CardContent>

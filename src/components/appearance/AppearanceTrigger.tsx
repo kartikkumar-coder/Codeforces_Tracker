@@ -55,7 +55,7 @@ export function AppearanceTrigger() {
       ? Math.max(VIEWPORT_GUTTER, Math.min(rect.right - width, window.innerWidth - width - VIEWPORT_GUTTER))
       : VIEWPORT_GUTTER;
   const top = rect ? rect.bottom + 8 : VIEWPORT_GUTTER;
-  const maxHeight = Math.max(240, window.innerHeight - top - VIEWPORT_GUTTER);
+  const maxHeight = Math.max(0, window.innerHeight - top - VIEWPORT_GUTTER);
 
   return (
     <>
@@ -63,7 +63,7 @@ export function AppearanceTrigger() {
         ref={triggerRef}
         variant="glass"
         size="sm"
-        className="h-11 w-11 p-0"
+        className="size-11 shrink-0 p-0"
         aria-label="Appearance"
         aria-haspopup="true"
         aria-expanded={open}

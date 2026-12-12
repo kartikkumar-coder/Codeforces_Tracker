@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Sun, Moon, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, Check, LogOut } from 'lucide-react';
+import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, Check, LogOut } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -12,7 +12,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { CFUser } from '@/types';
 import { downloadJSON } from '@/lib/utils';
 import { colorSchemeList, ColorSchemeName } from '@/lib/colorSchemes';
-import { BackgroundSection, MotionSection } from '@/components/appearance/AppearancePanel';
+import { BackgroundSection, MotionSection, ThemeSection } from '@/components/appearance/AppearancePanel';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { useAccountStore } from '@/stores/accountStore';
 
@@ -23,7 +23,7 @@ interface SettingsProps {
 }
 
 export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
-  const { theme, setLightTheme, setDarkTheme, colorScheme, setColorScheme } = useTheme();
+  const { colorScheme, setColorScheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>('profile');
   const reducedMotion = useReducedMotion();
   const account = useAccountStore((state) => state.account);
@@ -47,21 +47,15 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
 
   return (
     <div className='max-w-4xl mx-auto space-y-6 animate-in stagger-1'>
-      <div>
-        <h1 className='text-3xl font-bold bg-gradient-to-r from-primary-400 to-accent-400 bg-clip-text text-transparent'>
-          Settings
-        </h1>
-        <p className='text-[rgb(var(--muted-foreground))] mt-1'>Manage your account and preferences</p>
-      </div>
-
       <div className='flex flex-col lg:flex-row gap-6'>
         <Card className='lg:w-64 flex-shrink-0' padding='md'>
-          <nav className='flex flex-col gap-1'>
+          <nav aria-label='Settings sections' className='grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1'>
             {tabs.map(({ id, label, icon: Icon }) => (
               <Button
                 key={id}
                 variant={activeTab === id ? 'primary' : 'ghost'}
-                className='w-full justify-start gap-3'
+                className='min-h-11 w-full justify-start gap-2 px-3 text-sm sm:text-base'
+                aria-pressed={activeTab === id}
                 onClick={() => setActiveTab(id as typeof activeTab)}
               >
                 <Icon className='w-4 h-4' />
@@ -71,7 +65,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
           </nav>
         </Card>
 
-        <div className='flex-1 space-y-6'>
+        <div className='min-w-0 flex-1 space-y-6'>
           <AnimatePresence mode='wait' initial={false}>
             <motion.div
               key={activeTab}
@@ -96,11 +90,11 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     <CardDescription>Your Codeforces profile details</CardDescription>
                   </CardHeader>
                   <CardContent className='space-y-6'>
-                <div className='flex items-center gap-6'>
-                  <Avatar src={user.avatar} name={user.handle} size='2xl' />
-                  <div>
-                    <h3 className='text-2xl font-bold text-[rgb(var(--foreground))]'>{user.handle}</h3>
-                    <div className='flex items-center gap-4 mt-2'>
+                <div className='flex items-start gap-3 sm:items-center sm:gap-6'>
+                  <Avatar src={user.avatar} name={user.handle} size='2xl' className='size-12 shrink-0 sm:size-24' />
+                  <div className='min-w-0'>
+                    <h3 className='wrap-anywhere text-xl sm:text-2xl font-bold text-[rgb(var(--foreground))]'>{user.handle}</h3>
+                    <div className='mt-2 flex flex-wrap items-center gap-2 sm:gap-4'>
                       <RankBadge rating={user.rating} size='lg' />
                       <Badge variant='outline' className='text-sm'>
                         {user.rank.charAt(0).toUpperCase() + user.rank.slice(1)}
@@ -147,7 +141,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                   </div>
                 </div>
 
-                <div className='flex items-center gap-3 pt-4 border-t border-[rgb(var(--card-border))]'>
+                <div className='flex flex-wrap items-center gap-3 pt-4 border-t border-[rgb(var(--card-border))]'>
                   <Button variant='outline' onClick={() => window.open('https://codeforces.com/profile/' + user.handle, '_blank')}>
                     <ExternalLink className='w-4 h-4 mr-2' />
                     View on Codeforces
@@ -194,27 +188,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                 <MotionSection />
 
                 <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
-                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-4'>Theme</h4>
-                  <div className='grid gap-3 sm:grid-cols-3'>
-                    <Button
-                      variant={theme === 'light' ? 'primary' : 'outline'}
-                      className='h-24 flex-col items-start justify-start gap-3 p-4'
-                      onClick={setLightTheme}
-                    >
-                      <Sun className='w-8 h-8 text-warning' />
-                      <span className='font-medium'>Light</span>
-                      <span className='text-sm text-[rgb(var(--muted-foreground))]'>Clean and bright</span>
-                    </Button>
-                    <Button
-                      variant={theme === 'dark' ? 'primary' : 'outline'}
-                      className='h-24 flex-col items-start justify-start gap-3 p-4'
-                      onClick={setDarkTheme}
-                    >
-                      <Moon className='w-8 h-8 text-primary-400' />
-                      <span className='font-medium'>Dark</span>
-                      <span className='text-sm text-[rgb(var(--muted-foreground))]'>Easy on the eyes</span>
-                    </Button>
-                  </div>
+                  <ThemeSection />
                 </div>
 
                 <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
@@ -226,7 +200,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                         key={scheme.name}
                         onClick={() => setColorScheme(scheme.name as ColorSchemeName)}
                         className={'relative group p-3 rounded-xl border-2 transition-all duration-200 ' + (colorScheme === scheme.name 
-                          ? 'border-primary-500 bg-[rgb(var(--primary))/10] shadow-[0_0_0_2px_rgb(var(--primary))]' 
+                          ? 'border-primary-500 bg-[rgb(var(--primary))]/10 shadow-[0_0_0_2px_rgb(var(--primary))]'
                           : 'border-[rgb(var(--card-border))] hover:border-[rgb(var(--primary))]/50')}
                         style={{
                           background: 'linear-gradient(135deg, ' + scheme.preview.primary + '15, ' + scheme.preview.accent + '15)'
@@ -303,7 +277,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                   { id: 'weekly_summary', label: 'Weekly Summary', description: 'Weekly activity summary email' },
                   { id: 'new_features', label: 'New Features', description: 'Updates about new tracker features' },
                 ].map(item => (
-                  <div key={item.id} className='flex items-center justify-between p-4 rounded-xl bg-[rgb(var(--secondary))]/50'>
+                  <div key={item.id} className='flex items-center justify-between gap-3 p-4 rounded-xl bg-[rgb(var(--secondary))]/50'>
                     <div>
                       <p className='font-medium text-[rgb(var(--foreground))]'>{item.label}</p>
                       <p className='text-sm text-[rgb(var(--muted-foreground))]'>{item.description}</p>

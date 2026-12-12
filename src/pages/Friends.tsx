@@ -374,15 +374,9 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
 
   return (
     <div className="relative max-w-3xl mx-auto space-y-6">
-      <header className="relative z-10 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-[rgb(var(--foreground))]">Friends</h1>
-          <p className="mt-1 text-[rgb(var(--muted-foreground))]">Manage the application-level friend list saved to your account</p>
-        </div>
-        {!isSignedOut && !isLoading && !loadError && (
-          <Badge variant="outline" className="font-mono tabular-nums">{count} / {limit}</Badge>
-        )}
-      </header>
+      {!isSignedOut && !isLoading && !loadError && (
+        <Badge variant="outline" className="font-mono tabular-nums" title="Saved friends">{count} / {limit}</Badge>
+      )}
 
       {isSignedOut ? (
         <Card padding="lg" className="relative z-10">

@@ -90,7 +90,7 @@ describe('SearchPage', () => {
 
     expect(() => render(<SearchPage onUserFound={vi.fn()} onNavigate={vi.fn()} />)).not.toThrow();
     expect(getInput()).toBeInTheDocument();
-    expect(screen.queryByText('Recent Searches')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Recent searches' })).not.toBeInTheDocument();
   });
 
   it('keeps the latest preview result when an older response resolves late', async () => {
@@ -123,5 +123,45 @@ describe('SearchPage', () => {
     });
     expect(screen.queryByText('alpha')).not.toBeInTheDocument();
     expect(screen.getByText('beta')).toBeInTheDocument();
+  });
+
+
+  it('opens the specific example that was selected', async () => {
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    const onUserFound = vi.fn();
+    render(<SearchPage onUserFound={onUserFound} onNavigate={vi.fn()} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Benq' }));
+    });
+
+    expect(cfApi.getUserInfo).toHaveBeenLastCalledWith('Benq');
+    expect(onUserFound).toHaveBeenCalledWith('Benq');
+  });
+
+  it('keeps lookup errors visible when focus moves away from the handle', async () => {
+    vi.mocked(cfApi.getUserInfo).mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
+    render(<SearchPage onUserFound={vi.fn()} onNavigate={vi.fn()} />);
+
+    fireEvent.change(getInput(), { target: { value: 'missing' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    });
+    screen.getByRole('button', { name: 'Benq' }).focus();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('User not found. Check the handle.');
+  });
+
+  it('keeps search open when the tracker cannot load the profile', async () => {
+    const onNavigate = vi.fn();
+    render(<SearchPage onUserFound={vi.fn().mockResolvedValue(false)} onNavigate={onNavigate} />);
+
+    fireEvent.change(getInput(), { target: { value: 'tourist' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    });
+
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled();
   });
 });

@@ -76,7 +76,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           </svg>
         )}
         {!loading && leftIcon && <span className="flex-shrink-0">{leftIcon}</span>}
-        <span>{children}</span>
+        {children}
         {!loading && rightIcon && <span className="flex-shrink-0">{rightIcon}</span>}
       </MagneticButton>
     );

@@ -31,8 +31,8 @@ export function ProblemsFilters({
 }: ProblemsFiltersProps) {
   return (
     <Card padding="lg">
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex items-center flex-1 max-w-md">
+      <div className="grid gap-3 lg:grid-cols-[minmax(12rem,1fr)_auto] lg:items-start">
+        <div className="relative flex min-w-0 items-center">
           <Search
             className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[rgb(var(--muted-foreground))]"
             aria-hidden="true"
@@ -41,18 +41,18 @@ export function ProblemsFilters({
             type="text"
             value={state.searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Search problems by name, ID, or tag..."
+            placeholder="Name, ID, or tag"
             aria-label="Search problems"
-            className="input-field pl-12"
+            className="input-field pl-12 max-sm:py-2.5"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid min-w-0 grid-cols-2 items-start gap-2 sm:flex sm:flex-wrap">
           <select
             value={state.selectedRating}
             onChange={(event) => onRatingChange(event.target.value)}
             aria-label="Filter by problem rating"
-            className="input-field w-auto min-w-[140px] bg-[rgb(var(--background))]"
+            className="input-field min-w-0 bg-[rgb(var(--background))] max-sm:py-2.5 sm:w-auto"
           >
             <option value="all">All Ratings</option>
             <option value="800-1000">800-1000</option>
@@ -69,7 +69,7 @@ export function ProblemsFilters({
             value={state.selectedVerdict}
             onChange={(event) => onVerdictChange(event.target.value)}
             aria-label="Filter by verdict"
-            className="input-field w-auto min-w-[160px] bg-[rgb(var(--background))]"
+            className="input-field min-w-0 bg-[rgb(var(--background))] max-sm:py-2.5 sm:w-auto"
           >
             <option value="all">All Verdicts</option>
             <option value="OK">Accepted</option>
@@ -80,11 +80,11 @@ export function ProblemsFilters({
             <option value="COMPILATION_ERROR">Compilation Error</option>
           </select>
 
-          <div className="relative">
+          <div className="relative col-span-2">
             <Button
               variant="outline"
               size="sm"
-              className="gap-2"
+              className="min-h-11 gap-2"
               onClick={onToggleTagDropdown}
               aria-expanded={state.showTagDropdown}
             >
@@ -97,13 +97,13 @@ export function ProblemsFilters({
             </Button>
             {state.showTagDropdown && (
               <div
-                className="absolute bottom-full left-0 mb-2 w-64 glass-strong rounded-xl shadow-xl border border-[rgb(var(--card-border))] p-2 max-h-60 overflow-auto z-10"
+                className="absolute inset-x-0 top-full z-20 mt-2 max-h-60 overflow-y-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-2 shadow-xl sm:inset-x-auto sm:right-0 sm:w-64"
                 onClick={(event) => event.stopPropagation()}
               >
                 {allTags.map((tag) => (
                   <label
                     key={tag}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[rgb(var(--muted))] cursor-pointer"
+                    className="flex min-h-10 items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[rgb(var(--muted))] cursor-pointer"
                   >
                     <input
                       type="checkbox"
