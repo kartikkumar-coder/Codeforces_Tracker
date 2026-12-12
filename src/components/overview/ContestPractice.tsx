@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { cfApi } from '@/lib/api';
+import type { CFProblem } from '@/types';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { Button } from '@/components/ui/Button';
 import { LatestContestReview, type PracticeProblem } from './LatestContestReview';
@@ -51,6 +53,31 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
     }
     return keys;
   }, [contest.submissions]);
+  const [recommendations, setRecommendations] = useState<CFProblem[]>([]);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setRecommendationsLoading(true);
+    void cfApi.getProblems().then(({ problems }) => {
+      if (!active) return;
+      const solved = new Set(accepted);
+      const queued = new Set(queue.items.map(item => problemKey(item.contestId, item.index)));
+      const rating = contest.ratingHistory?.at(-1)?.newRating;
+      const target = rating ?? 800;
+      const candidates = problems.filter(problem => problem.contestId && problem.rating
+        && problem.rating >= Math.max(800, target - 200) && problem.rating <= target + 200
+        && !solved.has(problemKey(problem.contestId, problem.index))
+        && !queued.has(problemKey(problem.contestId, problem.index)));
+      candidates.sort((a, b) => Math.abs((a.rating ?? target) - target) - Math.abs((b.rating ?? target) - target));
+      setRecommendations(candidates.slice(0, 3));
+    }).catch(() => {
+      if (active) setRecommendations([]);
+    }).finally(() => {
+      if (active) setRecommendationsLoading(false);
+    });
+    return () => { active = false; };
+  }, [accepted, contest.ratingHistory, queue.items]);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -107,6 +134,25 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
         <h2 id="practice-queue-title" className="text-lg font-semibold">Practice queue</h2>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved on this browser for this profile.</p>
         {queue.error && <p role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error}</p>}
+        <h3 className="mt-5 font-medium">Recommended next</h3>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Unsolved problems near your current rating.</p>
+        {recommendationsLoading ? <p className="mt-2 text-sm" role="status">Finding problems…</p> : (
+          <ul className="mt-2 divide-y divide-[rgb(var(--card-border))]">
+            {recommendations.map(problem => (
+              <li key={problemKey(problem.contestId!, problem.index)} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <a className="font-medium underline underline-offset-4" target="_blank" rel="noreferrer"
+                    href={`https://codeforces.com/contest/${problem.contestId}/problem/${encodeURIComponent(problem.index)}`}>
+                    {problem.index}. {problem.name}
+                  </a>
+                  <p className="text-sm text-[rgb(var(--muted-foreground))]">{problem.rating} rating · {problem.tags.slice(0, 2).join(', ')}</p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
+              </li>
+            ))}
+            {!recommendationsLoading && recommendations.length === 0 && <li className="py-2 text-sm text-[rgb(var(--muted-foreground))]">No recommendations available right now.</li>}
+          </ul>
+        )}
         {queue.items.length === 0 ? (
           <p className="mt-3 text-sm text-[rgb(var(--muted-foreground))]">Save a missed problem from your latest contest to get started.</p>
         ) : (
