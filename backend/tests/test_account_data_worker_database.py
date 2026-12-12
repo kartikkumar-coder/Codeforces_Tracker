@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from typing import TYPE_CHECKING
 
 import anyio
@@ -96,6 +97,28 @@ def test_practice_queue_works_with_migrated_worker_database() -> None:
                 assert (await service.list_practice(ACCOUNT_ID, HANDLE)) == [item]
                 await service.remove_practice(ACCOUNT_ID, HANDLE, 42, "A")
                 assert await service.list_practice(ACCOUNT_ID, HANDLE) == []
+        finally:
+            connection.close()
+
+    anyio.run(scenario)
+
+
+def test_practice_progress_survives_removal_on_both_databases(tmp_path: Path) -> None:
+    async def check(service: AccountDataService) -> None:
+        now = time.time() * 1000
+        item = PracticeItem(contestId=42, index="A", name="Problem", savedAt=now)
+        await service.save_practice(ACCOUNT_ID, HANDLE, item)
+        await service.mark_practice_solved(ACCOUNT_ID, HANDLE, item.model_copy(update={"solved": True, "solvedAt": now}))
+        await service.remove_practice(ACCOUNT_ID, HANDLE, 42, "A")
+        assert await service.practice_progress(ACCOUNT_ID, HANDLE) == {"saved": 1, "solved": 1}
+        assert await service.practice_progress("other", HANDLE) == {"saved": 0, "solved": 0}
+
+    async def scenario() -> None:
+        await check(AccountDataService(str(tmp_path / "account.db")))
+        connection = migrated_connection()
+        try:
+            async with d1_environment(connection) as database:
+                await check(AccountDataService(database))
         finally:
             connection.close()
 

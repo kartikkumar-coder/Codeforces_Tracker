@@ -537,6 +537,12 @@ class CFApi {
     return response.data.data.items;
   }
 
+  async getPracticeProgress(handle: string): Promise<{ saved: number; solved: number }> {
+    const response = await this.client.get<APIResponse<{ saved: number; solved: number }>>(`/auth/practice/${encodeURIComponent(handle)}/progress`);
+    if (!response.data.success || !response.data.data) throw new Error('Could not load practice progress');
+    return response.data.data;
+  }
+
   async savePractice(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
     const response = await this.client.post<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`, item);
     if (!response.data.success || !response.data.data) throw new Error('Could not save practice problem');
