@@ -341,7 +341,8 @@ def _practice_queue_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     item = {"contestId": 2001, "index": "C", "name": "Practice problem", "solved": False, "savedAt": now}
     saved = adapter.call("POST", "/api/auth/practice/tourist", payload=item)
     assert saved.status == 200, f"saving practice answered {saved.status}"
-    assert len(_mapping(_mapping(saved.body).get("data")).get("items", [])) == 1
+    saved_items = _mapping(_mapping(saved.body).get("data")).get("items")
+    assert isinstance(saved_items, list) and len(saved_items) == 1
     solved = adapter.call("PUT", "/api/auth/practice/tourist/solved", payload={**item, "solved": True, "solvedAt": now})
     assert solved.status == 200, f"marking solved answered {solved.status}"
     _register(adapter, "practice-other")
