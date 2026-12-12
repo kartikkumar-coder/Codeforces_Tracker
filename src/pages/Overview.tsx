@@ -11,7 +11,7 @@ interface OverviewProps {
 }
 
 export function Overview({ user, stats, ratingHistory, onViewProblems, onViewContests }: OverviewProps) {
-  if (!user || !stats) {
+  if (!user) {
     return (
       <div className="space-y-6 animate-in stagger-1">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

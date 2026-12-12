@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import App from '@/App';
-import { createAxiosMock } from '@/test/axiosMock';
+import { createAxiosMock, type MockResponse } from '@/test/axiosMock';
+import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { resetAccountStoreForTests } from '@/stores/accountStore';
 
 const axiosMocks = vi.hoisted(() => ({ current: null as ReturnType<typeof createAxiosMock> | null }));
@@ -148,6 +149,43 @@ describe('the account surface', () => {
     await waitFor(() => {
       expect(mock().state.requests.some((request) => request.url === '/user/tourist')).toBe(true);
     });
+  });
+
+  it('shows rating before submissions and appends older history without duplicates', async () => {
+    vi.mocked(localStorage.getItem).mockImplementation(key => key === 'cf-last-handle' ? 'tourist' : null);
+    let resolveInitial!: (response: MockResponse) => void;
+    const initial = new Promise<MockResponse>(resolve => { resolveInitial = resolve; });
+    const recent = Array.from({ length: SUBMISSION_FETCH_LIMIT }, (_, index) => ({
+      id: SUBMISSION_FETCH_LIMIT - index,
+      creation_time_seconds: 1_700_000_000,
+      contest_id: 1,
+      verdict: 'OK',
+      problem: { contestId: 1, index: 'A', name: 'Recent problem' },
+    }));
+    const older = { ...recent[0], id: 0, creation_time_seconds: 1_600_000_000 };
+    const fallback = mock().state.handle;
+    mock().state.handle = (request) => {
+      if (request.url !== '/user/tourist/submissions') return fallback(request);
+      return request.config.params?.from
+        ? { status: 200, data: { success: true, data: [recent.at(-1), older] } }
+        : initial;
+    };
+
+    render(<App />);
+
+    expect(await screen.findByText('Rating trajectory')).toBeInTheDocument();
+    expect(screen.getByText('Loading submission history…')).toBeInTheDocument();
+    await act(async () => resolveInitial({ status: 200, data: { success: true, data: recent } }));
+    const loadOlder = await screen.findByRole('button', { name: 'Load older submissions' });
+    expect(screen.getByText(/older submissions may be missing/i)).toBeInTheDocument();
+    fireEvent.click(loadOlder);
+
+    const total = (SUBMISSION_FETCH_LIMIT + 1).toLocaleString();
+    expect(await screen.findByText(new RegExp('Showing ' + total + ' loaded submissions'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older submissions' })).toBeNull();
+    expect(screen.queryByText(/older submissions may be missing/i)).toBeNull();
+    expect(mock().state.requests.filter(request => request.url === '/user/tourist/submissions').map(request => request.config.params))
+      .toEqual([{ count: SUBMISSION_FETCH_LIMIT }, { count: 1000, from: SUBMISSION_FETCH_LIMIT + 1 }]);
   });
 
   it('issues exactly one GET /api/auth/me call when the session read is rejected with a 401', async () => {

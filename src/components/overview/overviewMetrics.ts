@@ -27,7 +27,7 @@ const TRAILING_MONTHS = 12;
 
 export interface StandingMetricsInput {
   readonly user: CFUser;
-  readonly stats: CFProblemStats;
+  readonly stats: CFProblemStats | null;
   readonly insights: RatingInsights;
   readonly deltas: readonly ContestDelta[];
 }
@@ -61,7 +61,7 @@ export function buildStandingMetrics(input: StandingMetricsInput): readonly Metr
   const registrationYear = new Date(user.registrationTimeSeconds * 1000).getUTCFullYear();
   const firstContestYear =
     deltas.length > 0 ? new Date(deltas[0].timestamp * 1000).getUTCFullYear() : registrationYear;
-  const submissionsPerYear = getSubmissionsPerYearSeries(stats.heatmapData);
+  const submissionsPerYear = stats ? getSubmissionsPerYearSeries(stats.heatmapData) : [];
 
   return [
     {
@@ -119,7 +119,7 @@ export function buildStandingMetrics(input: StandingMetricsInput): readonly Metr
       id: 'years-active', label: 'Years active', value: insights.yearsActive,
       unit: 'years', baseline: `${insights.daysActive.toLocaleString()} days since ${registrationYear}`,
       encoding: 'spark', format: (value) => value.toFixed(1),
-      spark: { points: submissionsPerYear, tone: 'primary', label: 'Submissions per year' },
+      ...(stats && { spark: { points: submissionsPerYear, tone: 'primary', label: 'Submissions per year' } }),
     },
   ];
 }

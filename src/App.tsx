@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { SciFiHeader } from '@/components/SciFiHeader';
 import { useTheme } from '@/hooks/useTheme';
 import { cfApi } from '@/lib/api';
-import { calculateProblemStats } from '@/lib/stats';
+import { calculateProblemStats, SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { isPage, pageToPath, pathToPage, type Page } from '@/lib/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
 import { AppNotice } from '@/components/AppNotice';
@@ -40,6 +40,7 @@ import { useCacheStore } from '@/stores/cacheStore';
 
 const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends', 'settings']);
 const MAX_AUTO_RETRIES = 5;
+const OLDER_SUBMISSION_PAGE_SIZE = 1000;
 const SUBMISSION_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'heatmap']);
 
 const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly description: string }>> = {
@@ -73,6 +74,11 @@ function AppContent() {
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
   const [submissionsAvailable, setSubmissionsAvailable] = useState(false);
+  const [isSubmissionHistoryLoading, setIsSubmissionHistoryLoading] = useState(false);
+  const [nextSubmissionOffset, setNextSubmissionOffset] = useState<number | null>(null);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [olderHistoryError, setOlderHistoryError] = useState<string | null>(null);
+  const olderRequestRef = useRef<number | null>(null);
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
   const [contests, setContests] = useState<CFContest[]>([]);
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
@@ -110,60 +116,78 @@ function AppContent() {
     if (loadGenerationRef.current !== generation) return false;
     setIsLoading(true);
     setNotice(null);
+    setIsSubmissionHistoryLoading(true);
+    setNextSubmissionOffset(null);
+    setIsLoadingOlder(false);
+    setOlderHistoryError(null);
+    olderRequestRef.current = null;
     try {
-      const [userResult, submissionsResult, ratingResult] = await Promise.allSettled([
+      const profileRequest = Promise.allSettled([
         cfApi.getUserInfo(handle),
-        cfApi.getUserSubmissions(handle),
         cfApi.getUserRatingHistory(handle),
       ]);
+      // Attach a rejection handler immediately while the profile and rating load.
+      const submissionsRequest = Promise.allSettled([cfApi.getUserSubmissions(handle)] as const);
+      const [userResult, ratingResult] = await profileRequest;
       if (loadGenerationRef.current !== generation) return false;
 
       const user = userResult.status === 'fulfilled' ? userResult.value : null;
-      const userSubmissions = submissionsResult.status === 'fulfilled' ? submissionsResult.value : [];
       const userRatingHistory = ratingResult.status === 'fulfilled' ? ratingResult.value : [];
 
       if (!user) {
         throw userResult.status === 'rejected' ? userResult.reason : new Error('The user profile could not be loaded.');
       }
 
-      const submissionsSuccess = submissionsResult.status === 'fulfilled';
-      const ratingSuccess = ratingResult.status === 'fulfilled';
-
-      if (!submissionsSuccess) {
-        console.warn('Submissions API failed:', submissionsResult.status === 'rejected' ? submissionsResult.reason : 'Unknown error');
-      }
-      if (!ratingSuccess) {
-        console.warn('Rating history API failed:', ratingResult.status === 'rejected' ? ratingResult.reason : 'Unknown error');
-      }
-
-      if (!submissionsSuccess || !ratingSuccess) {
-        const unavailable: string[] = [];
-        const partialFailures: ApiError[] = [];
-        if (submissionsResult.status === 'rejected') {
-          unavailable.push('submissions');
-          partialFailures.push(toApiError(submissionsResult.reason));
-        }
-        if (ratingResult.status === 'rejected') {
-          unavailable.push('rating history');
-          partialFailures.push(toApiError(ratingResult.reason));
-        }
-        const throttledFailure = partialFailures.find(
-          (apiError) =>
-            apiError.kind === 'rate-limited' || apiError.kind === 'unreachable' || apiError.kind === 'timeout'
-        );
-        setNotice(
-          throttledFailure
-            ? { tone: 'warning', message: throttledFailure.message }
-            : { tone: 'info', message: `Partial data loaded (${unavailable.join(', ')} unavailable). Stats may be incomplete.` }
-        );
-      }
-
-      setIsLoading(false);
       setCurrentUser(user);
-      setSubmissions(userSubmissions);
-      setSubmissionsAvailable(submissionsSuccess);
       setRatingHistory(userRatingHistory);
-      setStats(calculateProblemStats(userSubmissions));
+      setSubmissions([]);
+      setSubmissionsAvailable(false);
+      setStats(null);
+      setIsLoading(false);
+
+      void submissionsRequest.then(([submissionsResult]) => {
+        if (loadGenerationRef.current !== generation) return;
+        const userSubmissions = submissionsResult.status === 'fulfilled' ? submissionsResult.value : [];
+        const submissionsSuccess = submissionsResult.status === 'fulfilled';
+        const ratingSuccess = ratingResult.status === 'fulfilled';
+
+        if (!submissionsSuccess) {
+          console.warn('Submissions API failed:', submissionsResult.status === 'rejected' ? submissionsResult.reason : 'Unknown error');
+        }
+        if (!ratingSuccess) {
+          console.warn('Rating history API failed:', ratingResult.status === 'rejected' ? ratingResult.reason : 'Unknown error');
+        }
+
+        if (!submissionsSuccess || !ratingSuccess) {
+          const unavailable: string[] = [];
+          const partialFailures: ApiError[] = [];
+          if (submissionsResult.status === 'rejected') {
+            unavailable.push('submissions');
+            partialFailures.push(toApiError(submissionsResult.reason));
+          }
+          if (ratingResult.status === 'rejected') {
+            unavailable.push('rating history');
+            partialFailures.push(toApiError(ratingResult.reason));
+          }
+          const throttledFailure = partialFailures.find(
+            (apiError) =>
+              apiError.kind === 'rate-limited' || apiError.kind === 'unreachable' || apiError.kind === 'timeout'
+          );
+          setNotice(
+            throttledFailure
+              ? { tone: 'warning', message: throttledFailure.message }
+              : { tone: 'info', message: `Partial data loaded (${unavailable.join(', ')} unavailable). Stats may be incomplete.` }
+          );
+        }
+
+        setSubmissions(userSubmissions);
+        setSubmissionsAvailable(submissionsSuccess);
+        setStats(calculateProblemStats(userSubmissions));
+        setNextSubmissionOffset(
+          userSubmissions.length === SUBMISSION_FETCH_LIMIT ? userSubmissions.length + 1 : null
+        );
+        setIsSubmissionHistoryLoading(false);
+      });
       return true;
     } catch (err) {
       if (loadGenerationRef.current !== generation) return false;
@@ -176,6 +200,7 @@ function AppContent() {
           : { handle, navigateTo, attempts: 0, lastEpoch: -1 })
         : null;
       setIsLoading(false);
+      setIsSubmissionHistoryLoading(false);
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
@@ -184,6 +209,42 @@ function AppContent() {
       return false;
     }
   }, []);
+
+  const handleLoadOlderSubmissions = async () => {
+    if (!currentUser || isLoading || nextSubmissionOffset === null || olderRequestRef.current !== null) return;
+    const generation = loadGenerationRef.current;
+    olderRequestRef.current = generation;
+    setIsLoadingOlder(true);
+    setOlderHistoryError(null);
+    try {
+      const page = await cfApi.getUserSubmissions(currentUser.handle, OLDER_SUBMISSION_PAGE_SIZE, nextSubmissionOffset);
+      if (loadGenerationRef.current !== generation) return;
+
+      const seen = new Set(submissions.map(({ id }) => id));
+      const olderSubmissions = page.filter(({ id }) => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      if (olderSubmissions.length > 0) {
+        const combined = [...submissions, ...olderSubmissions];
+        setSubmissions(combined);
+        setStats(calculateProblemStats(combined));
+      }
+      setNextSubmissionOffset(
+        page.length === OLDER_SUBMISSION_PAGE_SIZE ? nextSubmissionOffset + page.length : null
+      );
+    } catch (error) {
+      if (loadGenerationRef.current === generation) {
+        setOlderHistoryError(toApiError(error).message);
+      }
+    } finally {
+      if (olderRequestRef.current === generation) {
+        olderRequestRef.current = null;
+        setIsLoadingOlder(false);
+      }
+    }
+  };
 
   const handleOpenFriendProfile = useCallback(async (ownerHandle: string, friendHandle: string) => {
     setFriendProfileContext({ ownerHandle, friendHandle });
@@ -250,6 +311,11 @@ function AppContent() {
       pendingRef.current = null;
       setIsLoading(false);
       setFriendProfileContext(null);
+      setIsSubmissionHistoryLoading(false);
+      setNextSubmissionOffset(null);
+      olderRequestRef.current = null;
+      setIsLoadingOlder(false);
+      setOlderHistoryError(null);
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
@@ -379,7 +445,8 @@ function AppContent() {
     : null;
 
   const renderPage = () => {
-    const isDataLoading = isLoading && activePage !== 'search';
+    const isProfileLoading = isLoading && activePage !== 'search';
+    const isDataLoading = isProfileLoading || isSubmissionHistoryLoading;
     const searchPage = (
       <SearchPage onUserFound={handleSearch} onNavigate={handleNavigate} onBackendUnavailable={handleBackendUnavailable} />
     );
@@ -396,8 +463,8 @@ function AppContent() {
       case 'overview':
         if (!currentUser) return searchPage;
         return (
-          <Overview user={isDataLoading ? null : currentUser} stats={isDataLoading ? null : stats}
-            ratingHistory={isDataLoading ? [] : ratingHistory} onViewProblems={() => navigate('problems')}
+          <Overview user={isProfileLoading ? null : currentUser} stats={isDataLoading ? null : stats}
+            ratingHistory={isProfileLoading ? [] : ratingHistory} onViewProblems={() => navigate('problems')}
             onViewContests={() => navigate('contests')} />
         );
       case 'solving':
@@ -413,7 +480,7 @@ function AppContent() {
         return <Problems submissions={isDataLoading ? null : submissions} stats={isDataLoading ? null : stats} />;
       case 'contests':
         if (!currentUser) return searchPage;
-        return <Contests ratingHistory={isDataLoading ? null : ratingHistory} contests={isDataLoading ? null : contests} />;
+        return <Contests ratingHistory={isProfileLoading ? null : ratingHistory} contests={isProfileLoading ? null : contests} />;
       case 'heatmap':
         if (!currentUser) return searchPage;
         return <HeatmapPage submissions={isDataLoading ? null : submissions} />;
@@ -479,9 +546,15 @@ function AppContent() {
             }}
           >
             {currentUser && !isLoading && SUBMISSION_PAGES.has(activePage) && (
-              <SubmissionCoverage submissions={submissionsAvailable ? submissions : null} />
+              <SubmissionCoverage
+                submissions={submissionsAvailable ? submissions : null}
+                loading={isSubmissionHistoryLoading}
+                onLoadOlder={nextSubmissionOffset === null ? undefined : () => void handleLoadOlderSubmissions()}
+                loadingOlder={isLoadingOlder}
+                olderError={olderHistoryError}
+              />
             )}
-            {activePage === 'overview' && currentUser && !isLoading && (
+            {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && (
               <ContestPractice
                 key={currentUser.handle}
                 accountId={accountId}

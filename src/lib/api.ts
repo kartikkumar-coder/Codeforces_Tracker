@@ -378,8 +378,10 @@ class CFApi {
     }
   }
 
-  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT): Promise<CFSubmission[]> {
-    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, { params: { count } });
+  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT, from = 1): Promise<CFSubmission[]> {
+    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, {
+      params: from === 1 ? { count } : { count, from },
+    });
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
     }
