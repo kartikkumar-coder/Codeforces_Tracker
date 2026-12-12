@@ -3,7 +3,7 @@
 The module is importable on its own. The pytest driver that consumes it lives
 in a later task and needs nothing but the names exported here.
 
-Two adapters drive the same thirteen scenarios:
+Two adapters drive the same fourteen scenarios:
 
 * ``NativeAdapter`` runs the FastAPI app in-process, against isolated
   temporary stores and a mocked Codeforces upstream.
@@ -25,6 +25,7 @@ import os
 import shutil
 import ssl
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -333,6 +334,31 @@ def _saved_handle_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     }
 
 
+def _practice_queue_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
+    """Practice data remains isolated and weekly progress survives removal."""
+    email, _, _ = _register(adapter, "practice")
+    now = int(time.time() * 1000)
+    item = {"contestId": 2001, "index": "C", "name": "Practice problem", "solved": False, "savedAt": now}
+    saved = adapter.call("POST", "/api/auth/practice/tourist", payload=item)
+    assert saved.status == 200, f"saving practice answered {saved.status}"
+    saved_items = _mapping(_mapping(saved.body).get("data")).get("items")
+    assert isinstance(saved_items, list) and len(saved_items) == 1
+    solved = adapter.call("PUT", "/api/auth/practice/tourist/solved", payload={**item, "solved": True, "solvedAt": now})
+    assert solved.status == 200, f"marking solved answered {solved.status}"
+    _register(adapter, "practice-other")
+    isolated = adapter.call("GET", "/api/auth/practice/tourist")
+    assert _mapping(_mapping(isolated.body).get("data")).get("items") == []
+    adapter.signed_in(email, _PASSWORD)
+    restored = adapter.call("GET", "/api/auth/practice/TOURIST")
+    entries = _mapping(_mapping(restored.body).get("data")).get("items")
+    assert isinstance(entries, list) and len(entries) == 1 and _mapping(entries[0]).get("solved") is True
+    removed = adapter.call("DELETE", "/api/auth/practice/tourist/2001/C")
+    assert removed.status == 200 and _mapping(_mapping(removed.body).get("data")).get("items") == []
+    progress = adapter.call("GET", "/api/auth/practice/tourist/progress")
+    assert progress.status == 200 and _mapping(_mapping(progress.body).get("data")) == {"saved": 1, "solved": 1}
+    return {"saved": True, "solved": True, "isolated": True, "removed": True, "progress_retained": True}
+
+
 def _appearance_preference_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     """The four appearance values survive a write and a read."""
     _register(adapter, "preferences")
@@ -497,7 +523,7 @@ def _health_reports_bounded_uptime(adapter: ParityAdapter) -> Mapping[str, objec
     }
 
 
-#: The thirteen scenarios, in the order the suite runs them.
+#: The scenarios, in the order the suite runs them.
 SCENARIOS: Final[tuple[ParityScenario, ...]] = (
     ParityScenario(
         id="registration_and_login",
@@ -518,6 +544,11 @@ SCENARIOS: Final[tuple[ParityScenario, ...]] = (
         id="saved_handle_round_trip",
         intent="A saved handle is listed, removed and gone from the list.",
         run=_saved_handle_round_trip,
+    ),
+    ParityScenario(
+        id="practice_queue_round_trip",
+        intent="Practice saves, solves and progress remain account scoped after removal.",
+        run=_practice_queue_round_trip,
     ),
     ParityScenario(
         id="appearance_preference_round_trip",
