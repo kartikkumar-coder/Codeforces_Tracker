@@ -19,7 +19,7 @@ export function StreakPanel({ metrics, activeDays }: StreakPanelProps) {
       <SectionHeading
         id="consistency-streaks"
         title="Streaks"
-        description="Consecutive days with at least one submission."
+        description="Consecutive days with at least one submission, measured in your local time zone."
       />
 
       <div className="grid gap-4 sm:grid-cols-2">

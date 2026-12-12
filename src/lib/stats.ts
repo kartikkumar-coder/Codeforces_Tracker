@@ -1,4 +1,4 @@
-import type { CFRatingChange, CFSubmission, CFProblem, CFProblemStats } from '@/types';
+import type { CFRatingChange, CFSubmission, CFProblem, CFProblemStats, StreakData } from '@/types';
 
 export const SUBMISSION_FETCH_LIMIT = 10_000;
 
@@ -39,44 +39,8 @@ export function calculateProblemStats(submissions: CFSubmission[]): CFProblemSta
     languageDistribution[sub.programmingLanguage] = (languageDistribution[sub.programmingLanguage] || 0) + 1;
     verdictDistribution[sub.verdict] = (verdictDistribution[sub.verdict] || 0) + 1;
     
-    const date = new Date(sub.creationTimeSeconds * 1000).toISOString().split('T')[0];
+    const date = getLocalDayKey(sub.creationTimeSeconds);
     heatmapData[date] = (heatmapData[date] || 0) + 1;
-  }
-
-  const sortedDates = Object.keys(heatmapData).sort();
-  let currentStreak = 0;
-  let maxStreak = 0;
-  let tempStreak = 0;
-  let lastDate: Date | null = null;
-
-  for (const dateStr of sortedDates) {
-    const date = new Date(dateStr);
-    if (lastDate) {
-      const diffDays = Math.floor((date.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays === 1) {
-        tempStreak++;
-      } else if (diffDays > 1) {
-        tempStreak = 1;
-      }
-    } else {
-      tempStreak = 1;
-    }
-    maxStreak = Math.max(maxStreak, tempStreak);
-    lastDate = date;
-  }
-
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  
-  if (lastDate) {
-    const diffDays = Math.floor((today.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays === 0 || diffDays === 1) {
-      currentStreak = tempStreak;
-    } else {
-      currentStreak = 0;
-    }
   }
 
   return {
@@ -87,11 +51,7 @@ export function calculateProblemStats(submissions: CFSubmission[]): CFProblemSta
     languageDistribution,
     verdictDistribution,
     heatmapData,
-    streakData: {
-      currentStreak,
-      maxStreak,
-      lastSubmissionDate: lastDate ? lastDate.toISOString().split('T')[0] : '',
-    },
+    streakData: calculateActivityStreaks(heatmapData),
   };
 }
 
@@ -237,6 +197,40 @@ function utcDayKey(seconds: number): string {
   return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
 
+// Encode the local calendar date as a UTC day number so DST cannot change the distance between dates.
+function localCalendarDay(seconds: number): number {
+  const date = new Date(seconds * 1000);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 1000;
+}
+
+export function getLocalDayKey(seconds: number): string {
+  return utcDayKey(localCalendarDay(seconds));
+}
+
+export function calculateActivityStreaks(dayCounts: Readonly<Record<string, number>>, now = new Date()): StreakData {
+  const today = localCalendarDay(now.getTime() / 1000);
+  const activeDates = Object.keys(dayCounts).filter(date => dayCounts[date] > 0).sort();
+  let lastSubmissionDate = '';
+  let previousDay = -Infinity;
+  let running = 0;
+  let maxStreak = 0;
+
+  for (const date of activeDates) {
+    const day = Date.parse(date) / 1000;
+    if (!Number.isFinite(day) || day > today) continue;
+    running = day - previousDay === DAY_SECONDS ? running + 1 : 1;
+    maxStreak = Math.max(maxStreak, running);
+    previousDay = day;
+    lastSubmissionDate = date;
+  }
+
+  return {
+    currentStreak: today - previousDay <= DAY_SECONDS ? running : 0,
+    maxStreak,
+    lastSubmissionDate,
+  };
+}
+
 function utcMonthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -321,16 +315,16 @@ export function getSubmissionsPerYearSeries(heatmapData: Record<string, number>)
     .map(([, count]) => count);
 }
 
-/** Every UTC calendar day in the inclusive range, zero filled, oldest first; clamped to 400 days. */
+/** Every local calendar day in the inclusive range, zero filled, oldest first; clamped to 400 days. */
 export function getActiveDayCounts(submissions: CFSubmission[], fromTimestamp: number, toTimestamp: number): { date: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const sub of submissions) {
-    const day = utcDayKey(sub.creationTimeSeconds);
+    const day = getLocalDayKey(sub.creationTimeSeconds);
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
 
-  const last = Math.floor(Math.max(fromTimestamp, toTimestamp) / DAY_SECONDS) * DAY_SECONDS;
-  const first = Math.floor(Math.min(fromTimestamp, toTimestamp) / DAY_SECONDS) * DAY_SECONDS;
+  const last = localCalendarDay(Math.max(fromTimestamp, toTimestamp));
+  const first = localCalendarDay(Math.min(fromTimestamp, toTimestamp));
   const oldest = Math.max(first, last - (MAX_ACTIVE_DAY_RANGE - 1) * DAY_SECONDS);
 
   const days: { date: string; count: number }[] = [];

@@ -1,6 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { formatDate } from '@/types';
 import { heatmapBucket } from '@/components/charts/chartScales';
 import { heatFill, heatFutureFill } from './heatScales';
 import {
@@ -20,6 +19,17 @@ export interface HeatmapProps {
   gap?: number;
   maxValue?: number;
   containerWidth?: number;
+}
+
+const calendarDateFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+function formatCalendarDate(day: string): string {
+  return calendarDateFormat.format(new Date(day));
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Wed', 'Fri'];
@@ -118,7 +128,7 @@ export const Heatmap = memo(function Heatmap({
   };
 
   const readout = activeCell
-    ? `${activeCell.count} ${activeCell.count === 1 ? 'submission' : 'submissions'} on ${formatDate(new Date(`${activeCell.date}T00:00:00Z`).getTime() / 1000)}`
+    ? `${activeCell.count} ${activeCell.count === 1 ? 'submission' : 'submissions'} on ${formatCalendarDate(activeCell.date)}`
     : '';
 
   const tooltipCell = activeCell ?? hoveredCell;
@@ -239,7 +249,7 @@ export const Heatmap = memo(function Heatmap({
                   fontFamily="JetBrains Mono"
                   fill="rgb(var(--muted-foreground))"
                 >
-                  {formatDate(new Date(`${tooltipCell.date}T00:00:00Z`).getTime() / 1000)}
+                  {formatCalendarDate(tooltipCell.date)}
                 </text>
               </g>
             )}

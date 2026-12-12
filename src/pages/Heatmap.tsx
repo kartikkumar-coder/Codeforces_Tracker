@@ -8,7 +8,7 @@ import { computeActivityYearStats } from '@/components/heatmap/activityStats';
 import { DonutChart, HorizontalBarChart } from '@/components/charts';
 import { Skeleton, SkeletonCard, SkeletonChart, SkeletonStatCard } from '@/components/ui/Skeleton';
 import type { CFSubmission } from '@/types';
-import { getHourlyActivity, getLanguageStats, getMonthlyActivity, getVerdictStats } from '@/lib/stats';
+import { getHourlyActivity, getLanguageStats, getLocalDayKey, getMonthlyActivity, getVerdictStats } from '@/lib/stats';
 import { getLanguageColor, getVerdictColor, verdictLabel } from '@/lib/palette';
 
 interface HeatmapPageProps {
@@ -36,10 +36,10 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
   const yearlyData = useMemo(() => {
     if (!submissions) return {};
     const data: Record<string, number> = {};
+    const yearPrefix = currentYear + '-';
     for (const submission of submissions) {
-      const date = new Date(submission.creationTimeSeconds * 1000);
-      if (date.getUTCFullYear() === currentYear) {
-        const key = date.toISOString().split('T')[0];
+      const key = getLocalDayKey(submission.creationTimeSeconds);
+      if (key.startsWith(yearPrefix)) {
         data[key] = (data[key] ?? 0) + 1;
       }
     }
@@ -112,7 +112,7 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
             Activity
           </h1>
           <p className="text-[rgb(var(--muted-foreground))] mt-1">
-            {submissions.length} total submissions • {yearStats.activeDays} active days this year
+            {submissions.length} total submissions • {yearStats.activeDays} active days in {currentYear}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -169,7 +169,7 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2 min-w-0" padding="lg">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-            <CardTitle>Contribution Heatmap</CardTitle>
+            <CardTitle subtitle="Days follow your local time zone.">Contribution Heatmap</CardTitle>
             <HeatmapLegend max={yearStats.maxDay} />
           </CardHeader>
           <CardContent>
