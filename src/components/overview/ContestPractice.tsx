@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { cfApi, type PracticeQueueItem } from '@/lib/api';
 import type { CFProblem } from '@/types';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
@@ -47,6 +47,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
   const [busy, setBusy] = useState(false);
   const [localItems, setLocalItems] = useState<QueueItem[]>([]);
   const [reload, setReload] = useState(0);
+  const refreshPending = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -61,6 +62,26 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     }).finally(() => { if (active) setLoadingQueue(false); });
     return () => { active = false; };
   }, [handle, storageKey, reload]);
+
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (busy || loadingQueue) {
+        refreshPending.current = true;
+      } else {
+        setReload(value => value + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
+  }, [busy, loadingQueue]);
+
+  useEffect(() => {
+    if (!busy && !loadingQueue && refreshPending.current) {
+      refreshPending.current = false;
+      setReload(value => value + 1);
+    }
+  }, [busy, loadingQueue]);
 
   const accepted = useMemo(() => {
     const keys = new Set<string>();
