@@ -159,7 +159,11 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contes
                     href={`https://codeforces.com/contest/${problem.contestId}/problem/${encodeURIComponent(problem.index)}`}>
                     {problem.index}. {problem.name}
                   </a>
-                  <p className="text-sm text-[rgb(var(--muted-foreground))]">{problem.rating} rating · {problem.tags.slice(0, 2).join(', ')}</p>
+                  <p className="text-sm text-[rgb(var(--muted-foreground))]">Rating {problem.rating}, near your {contest.ratingHistory?.at(-1)?.newRating ?? 800} target.</p>
+                  <details className="text-sm text-[rgb(var(--muted-foreground))]">
+                    <summary>Show topics</summary>
+                    {problem.tags.join(', ') || 'No topics available'}
+                  </details>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
               </li>
