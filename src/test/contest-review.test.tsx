@@ -91,7 +91,7 @@ describe('LatestContestReview', () => {
 describe('SubmissionCoverage', () => {
   it('reports the loaded date and warns when the fetch reaches the cap', () => {
     const submissions = Array<CFSubmission>(SUBMISSION_FETCH_LIMIT).fill(submission('A', 30, 'OK'));
-    render(<SubmissionCoverage submissions={submissions} />);
+    render(<SubmissionCoverage submissions={submissions} onLoadOlder={vi.fn()} />);
 
     expect(screen.getByText(/showing .* loaded submissions on .* \(UTC\)/i)).toBeInTheDocument();
     expect(screen.getByText(/older submissions may be missing/i)).toBeInTheDocument();

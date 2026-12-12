@@ -13,7 +13,7 @@ import type { CFProblemStats, CFRatingChange, CFUser } from '@/types';
 
 interface OverviewContentProps {
   user: CFUser;
-  stats: CFProblemStats;
+  stats: CFProblemStats | null;
   ratingHistory: CFRatingChange[];
   onViewProblems: () => void;
   onViewContests: () => void;
@@ -49,7 +49,7 @@ export function OverviewContent({
   );
 
   const solveRatePercent =
-    stats.attemptedCount && stats.attemptedCount > 0
+    stats && stats.attemptedCount > 0
       ? (stats.solvedCount / stats.attemptedCount) * 100
       : 0;
 
@@ -82,12 +82,14 @@ export function OverviewContent({
 
       <RecentContestsCard ratingHistory={ratingArr} onViewContests={onViewContests} />
 
-      <FamilyIndex
-        solveRate={solveRatePercent}
-        currentStreak={stats.streakData?.currentStreak ?? 0}
-        maxStreak={stats.streakData?.maxStreak ?? 0}
-        ratedContests={insights.changeCount}
-      />
+      {stats && (
+        <FamilyIndex
+          solveRate={solveRatePercent}
+          currentStreak={stats.streakData?.currentStreak ?? 0}
+          maxStreak={stats.streakData?.maxStreak ?? 0}
+          ratedContests={insights.changeCount}
+        />
+      )}
     </div>
   );
 }
