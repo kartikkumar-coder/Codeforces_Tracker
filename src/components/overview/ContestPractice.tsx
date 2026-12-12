@@ -7,6 +7,8 @@ import { LatestContestReview, type PracticeProblem } from './LatestContestReview
 
 interface QueueItem extends PracticeProblem {
   solved: boolean;
+  savedAt?: number;
+  solvedAt?: number;
 }
 
 type ContestProps = Pick<ComponentProps<typeof LatestContestReview>, 'ratingHistory' | 'contests' | 'submissions'>;
@@ -16,6 +18,7 @@ interface ContestPracticeProps extends ContestProps {
   handle: string;
   historyIncomplete?: boolean;
   onRefresh?: () => void;
+  currentStreak?: number;
 }
 
 const STORAGE_ERROR = 'This browser could not update your practice queue. Check your browser storage and try again.';
@@ -38,7 +41,7 @@ function readQueue(storageKey: string): QueueItem[] {
   return value;
 }
 
-function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contest }: ContestProps & { storageKey: string; historyIncomplete?: boolean; onRefresh?: () => void }) {
+function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
   const [queue, setQueue] = useState(() => {
     try {
       return { items: readQueue(storageKey), error: null as string | null };
@@ -107,15 +110,22 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contes
   useEffect(() => {
     if (!queue.items.some(item => !item.solved && accepted.has(problemKey(item.contestId, item.index)))) return;
     try {
-      const items = readQueue(storageKey).map(item =>
-        !item.solved && accepted.has(problemKey(item.contestId, item.index)) ? { ...item, solved: true } : item
-      );
+      const items = readQueue(storageKey).map(item => {
+        if (item.solved || !accepted.has(problemKey(item.contestId, item.index))) return item;
+        const firstAccepted = (contest.submissions ?? [])
+          .filter(submission => submission.verdict === 'OK'
+            && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
+            && Number.isFinite(submission.creationTimeSeconds))
+          .reduce<number | undefined>((earliest, submission) => earliest === undefined
+            ? submission.creationTimeSeconds : Math.min(earliest, submission.creationTimeSeconds), undefined);
+        return { ...item, solved: true, ...(firstAccepted === undefined ? {} : { solvedAt: firstAccepted * 1000 }) };
+      });
       localStorage.setItem(storageKey, JSON.stringify(items));
       setQueue({ items, error: null });
     } catch {
       setQueue(current => ({ ...current, error: STORAGE_ERROR }));
     }
-  }, [accepted, queue.items, storageKey]);
+  }, [accepted, contest.submissions, queue.items, storageKey]);
 
   function updateQueue(update: (items: QueueItem[]) => QueueItem[]) {
     try {
@@ -130,8 +140,12 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contes
   function saveProblem(problem: PracticeProblem) {
     updateQueue(items => items.some(item => item.contestId === problem.contestId && item.index === problem.index)
       ? items
-      : [...items, { ...problem, solved: false }]);
+      : [...items, { ...problem, solved: false, savedAt: Date.now() }]);
   }
+
+  const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const savedThisWeek = queue.items.filter(item => item.savedAt !== undefined && item.savedAt >= weekStart && item.savedAt <= Date.now()).length;
+  const solvedThisWeek = queue.items.filter(item => item.solvedAt !== undefined && item.solvedAt >= weekStart && item.solvedAt <= Date.now()).length;
 
   return (
     <>
@@ -145,6 +159,13 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contes
       <section aria-labelledby="practice-queue-title" className="mb-6 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4 sm:px-6">
         <h2 id="practice-queue-title" className="text-lg font-semibold">Practice queue</h2>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved on this browser for this profile.</p>
+        <div className="mt-4 rounded-xl bg-[rgb(var(--secondary))] p-3" aria-label="Practice progress over the past seven days">
+          <h3 className="font-medium">Past 7 days</h3>
+          <p className="mt-1 text-sm">{savedThisWeek} saved · {solvedThisWeek} solved{currentStreak !== undefined ? ` · ${currentStreak}-day activity streak` : ''}</p>
+          {savedThisWeek === 0 && solvedThisWeek === 0 && <p className="mt-1 text-sm">Save a problem to start tracking your practice.</p>}
+          {queue.items.some(item => item.savedAt === undefined || (item.solved && item.solvedAt === undefined)) && <p className="mt-1 text-sm">Older queue items have no recorded dates and may not appear in these counts.</p>}
+          <p className="mt-1 text-sm">Counts include problems currently in your queue.</p>
+        </div>
         {queue.error && <p role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error}</p>}
         <h3 className="mt-5 font-medium">Recommended next</h3>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Problems near your current rating, with familiar topics preferred.</p>
@@ -211,9 +232,9 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contes
   );
 }
 
-export function ContestPractice({ accountId, handle, historyIncomplete, onRefresh, ...contest }: ContestPracticeProps) {
+export function ContestPractice({ accountId, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestPracticeProps) {
   if (!accountId) return <LatestContestReview {...contest} onSignInToPractice={() => openAuthDialog()} />;
 
   const storageKey = 'cf-tracker-practice:' + encodeURIComponent(accountId) + ':' + encodeURIComponent(handle.toLowerCase());
-  return <PracticeWorkspace key={storageKey} storageKey={storageKey} historyIncomplete={historyIncomplete} onRefresh={onRefresh} {...contest} />;
+  return <PracticeWorkspace key={storageKey} storageKey={storageKey} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
 }
