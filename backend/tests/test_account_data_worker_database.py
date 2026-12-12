@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 
-from backend.services.account_data import AccountDataService
+from backend.services.account_data import AccountDataService, PracticeItem
 from backend.storage import D1Database, SqliteDatabase
+from backend.tests.d1_fakes import d1_environment, migrated_connection
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,5 +63,39 @@ def test_the_account_data_service_still_saves_a_handle_natively(tmp_path: Path) 
         handles = await service.list_saved_handles(ACCOUNT_ID)
 
         assert [saved.handle for saved in handles] == [HANDLE]
+
+    anyio.run(scenario)
+
+
+def test_practice_queue_is_scoped_and_merges_imported_results(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        service = AccountDataService(str(tmp_path / "account.db"))
+        item = PracticeItem(contestId=42, index="A", name="Problem", solved=False, savedAt=1000)
+        await service.save_practice(ACCOUNT_ID, "Tourist", item)
+        await service.save_practice(ACCOUNT_ID, "tourist", item.model_copy(update={"solved": True, "solvedAt": 2000}))
+        await service.save_practice(ACCOUNT_ID, "tourist", item)
+        entries = await service.list_practice(ACCOUNT_ID, "TOURIST")
+        assert len(entries) == 1 and entries[0].solved and entries[0].solvedAt == 2000
+        assert await service.list_practice("other", "tourist") == []
+        assert await service.list_practice(ACCOUNT_ID, "other") == []
+        await service.remove_practice(ACCOUNT_ID, "tourist", 42, "A")
+        assert await service.list_practice(ACCOUNT_ID, "tourist") == []
+
+    anyio.run(scenario)
+
+
+def test_practice_queue_works_with_migrated_worker_database() -> None:
+    async def scenario() -> None:
+        connection = migrated_connection()
+        try:
+            async with d1_environment(connection) as database:
+                service = AccountDataService(database)
+                item = PracticeItem(contestId=42, index="A", name="Problem", solved=True, solvedAt=2000)
+                await service.save_practice(ACCOUNT_ID, HANDLE, item)
+                assert (await service.list_practice(ACCOUNT_ID, HANDLE)) == [item]
+                await service.remove_practice(ACCOUNT_ID, HANDLE, 42, "A")
+                assert await service.list_practice(ACCOUNT_ID, HANDLE) == []
+        finally:
+            connection.close()
 
     anyio.run(scenario)
