@@ -118,6 +118,10 @@ describe('Contest practice queue', () => {
       server = [...server.filter(entry => entry.contestId !== item.contestId || entry.index !== item.index), item];
       return [...server];
     });
+    vi.spyOn(cfApi, 'markPracticeSolved').mockImplementation(async (_handle, item) => {
+      server = server.map(entry => entry.contestId === item.contestId && entry.index === item.index ? item : entry);
+      return [...server];
+    });
     vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
     const review = { ratingHistory: [RATING], contests: [ROUND], handle: 'tourist', accountId: 'account-first' };
     try {

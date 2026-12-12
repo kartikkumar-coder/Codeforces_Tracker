@@ -325,6 +325,14 @@ async def remove_practice(handle: str = Path(..., min_length=1, max_length=24), 
     return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
 
+@router.put(
+    "/practice/{handle}/solved", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
+)
+async def mark_practice_solved(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+    await account_data_service.mark_practice_solved(current.account.id, handle, payload)
+    return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
+
+
 @router.get(
     "/saved-handles", response_model=APIResponse[SavedHandlesResponse], responses=AUTH_REQUIRED
 )

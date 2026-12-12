@@ -79,6 +79,7 @@ def test_practice_queue_is_scoped_and_merges_imported_results(tmp_path: Path) ->
         assert await service.list_practice("other", "tourist") == []
         assert await service.list_practice(ACCOUNT_ID, "other") == []
         await service.remove_practice(ACCOUNT_ID, "tourist", 42, "A")
+        await service.mark_practice_solved(ACCOUNT_ID, "tourist", item.model_copy(update={"solved": True}))
         assert await service.list_practice(ACCOUNT_ID, "tourist") == []
 
     anyio.run(scenario)

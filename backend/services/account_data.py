@@ -287,6 +287,15 @@ class AccountDataService:
             (user_id, handle.lower(), contest_id, index),
         )
 
+    async def mark_practice_solved(self, user_id: str, handle: str, item: PracticeItem) -> None:
+        await self.init_db()
+        await self.database.execute(
+            "UPDATE practice_queue SET solved = 1,"
+            " solved_at = COALESCE(MIN(solved_at, ?), solved_at, ?)"
+            " WHERE user_id = ? AND handle_key = ? AND contest_id = ? AND problem_index = ?",
+            (item.solvedAt, item.solvedAt, user_id, handle.lower(), item.contestId, item.index),
+        )
+
     async def add_saved_handle(self, user_id: str, handle: str) -> None:
         """Save one handle for an account, keeping the first save time."""
         await self.init_db()

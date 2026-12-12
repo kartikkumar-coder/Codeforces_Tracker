@@ -549,6 +549,12 @@ class CFApi {
     return response.data.data.items;
   }
 
+  async markPracticeSolved(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
+    const response = await this.client.put<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/solved`, item);
+    if (!response.data.success || !response.data.data) throw new Error('Could not sync solved status');
+    return response.data.data.items;
+  }
+
   async addSavedHandle(handle: string): Promise<SavedHandlesResponse> {
     try {
       const response = await this.client.post<APIResponse<SavedHandlesResponse>>(

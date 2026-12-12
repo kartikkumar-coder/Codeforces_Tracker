@@ -150,7 +150,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
       && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
       && Number.isFinite(submission.creationTimeSeconds)).map(submission => submission.creationTimeSeconds);
     setBusy(true);
-    void cfApi.savePractice(handle, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
+    void cfApi.markPracticeSolved(handle, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
       .then(items => setQueue({ items, error: null }))
       .catch(() => setQueue(current => ({ ...current, error: 'Could not sync solved status. Refresh to retry.' })))
       .finally(() => setBusy(false));
