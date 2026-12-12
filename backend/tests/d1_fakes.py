@@ -38,6 +38,7 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0001_init.sql",
     MIGRATIONS_DIR / "0002_friends_user_id.sql",
+    MIGRATIONS_DIR / "0003_practice_queue.sql",
 )
 
 

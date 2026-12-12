@@ -1,5 +1,6 @@
+import { cfApi, type PracticeQueueItem } from '@/lib/api';
 import { ContestPractice } from '@/components/overview/ContestPractice';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SubmissionCoverage } from '@/components/SubmissionCoverage';
 import { LatestContestReview } from '@/components/overview/LatestContestReview';
@@ -107,35 +108,37 @@ describe('SubmissionCoverage', () => {
 });
 
 describe('Contest practice queue', () => {
-  it('saves a missed problem, restores it and remembers its accepted result', () => {
-    const storage = new Map<string, string>();
-    const read = vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
-    const write = vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
-    const missed = submission('C', 60, 'WRONG_ANSWER');
-    const review = { ratingHistory: [RATING], contests: [ROUND], handle: 'tourist' };
+  it('imports a browser queue and synchronizes solved status across reloads', async () => {
+    let server: PracticeQueueItem[] = [];
+    const local: PracticeQueueItem = { contestId: 2001, index: 'C', name: 'Problem C', solved: false };
+    const read = vi.mocked(localStorage.getItem).mockReturnValue(JSON.stringify([local]));
+    const remove = vi.mocked(localStorage.removeItem);
+    const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
+    const save = vi.spyOn(cfApi, 'savePractice').mockImplementation(async (_handle, item) => {
+      server = [...server.filter(entry => entry.contestId !== item.contestId || entry.index !== item.index), item];
+      return [...server];
+    });
+    vi.spyOn(cfApi, 'markPracticeSolved').mockImplementation(async (_handle, item) => {
+      server = server.map(entry => entry.contestId === item.contestId && entry.index === item.index ? item : entry);
+      return [...server];
+    });
+    vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
+    const review = { ratingHistory: [RATING], contests: [ROUND], handle: 'tourist', accountId: 'account-first' };
     try {
-      const first = render(<ContestPractice {...review} accountId="account-first" submissions={[missed]} />);
-      expandReview();
-      fireEvent.click(screen.getByRole('button', { name: 'Save for practice: Problem C' }));
-      const queue = () => within(screen.getByRole('region', { name: 'Practice queue' }));
-      expect(queue().getByRole('link', { name: /Problem C/ })).toHaveAttribute('href', 'https://codeforces.com/contest/2001/problem/C');
-      expect(queue().getByText('To do')).toBeInTheDocument();
+      const first = render(<ContestPractice {...review} submissions={[submission('C', 60, 'WRONG_ANSWER')]} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Import browser queue' }));
+      await waitFor(() => expect(screen.getByRole('link', { name: /Problem C/ })).toBeInTheDocument());
+      expect(remove).toHaveBeenCalled();
       first.unmount();
 
-      const second = render(<ContestPractice {...review} accountId="account-first" submissions={[missed, submission('C', 140, 'OK')]} />);
-      expect(queue().getByText('Solved')).toBeInTheDocument();
-      second.unmount();
-
-      const third = render(<ContestPractice {...review} accountId="account-first" submissions={null} />);
-      expect(queue().getByText('Solved')).toBeInTheDocument();
-      third.rerender(<ContestPractice {...review} accountId="account-second" submissions={null} />);
-      expect(queue().queryByRole('link')).not.toBeInTheDocument();
-      third.rerender(<ContestPractice {...review} accountId="account-first" submissions={null} />);
-      fireEvent.click(queue().getByRole('button', { name: 'Remove Problem C from practice queue' }));
-      expect(queue().queryByRole('link')).not.toBeInTheDocument();
+      render(<ContestPractice {...review} submissions={[submission('C', 140, 'OK')]} />);
+      await waitFor(() => expect(server[0]?.solved).toBe(true));
+      expect(screen.getByText('Solved')).toBeInTheDocument();
+      expect(list).toHaveBeenCalled();
+      expect(save).toHaveBeenCalled();
     } finally {
+      vi.restoreAllMocks();
       read.mockReset();
-      write.mockReset();
     }
   });
 });

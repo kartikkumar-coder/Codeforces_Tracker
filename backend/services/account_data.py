@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.config import get_settings
 from backend.storage import (
@@ -70,10 +70,39 @@ CREATE TABLE IF NOT EXISTS user_preferences (
 );
 """
 
+PRACTICE_SCHEMA_SQL: Final = """
+CREATE TABLE IF NOT EXISTS practice_queue (
+    user_id TEXT NOT NULL,
+    handle_key TEXT NOT NULL,
+    contest_id INTEGER NOT NULL,
+    problem_index TEXT NOT NULL,
+    name TEXT NOT NULL,
+    solved INTEGER NOT NULL DEFAULT 0,
+    saved_at REAL,
+    solved_at REAL,
+    PRIMARY KEY (user_id, handle_key, contest_id, problem_index)
+);
+"""
+
 ACCOUNT_DATA_SCHEMA_STATEMENTS: Final = (
     SAVED_HANDLES_SCHEMA_SQL,
     USER_PREFERENCES_SCHEMA_SQL,
+    PRACTICE_SCHEMA_SQL,
 )
+
+
+class PracticeItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contestId: int = Field(gt=0)
+    index: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=300)
+    solved: bool = False
+    savedAt: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    solvedAt: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class PracticeItems(BaseModel):
+    items: list[PracticeItem]
 
 
 class SavedHandleInput(BaseModel):
@@ -227,6 +256,45 @@ class AccountDataService:
             )
             for row in rows
         ]
+
+    async def list_practice(self, user_id: str, handle: str) -> list[PracticeItem]:
+        await self.init_db()
+        rows = await self.database.fetch_all(
+            "SELECT contest_id, problem_index, name, solved, saved_at, solved_at FROM practice_queue"
+            " WHERE user_id = ? AND handle_key = ? ORDER BY saved_at, contest_id, problem_index",
+            (user_id, handle.lower()),
+        )
+        return [PracticeItem.model_validate({
+            "contestId": row["contest_id"], "index": row["problem_index"], "name": row["name"],
+            "solved": row["solved"], "savedAt": row["saved_at"], "solvedAt": row["solved_at"],
+        }) for row in rows]
+
+    async def save_practice(self, user_id: str, handle: str, item: PracticeItem) -> None:
+        await self.init_db()
+        await self.database.execute(
+            "INSERT INTO practice_queue (user_id, handle_key, contest_id, problem_index, name, solved, saved_at, solved_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, handle_key, contest_id, problem_index) DO UPDATE SET"
+            " solved = MAX(practice_queue.solved, excluded.solved),"
+            " saved_at = COALESCE(MIN(practice_queue.saved_at, excluded.saved_at), practice_queue.saved_at, excluded.saved_at),"
+            " solved_at = COALESCE(MIN(practice_queue.solved_at, excluded.solved_at), practice_queue.solved_at, excluded.solved_at)",
+            (user_id, handle.lower(), item.contestId, item.index, item.name, int(item.solved), item.savedAt, item.solvedAt),
+        )
+
+    async def remove_practice(self, user_id: str, handle: str, contest_id: int, index: str) -> None:
+        await self.init_db()
+        await self.database.execute(
+            "DELETE FROM practice_queue WHERE user_id = ? AND handle_key = ? AND contest_id = ? AND problem_index = ?",
+            (user_id, handle.lower(), contest_id, index),
+        )
+
+    async def mark_practice_solved(self, user_id: str, handle: str, item: PracticeItem) -> None:
+        await self.init_db()
+        await self.database.execute(
+            "UPDATE practice_queue SET solved = 1,"
+            " solved_at = COALESCE(MIN(solved_at, ?), solved_at, ?)"
+            " WHERE user_id = ? AND handle_key = ? AND contest_id = ? AND problem_index = ?",
+            (item.solvedAt, item.solvedAt, user_id, handle.lower(), item.contestId, item.index),
+        )
 
     async def add_saved_handle(self, user_id: str, handle: str) -> None:
         """Save one handle for an account, keeping the first save time."""

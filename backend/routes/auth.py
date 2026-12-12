@@ -28,6 +28,8 @@ from backend.services.account_data import (
     AppearancePreferences,
     PreferencesPayload,
     PreferencesResponse,
+    PracticeItem,
+    PracticeItems,
     SavedHandleInput,
     SavedHandlesResponse,
     account_data_service,
@@ -298,6 +300,37 @@ async def remove_account_friend(
         ),
         message="Friend removed.",
     )
+
+
+@router.get(
+    "/practice/{handle}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
+)
+async def get_practice(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+    return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
+
+
+@router.post(
+    "/practice/{handle}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
+)
+async def save_practice(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+    await account_data_service.save_practice(current.account.id, handle, payload)
+    return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
+
+
+@router.delete(
+    "/practice/{handle}/{contest_id}/{index}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
+)
+async def remove_practice(handle: str = Path(..., min_length=1, max_length=24), contest_id: int = Path(..., gt=0), index: str = Path(..., min_length=1, max_length=32), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+    await account_data_service.remove_practice(current.account.id, handle, contest_id, index)
+    return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
+
+
+@router.put(
+    "/practice/{handle}/solved", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
+)
+async def mark_practice_solved(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+    await account_data_service.mark_practice_solved(current.account.id, handle, payload)
+    return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
 
 @router.get(

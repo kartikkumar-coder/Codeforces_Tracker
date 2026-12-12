@@ -6,6 +6,15 @@ import { isSameOriginRequest } from '@/lib/sameOrigin';
 import { notifyUnauthorized } from '@/lib/unauthorized';
 import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import type { AccountUser } from '@/types/account';
+
+export interface PracticeQueueItem {
+  contestId: number;
+  index: string;
+  name: string;
+  solved: boolean;
+  savedAt?: number | null;
+  solvedAt?: number | null;
+}
 import type {
   CFUser,
   CFSubmission,
@@ -520,6 +529,30 @@ class CFApi {
     } catch (error) {
       throw toApiError(error);
     }
+  }
+
+  async listPractice(handle: string): Promise<PracticeQueueItem[]> {
+    const response = await this.client.get<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`);
+    if (!response.data.success || !response.data.data) throw new Error('Could not load practice queue');
+    return response.data.data.items;
+  }
+
+  async savePractice(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
+    const response = await this.client.post<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`, item);
+    if (!response.data.success || !response.data.data) throw new Error('Could not save practice problem');
+    return response.data.data.items;
+  }
+
+  async removePractice(handle: string, contestId: number, index: string): Promise<PracticeQueueItem[]> {
+    const response = await this.client.delete<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/${contestId}/${encodeURIComponent(index)}`);
+    if (!response.data.success || !response.data.data) throw new Error('Could not remove practice problem');
+    return response.data.data.items;
+  }
+
+  async markPracticeSolved(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
+    const response = await this.client.put<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/solved`, item);
+    if (!response.data.success || !response.data.data) throw new Error('Could not sync solved status');
+    return response.data.data.items;
   }
 
   async addSavedHandle(handle: string): Promise<SavedHandlesResponse> {

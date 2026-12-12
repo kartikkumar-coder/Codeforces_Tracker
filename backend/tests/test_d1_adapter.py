@@ -170,6 +170,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "users",
         "sessions",
         "saved_handles",
+        "practice_queue",
         "user_preferences",
         "friends_legacy_archive",
     }

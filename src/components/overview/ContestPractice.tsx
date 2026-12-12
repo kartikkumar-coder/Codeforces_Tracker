@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { cfApi } from '@/lib/api';
+import { cfApi, type PracticeQueueItem } from '@/lib/api';
 import type { CFProblem } from '@/types';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { Button } from '@/components/ui/Button';
@@ -7,8 +7,8 @@ import { LatestContestReview, type PracticeProblem } from './LatestContestReview
 
 interface QueueItem extends PracticeProblem {
   solved: boolean;
-  savedAt?: number;
-  solvedAt?: number;
+  savedAt?: number | null;
+  solvedAt?: number | null;
 }
 
 type ContestProps = Pick<ComponentProps<typeof LatestContestReview>, 'ratingHistory' | 'contests' | 'submissions'>;
@@ -41,14 +41,26 @@ function readQueue(storageKey: string): QueueItem[] {
   return value;
 }
 
-function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
-  const [queue, setQueue] = useState(() => {
-    try {
-      return { items: readQueue(storageKey), error: null as string | null };
-    } catch {
-      return { items: [], error: STORAGE_ERROR };
-    }
-  });
+function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; handle: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
+  const [queue, setQueue] = useState<{ items: QueueItem[]; error: string | null }>({ items: [], error: null });
+  const [loadingQueue, setLoadingQueue] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [localItems, setLocalItems] = useState<QueueItem[]>([]);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingQueue(true);
+    setQueue(current => ({ ...current, error: null }));
+    try { setLocalItems(readQueue(storageKey)); }
+    catch { setQueue(current => ({ ...current, error: STORAGE_ERROR })); }
+    void cfApi.listPractice(handle).then(items => {
+      if (active) setQueue(current => ({ ...current, items }));
+    }).catch(() => {
+      if (active) setQueue(current => ({ ...current, error: 'Could not load your practice queue. Try again.' }));
+    }).finally(() => { if (active) setLoadingQueue(false); });
+    return () => { active = false; };
+  }, [handle, storageKey, reload]);
 
   const accepted = useMemo(() => {
     const keys = new Set<string>();
@@ -94,79 +106,82 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, currentSt
     return () => { active = false; };
   }, [accepted, contest.ratingHistory, contest.submissions, queue.items, retry]);
 
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key !== storageKey && event.key !== null) return;
-      try {
-        setQueue({ items: readQueue(storageKey), error: null });
-      } catch {
-        setQueue(current => ({ ...current, error: STORAGE_ERROR }));
-      }
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [storageKey]);
-
-  useEffect(() => {
-    if (!queue.items.some(item => !item.solved && accepted.has(problemKey(item.contestId, item.index)))) return;
+  async function saveProblem(problem: PracticeProblem) {
+    if (busy || loadingQueue) return;
+    setBusy(true);
     try {
-      const items = readQueue(storageKey).map(item => {
-        if (item.solved || !accepted.has(problemKey(item.contestId, item.index))) return item;
-        const firstAccepted = (contest.submissions ?? [])
-          .filter(submission => submission.verdict === 'OK'
-            && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
-            && Number.isFinite(submission.creationTimeSeconds))
-          .reduce<number | undefined>((earliest, submission) => earliest === undefined
-            ? submission.creationTimeSeconds : Math.min(earliest, submission.creationTimeSeconds), undefined);
-        return { ...item, solved: true, ...(firstAccepted === undefined ? {} : { solvedAt: firstAccepted * 1000 }) };
-      });
-      localStorage.setItem(storageKey, JSON.stringify(items));
+      const items = await cfApi.savePractice(handle, { ...problem, solved: false, savedAt: Date.now() });
       setQueue({ items, error: null });
     } catch {
-      setQueue(current => ({ ...current, error: STORAGE_ERROR }));
-    }
-  }, [accepted, contest.submissions, queue.items, storageKey]);
+      setQueue(current => ({ ...current, error: 'Could not save the problem. Try again.' }));
+    } finally { setBusy(false); }
+  }
 
-  function updateQueue(update: (items: QueueItem[]) => QueueItem[]) {
+  async function removeProblem(item: QueueItem) {
+    if (busy || loadingQueue) return;
+    setBusy(true);
     try {
-      const items = update(readQueue(storageKey));
-      localStorage.setItem(storageKey, JSON.stringify(items));
+      const items = await cfApi.removePractice(handle, item.contestId, item.index);
       setQueue({ items, error: null });
     } catch {
-      setQueue(current => ({ ...current, error: STORAGE_ERROR }));
-    }
+      setQueue(current => ({ ...current, error: 'Could not remove the problem. Try again.' }));
+    } finally { setBusy(false); }
   }
 
-  function saveProblem(problem: PracticeProblem) {
-    updateQueue(items => items.some(item => item.contestId === problem.contestId && item.index === problem.index)
-      ? items
-      : [...items, { ...problem, solved: false, savedAt: Date.now() }]);
+  async function importLocalItems() {
+    if (busy || loadingQueue) return;
+    setBusy(true);
+    try {
+      let items: PracticeQueueItem[] = queue.items;
+      for (const item of localItems) items = await cfApi.savePractice(handle, item);
+      setQueue({ items, error: null });
+      localStorage.removeItem(storageKey);
+      setLocalItems([]);
+    } catch {
+      setQueue(current => ({ ...current, error: 'Import did not finish. Your browser queue is still available. Try again.' }));
+    } finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (loadingQueue || busy || queue.error) return;
+    const item = queue.items.find(entry => !entry.solved && accepted.has(problemKey(entry.contestId, entry.index)));
+    if (!item) return;
+    const times = (contest.submissions ?? []).filter(submission => submission.verdict === 'OK'
+      && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
+      && Number.isFinite(submission.creationTimeSeconds)).map(submission => submission.creationTimeSeconds);
+    setBusy(true);
+    void cfApi.markPracticeSolved(handle, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
+      .then(items => setQueue({ items, error: null }))
+      .catch(() => setQueue(current => ({ ...current, error: 'Could not sync solved status. Refresh to retry.' })))
+      .finally(() => setBusy(false));
+  }, [accepted, busy, contest.submissions, handle, loadingQueue, queue.error, queue.items]);
 
   const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const savedThisWeek = queue.items.filter(item => item.savedAt !== undefined && item.savedAt >= weekStart && item.savedAt <= Date.now()).length;
-  const solvedThisWeek = queue.items.filter(item => item.solvedAt !== undefined && item.solvedAt >= weekStart && item.solvedAt <= Date.now()).length;
+  const savedThisWeek = queue.items.filter(item => item.savedAt != null && item.savedAt >= weekStart && item.savedAt <= Date.now()).length;
+  const solvedThisWeek = queue.items.filter(item => item.solvedAt != null && item.solvedAt >= weekStart && item.solvedAt <= Date.now()).length;
 
   return (
     <>
       <LatestContestReview
         {...contest}
         practice={{
-          save: saveProblem,
+          save: problem => void saveProblem(problem),
           isSaved: problem => queue.items.some(item => item.contestId === problem.contestId && item.index === problem.index),
         }}
       />
       <section aria-labelledby="practice-queue-title" className="mb-6 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4 sm:px-6">
         <h2 id="practice-queue-title" className="text-lg font-semibold">Practice queue</h2>
-        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved on this browser for this profile.</p>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved to your account for this profile.</p>
         <div className="mt-4 rounded-xl bg-[rgb(var(--secondary))] p-3" aria-label="Practice progress over the past seven days">
           <h3 className="font-medium">Past 7 days</h3>
           <p className="mt-1 text-sm">{savedThisWeek} saved · {solvedThisWeek} solved{currentStreak !== undefined ? ` · ${currentStreak}-day activity streak` : ''}</p>
           {savedThisWeek === 0 && solvedThisWeek === 0 && <p className="mt-1 text-sm">Save a problem to start tracking your practice.</p>}
-          {queue.items.some(item => item.savedAt === undefined || (item.solved && item.solvedAt === undefined)) && <p className="mt-1 text-sm">Older queue items have no recorded dates and may not appear in these counts.</p>}
+          {queue.items.some(item => item.savedAt == null || (item.solved && item.solvedAt == null)) && <p className="mt-1 text-sm">Older queue items have no recorded dates and may not appear in these counts.</p>}
           <p className="mt-1 text-sm">Counts include problems currently in your queue.</p>
         </div>
-        {queue.error && <p role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error}</p>}
+        {queue.error && <div role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error} {loadingQueue ? null : <Button type="button" variant="outline" size="sm" onClick={() => setReload(value => value + 1)}>Reload queue</Button>}</div>}
+        {loadingQueue && <p role="status">Loading practice queue…</p>}
+        {localItems.length > 0 && <div className="mt-2"><p className="text-sm">This browser has {localItems.length} saved problems available to import.</p><Button type="button" size="sm" variant="outline" disabled={busy || loadingQueue} onClick={() => void importLocalItems()}>Import browser queue</Button></div>}
         <h3 className="mt-5 font-medium">Recommended next</h3>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Problems near your current rating, with familiar topics preferred.</p>
         {historyIncomplete && <p className="mt-1 text-sm">Older submissions are not loaded, so some suggestions may already be solved.</p>}
@@ -186,7 +201,7 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, currentSt
                     {problem.tags.join(', ') || 'No topics available'}
                   </details>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
+                <Button variant="outline" size="sm" disabled={busy || loadingQueue} onClick={() => void saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
               </li>
             ))}
             {!recommendationsLoading && !recommendationError && recommendations.length === 0 && <li className="py-2 text-sm text-[rgb(var(--muted-foreground))]">No recommendations available right now.</li>}
@@ -218,7 +233,8 @@ function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, currentSt
                     variant="ghost"
                     size="sm"
                     aria-label={'Remove ' + item.name + ' from practice queue'}
-                    onClick={() => updateQueue(items => items.filter(entry => problemKey(entry.contestId, entry.index) !== key))}
+                    disabled={busy || loadingQueue}
+                    onClick={() => void removeProblem(item)}
                   >
                     Remove
                   </Button>
@@ -236,5 +252,5 @@ export function ContestPractice({ accountId, handle, historyIncomplete, onRefres
   if (!accountId) return <LatestContestReview {...contest} onSignInToPractice={() => openAuthDialog()} />;
 
   const storageKey = 'cf-tracker-practice:' + encodeURIComponent(accountId) + ':' + encodeURIComponent(handle.toLowerCase());
-  return <PracticeWorkspace key={storageKey} storageKey={storageKey} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
+  return <PracticeWorkspace key={storageKey} storageKey={storageKey} handle={handle} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
 }
