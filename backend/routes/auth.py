@@ -303,6 +303,13 @@ async def remove_account_friend(
 
 
 @router.get(
+    "/practice/{handle}/progress", response_model=APIResponse[dict[str, int]], responses=AUTH_REQUIRED
+)
+async def get_practice_progress(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[dict[str, int]]:
+    return APIResponse(data=await account_data_service.practice_progress(current.account.id, handle))
+
+
+@router.get(
     "/practice/{handle}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
 )
 async def get_practice(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:

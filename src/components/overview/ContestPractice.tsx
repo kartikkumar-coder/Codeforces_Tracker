@@ -177,9 +177,19 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
       .finally(() => setBusy(false));
   }, [accepted, busy, contest.submissions, handle, loadingQueue, queue.error, queue.items]);
 
-  const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const savedThisWeek = queue.items.filter(item => item.savedAt != null && item.savedAt >= weekStart && item.savedAt <= Date.now()).length;
-  const solvedThisWeek = queue.items.filter(item => item.solvedAt != null && item.solvedAt >= weekStart && item.solvedAt <= Date.now()).length;
+  const [progress, setProgress] = useState<{ saved: number; solved: number } | null>(null);
+  const [progressError, setProgressError] = useState(false);
+  useEffect(() => {
+    if (loadingQueue || busy) return;
+    let active = true;
+    setProgressError(false);
+    void cfApi.getPracticeProgress(handle).then(data => {
+      if (active) setProgress(data);
+    }).catch(() => {
+      if (active) { setProgress(null); setProgressError(true); }
+    });
+    return () => { active = false; };
+  }, [handle, queue.items, loadingQueue, busy]);
 
   return (
     <>
@@ -195,10 +205,9 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved to your account for this profile.</p>
         <div className="mt-4 rounded-xl bg-[rgb(var(--secondary))] p-3" aria-label="Practice progress over the past seven days">
           <h3 className="font-medium">Past 7 days</h3>
-          <p className="mt-1 text-sm">{savedThisWeek} saved · {solvedThisWeek} solved{currentStreak !== undefined ? ` · ${currentStreak}-day activity streak` : ''}</p>
-          {savedThisWeek === 0 && solvedThisWeek === 0 && <p className="mt-1 text-sm">Save a problem to start tracking your practice.</p>}
+          {progress ? <p className="mt-1 text-sm">{progress.saved} saved · {progress.solved} solved{currentStreak !== undefined ? ` · ${currentStreak}-day activity streak` : ''}</p> : <p className="mt-1 text-sm">{progressError ? 'Practice progress is unavailable. Reload the queue to try again.' : 'Loading practice progress…'}</p>}
+          {progress && progress.saved === 0 && progress.solved === 0 && <p className="mt-1 text-sm">Save a problem to start tracking your practice.</p>}
           {queue.items.some(item => item.savedAt == null || (item.solved && item.solvedAt == null)) && <p className="mt-1 text-sm">Older queue items have no recorded dates and may not appear in these counts.</p>}
-          <p className="mt-1 text-sm">Counts include problems currently in your queue.</p>
         </div>
         {queue.error && <div role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error} {loadingQueue ? null : <Button type="button" variant="outline" size="sm" onClick={() => setReload(value => value + 1)}>Reload queue</Button>}</div>}
         {loadingQueue && <p role="status">Loading practice queue…</p>}

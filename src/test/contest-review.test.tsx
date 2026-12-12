@@ -113,6 +113,7 @@ describe('Contest practice queue', () => {
     const read = vi.mocked(localStorage.getItem).mockReturnValue(null);
     let server: PracticeQueueItem[] = [];
     const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
+    const progress = vi.spyOn(cfApi, 'getPracticeProgress').mockResolvedValue({ saved: 1, solved: 1 });
     const problems = vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
     try {
       render(<ContestPractice ratingHistory={[RATING]} contests={[ROUND]} handle="tourist" accountId="account-first" submissions={[]} />);
@@ -120,9 +121,11 @@ describe('Contest practice queue', () => {
       server = [item];
       fireEvent(document, new Event('visibilitychange'));
       await waitFor(() => expect(screen.getByRole('link', { name: /Problem C/ })).toBeInTheDocument());
+      expect(await screen.findByText(/1 saved · 1 solved/)).toBeInTheDocument();
       expect(list).toHaveBeenCalledTimes(2);
     } finally {
       list.mockRestore();
+      progress.mockRestore();
       problems.mockRestore();
       read.mockReset();
     }
@@ -134,6 +137,7 @@ describe('Contest practice queue', () => {
     const read = vi.mocked(localStorage.getItem).mockReturnValue(JSON.stringify([local]));
     const remove = vi.mocked(localStorage.removeItem);
     const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
+    vi.spyOn(cfApi, 'getPracticeProgress').mockResolvedValue({ saved: 1, solved: 1 });
     const save = vi.spyOn(cfApi, 'savePractice').mockImplementation(async (_handle, item) => {
       server = [...server.filter(entry => entry.contestId !== item.contestId || entry.index !== item.index), item];
       return [...server];

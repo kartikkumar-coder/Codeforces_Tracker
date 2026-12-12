@@ -16,6 +16,7 @@ from backend.storage import (
     InvalidDatabaseArgumentError,
     InvalidRowError,
     Row,
+    row_as_int,
     SqliteDatabase,
 )
 
@@ -84,10 +85,55 @@ CREATE TABLE IF NOT EXISTS practice_queue (
 );
 """
 
+PRACTICE_ACTIVITY_0: Final = """
+CREATE TABLE IF NOT EXISTS practice_activity (
+ user_id TEXT NOT NULL, handle_key TEXT NOT NULL, contest_id INTEGER NOT NULL,
+ problem_index TEXT NOT NULL, kind TEXT NOT NULL, occurred_at REAL NOT NULL,
+ PRIMARY KEY(user_id, handle_key, contest_id, problem_index, kind)
+)
+"""
+
+PRACTICE_ACTIVITY_1: Final = """
+CREATE TRIGGER IF NOT EXISTS practice_activity_insert AFTER INSERT ON practice_queue
+BEGIN
+ INSERT INTO practice_activity SELECT NEW.user_id, NEW.handle_key, NEW.contest_id, NEW.problem_index, 'saved', NEW.saved_at
+ WHERE NEW.saved_at IS NOT NULL
+ ON CONFLICT(user_id, handle_key, contest_id, problem_index, kind) DO UPDATE SET occurred_at = MAX(occurred_at, excluded.occurred_at);
+ INSERT INTO practice_activity SELECT NEW.user_id, NEW.handle_key, NEW.contest_id, NEW.problem_index, 'solved', NEW.solved_at
+ WHERE NEW.solved = 1 AND NEW.solved_at IS NOT NULL
+ ON CONFLICT(user_id, handle_key, contest_id, problem_index, kind) DO UPDATE SET occurred_at = MAX(occurred_at, excluded.occurred_at);
+END
+"""
+
+PRACTICE_ACTIVITY_2: Final = """
+CREATE TRIGGER IF NOT EXISTS practice_activity_update AFTER UPDATE ON practice_queue
+BEGIN
+ INSERT INTO practice_activity SELECT NEW.user_id, NEW.handle_key, NEW.contest_id, NEW.problem_index, 'saved', NEW.saved_at
+ WHERE NEW.saved_at IS NOT NULL
+ ON CONFLICT(user_id, handle_key, contest_id, problem_index, kind) DO UPDATE SET occurred_at = MAX(occurred_at, excluded.occurred_at);
+ INSERT INTO practice_activity SELECT NEW.user_id, NEW.handle_key, NEW.contest_id, NEW.problem_index, 'solved', NEW.solved_at
+ WHERE NEW.solved = 1 AND NEW.solved_at IS NOT NULL
+ ON CONFLICT(user_id, handle_key, contest_id, problem_index, kind) DO UPDATE SET occurred_at = MAX(occurred_at, excluded.occurred_at);
+END
+"""
+
+PRACTICE_ACTIVITY_3: Final = """
+INSERT OR IGNORE INTO practice_activity SELECT user_id, handle_key, contest_id, problem_index, 'saved', saved_at FROM practice_queue WHERE saved_at IS NOT NULL
+"""
+
+PRACTICE_ACTIVITY_4: Final = """
+INSERT OR IGNORE INTO practice_activity SELECT user_id, handle_key, contest_id, problem_index, 'solved', solved_at FROM practice_queue WHERE solved = 1 AND solved_at IS NOT NULL
+"""
+
 ACCOUNT_DATA_SCHEMA_STATEMENTS: Final = (
     SAVED_HANDLES_SCHEMA_SQL,
     USER_PREFERENCES_SCHEMA_SQL,
     PRACTICE_SCHEMA_SQL,
+    PRACTICE_ACTIVITY_0,
+    PRACTICE_ACTIVITY_1,
+    PRACTICE_ACTIVITY_2,
+    PRACTICE_ACTIVITY_3,
+    PRACTICE_ACTIVITY_4,
 )
 
 
@@ -268,6 +314,20 @@ class AccountDataService:
             "contestId": row["contest_id"], "index": row["problem_index"], "name": row["name"],
             "solved": row["solved"], "savedAt": row["saved_at"], "solvedAt": row["solved_at"],
         }) for row in rows]
+
+    async def practice_progress(self, user_id: str, handle: str) -> dict[str, int]:
+        await self.init_db()
+        rows = await self.database.fetch_all(
+            "SELECT kind, COUNT(*) AS total FROM practice_activity"
+            " WHERE user_id = ? AND handle_key = ? AND occurred_at >= ? AND occurred_at <= ? GROUP BY kind",
+            (user_id, handle.lower(), (time.time() - 7 * 86400) * 1000, time.time() * 1000),
+        )
+        result = {"saved": 0, "solved": 0}
+        for row in rows:
+            kind = _read_text(row, "kind")
+            if kind in result:
+                result[kind] = row_as_int(row, "total")
+        return result
 
     async def save_practice(self, user_id: str, handle: str, item: PracticeItem) -> None:
         await self.init_db()
