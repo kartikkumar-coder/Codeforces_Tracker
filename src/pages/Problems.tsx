@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useCompactLayout } from '@/hooks/useCompactLayout';
+import type { ProblemSortKey } from '@/components/problems/types';
 import { Grid2X2, List, X } from 'lucide-react';
 import { ProblemsShortcuts } from '@/components/ProblemsShortcuts';
 import { Button } from '@/components/ui/Button';
@@ -20,7 +22,9 @@ interface ProblemsProps {
 }
 
 export function Problems({ submissions, stats }: ProblemsProps) {
-  const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const compact = useCompactLayout();
+  const [preferredView, setViewMode] = useState<'table' | 'cards' | null>(null);
+  const viewMode = preferredView ?? (compact ? 'cards' : 'table');
   const explorer = useProblemsExplorer(submissions, stats);
 
   if (!submissions || !stats) {
@@ -50,11 +54,8 @@ export function Problems({ submissions, stats }: ProblemsProps) {
   return (
     <>
       <div className="space-y-6 animate-in stagger-1">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-400 to-accent-400 bg-clip-text text-transparent">
-              Problems
-            </h1>
             <p className="text-[rgb(var(--muted-foreground))] mt-1">
               {explorer.rows.length} of {explorer.totalProblems} problems • {stats.solvedCount} solved
             </p>
@@ -96,7 +97,7 @@ export function Problems({ submissions, stats }: ProblemsProps) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Button
             variant="outline"
             size="sm"
@@ -104,9 +105,6 @@ export function Problems({ submissions, stats }: ProblemsProps) {
           >
             Solving analytics
           </Button>
-          <p className="text-sm text-[rgb(var(--muted-foreground))]">
-            Solve rate, rating bands, tag strength and the verdict mix live on the Solving page.
-          </p>
         </div>
 
         <ProblemsFilters
@@ -121,8 +119,33 @@ export function Problems({ submissions, stats }: ProblemsProps) {
 
         <div className="grid gap-6">
           <Card className="lg:col-span-1" padding="lg">
-            <CardHeader>
-              <CardTitle>Problems ({explorer.rows.length})</CardTitle>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle>Results</CardTitle>
+              {viewMode === 'cards' && (
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <select
+                    aria-label="Sort problems by"
+                    className="input-field w-auto min-w-0 py-2"
+                    value={explorer.sortConfig.key}
+                    onChange={event => explorer.toggleSort(event.target.value as ProblemSortKey)}
+                  >
+                    <option value="name">Name</option>
+                    <option value="rating">Rating</option>
+                    <option value="submissions">Attempts</option>
+                    <option value="acRate">AC rate</option>
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 px-3"
+                    aria-label={explorer.sortConfig.direction === 'asc' ? 'Sort problems descending' : 'Sort problems ascending'}
+                    onClick={() => explorer.toggleSort(explorer.sortConfig.key)}
+                  >
+                    {explorer.sortConfig.direction === 'asc' ? '↑' : '↓'}
+                  </Button>
+                </div>
+              )}
             </CardHeader>
             <CardContent>
               {viewMode === 'table' ? (

@@ -108,9 +108,6 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
     <div className="space-y-6 animate-in stagger-1">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-400 to-accent-400 bg-clip-text text-transparent">
-            Activity
-          </h1>
           <p className="text-[rgb(var(--muted-foreground))] mt-1">
             {submissions.length} total submissions • {yearStats.activeDays} active days in {currentYear}
           </p>
@@ -132,7 +129,7 @@ export function HeatmapPage({ submissions }: HeatmapPageProps) {
             value={currentYear}
             onChange={(event) => setCurrentYear(Number.parseInt(event.target.value, 10))}
             aria-label="Select year"
-            className="input-field w-auto min-w-[100px] text-center font-mono text-lg font-bold bg-transparent"
+            className="input-field w-auto min-w-0 text-center font-mono text-lg font-bold bg-transparent"
           >
             {Array.from({ length: maxYear - FIRST_TRACKED_YEAR + 1 }, (_, index) => maxYear - index).map(
               (year) => (

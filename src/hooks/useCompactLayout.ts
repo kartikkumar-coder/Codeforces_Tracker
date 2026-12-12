@@ -1,0 +1,18 @@
+import { useSyncExternalStore } from 'react';
+
+const QUERY = '(max-width: 1023px)';
+
+function subscribe(callback: () => void): () => void {
+  const media = window.matchMedia?.(QUERY);
+  media?.addEventListener('change', callback);
+  return () => media?.removeEventListener('change', callback);
+}
+
+function getSnapshot(): boolean {
+  return window.matchMedia?.(QUERY).matches ?? false;
+}
+
+/** Uses the same breakpoint as the desktop tables and navigation. */
+export function useCompactLayout(): boolean {
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+}

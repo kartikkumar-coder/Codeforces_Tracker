@@ -90,12 +90,12 @@ export function FriendRow({
           type="button"
           variant="outline"
           size="sm"
-          className="col-start-3 row-start-1 whitespace-nowrap"
+          className="col-start-3 row-start-1 min-h-11 justify-self-end whitespace-nowrap px-2 sm:px-4"
           aria-label={`Open tracker profile for ${displayHandle}`}
           onClick={() => onOpenProfile(friend)}
           leftIcon={<ExternalLink className="w-4 h-4" />}
         >
-          Open profile
+          <span className="sr-only sm:not-sr-only">Open profile</span>
         </Button>
       )}
       <div className="col-start-2 row-start-2 min-w-0">
@@ -114,13 +114,13 @@ export function FriendRow({
         type="button"
         variant="outline"
         size="sm"
-        className={`col-start-3 row-start-2 whitespace-nowrap border-[rgb(var(--destructive))] text-[rgb(var(--destructive-text))] hover:border-[rgb(var(--destructive))] hover:bg-[rgb(var(--destructive))]/10 ${resolvedUser ? 'sm:col-start-4 sm:row-start-1' : 'sm:row-start-1'}`}
+        className={`col-start-3 row-start-2 min-h-11 justify-self-end whitespace-nowrap px-2 sm:px-4 border-[rgb(var(--destructive))] text-[rgb(var(--destructive-text))] hover:border-[rgb(var(--destructive))] hover:bg-[rgb(var(--destructive))]/10 ${resolvedUser ? 'sm:col-start-4 sm:row-start-1' : 'sm:row-start-1'}`}
         aria-label={`Remove ${displayHandle}`}
         disabled={disabled}
         onClick={() => onRemove(friend)}
         leftIcon={<Trash2 className="w-4 h-4" />}
       >
-        Remove
+        <span className="sr-only sm:not-sr-only">Remove</span>
       </Button>
     </li>
   );

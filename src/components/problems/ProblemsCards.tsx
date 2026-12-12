@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
 import { getRatingColor, getVerdictColor, getVerdictColorAlpha } from '@/lib/palette';
@@ -8,12 +10,17 @@ export interface ProblemsCardsProps {
 }
 
 export function ProblemsCards({ rows }: ProblemsCardsProps) {
+  const [limit, setLimit] = useState(30);
+  if (rows.length === 0) {
+    return <p className="py-8 text-center text-sm text-[rgb(var(--muted-foreground))]">No problems match your filters.</p>;
+  }
+
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {rows.slice(0, 50).map(({ problem, total, acRate, latestVerdict }) => (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {rows.slice(0, limit).map(({ problem, total, acRate, latestVerdict }) => (
         <div
           key={`${problem.contestId}-${problem.index}`}
-          className="glass p-4 rounded-xl hover:border-primary-500/30 transition-all"
+          className="min-w-0 rounded-xl border border-[rgb(var(--card-border))] p-3 sm:p-4 hover:border-primary-500/30 transition-all"
         >
           <div className="flex items-start justify-between gap-2 mb-2">
             <span className="font-mono text-primary-400 text-sm flex-shrink-0">
@@ -35,11 +42,11 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
             href={`https://codeforces.com/problemset/problem/${problem.contestId}/${problem.index}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[rgb(var(--foreground))] hover:text-primary-400 transition-colors line-clamp-2 mb-3 block"
+            className="font-medium text-[rgb(var(--foreground))] hover:text-primary-400 transition-colors wrap-anywhere mb-3 block"
           >
             {problem.name}
           </a>
-          <div className="flex items-center gap-3 text-xs text-[rgb(var(--muted-foreground))]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[rgb(var(--muted-foreground))]">
             {problem.rating && (
               <Badge
                 variant="outline"
@@ -73,6 +80,11 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
           </div>
         </div>
       ))}
+      {limit < rows.length && (
+        <Button variant="outline" className="justify-self-center sm:col-span-full" onClick={() => setLimit(count => count + 30)}>
+          Show more problems
+        </Button>
+      )}
     </div>
   );
 }

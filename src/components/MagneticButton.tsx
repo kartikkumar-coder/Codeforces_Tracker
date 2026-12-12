@@ -16,10 +16,10 @@ interface MagneticButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
 }
 
 const sizeStyles = {
-  sm: { padding: '0.5rem 1rem', fontSize: '0.875rem', gap: '0.375rem', iconSize: '1rem', height: '2.5rem' },
-  md: { padding: '0.75rem 1.5rem', fontSize: '1rem', gap: '0.5rem', iconSize: '1.25rem', height: '3rem' },
-  lg: { padding: '1rem 2rem', fontSize: '1.125rem', gap: '0.625rem', iconSize: '1.5rem', height: '3.5rem' },
-  xl: { padding: '1.25rem 2.5rem', fontSize: '1.25rem', gap: '0.75rem', iconSize: '1.75rem', height: '4rem' },
+  sm: { className: 'min-h-10 gap-1.5 px-4 py-2 text-sm', iconSize: '1rem' },
+  md: { className: 'min-h-12 gap-2 px-6 py-3 text-base', iconSize: '1.25rem' },
+  lg: { className: 'min-h-14 gap-2.5 px-8 py-3.5 text-lg', iconSize: '1.5rem' },
+  xl: { className: 'min-h-16 gap-3 px-10 py-4 text-xl', iconSize: '1.75rem' },
 };
 
 export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>(
@@ -197,13 +197,8 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     return (
       <button
         ref={setRef}
-        className={cn(baseStyles, variants[variant], focusRingColors[variant], className)}
+        className={cn(baseStyles, currentSize.className, variants[variant], focusRingColors[variant], className)}
         style={{
-          padding: currentSize.padding,
-          fontSize: currentSize.fontSize,
-          gap: currentSize.gap,
-          height: currentSize.height,
-          position: 'relative',
           isolation: 'isolate',
           ...glowStyle,
         } as React.CSSProperties}
@@ -283,7 +278,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
         ) : (
           <>
             {leftIcon && <span className="flex-shrink-0 relative z-10" style={{ width: currentSize.iconSize, height: currentSize.iconSize }}>{leftIcon}</span>}
-            <span className="relative z-10">{children}</span>
+            <span className="relative z-10 inline-flex min-w-0 max-w-full items-center justify-center gap-[inherit] [&>svg]:shrink-0">{children}</span>
             {rightIcon && <span className="flex-shrink-0 relative z-10" style={{ width: currentSize.iconSize, height: currentSize.iconSize }}>{rightIcon}</span>}
           </>
         )}

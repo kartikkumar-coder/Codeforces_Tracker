@@ -49,7 +49,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
   contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
   heatmap: { title: 'Activity', description: 'Every day with submissions, across the year.' },
-  friends: { title: 'Friends', description: 'The friend list kept for this handle.' },
+  friends: { title: 'Friends', description: 'Manage the friend list saved to your account.' },
   settings: { title: 'Settings', description: 'Account, appearance and cached data.' },
   search: { title: '', description: '' },
 };
@@ -93,6 +93,7 @@ function AppContent() {
     } else {
       window.history.pushState({ page }, '', path);
     }
+    document.scrollingElement?.scrollTo?.(0, 0);
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
@@ -442,7 +443,7 @@ function AppContent() {
 
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
-        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
           {pageTitle ? (
             <div className="mb-6">
               <h1 className="font-display text-2xl font-bold tracking-tight text-[rgb(var(--foreground))]">

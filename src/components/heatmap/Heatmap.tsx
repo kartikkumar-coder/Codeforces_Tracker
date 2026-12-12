@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { getLocalDayKey } from '@/lib/stats';
 import { heatmapBucket } from '@/components/charts/chartScales';
 import { heatFill, heatFutureFill } from './heatScales';
 import {
@@ -58,6 +59,7 @@ export const Heatmap = memo(function Heatmap({
   const [activeCell, setActiveCell] = useState<HoveredCell | null>(null);
   const [dynamicCellSize, setDynamicCellSize] = useState(cellSize);
   const containerRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   const displayYear = year ?? CURRENT_YEAR;
   const startDate = useMemo(() => getYearStartDate(displayYear), [displayYear]);
@@ -107,6 +109,17 @@ export const Heatmap = memo(function Heatmap({
   const gridWidth = weekCount * (dynamicCellSize + gap);
   const gridHeight = 7 * (dynamicCellSize + gap);
 
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || displayYear !== new Date().getFullYear() || scroller.scrollWidth <= scroller.clientWidth) return;
+
+    const today = getLocalDayKey(Date.now() / 1000);
+    const currentWeek = weeks.findIndex(week => week.some(day => dateKey(day) === today));
+    if (currentWeek >= 0) {
+      scroller.scrollLeft = Math.max(0, (currentWeek + 1) * (dynamicCellSize + gap) - scroller.clientWidth);
+    }
+  }, [displayYear, dynamicCellSize, gap, weeks]);
+
   const moveActiveCell = (weekDelta: number, dayDelta: number) => {
     const current = activeCell ?? hoveredCell;
     const baseWeek = current ? current.weekIndex : 0;
@@ -117,6 +130,11 @@ export const Heatmap = memo(function Heatmap({
     if (!date) return;
     const key = dateKey(date);
     const count = filteredData[key] ?? 0;
+    const scroller = scrollerRef.current;
+    const offset = nextWeek * (dynamicCellSize + gap);
+    if (scroller && (offset < scroller.scrollLeft || offset + dynamicCellSize > scroller.scrollLeft + scroller.clientWidth)) {
+      scroller.scrollLeft = offset;
+    }
     setActiveCell({
       date: key,
       count,
@@ -141,6 +159,7 @@ export const Heatmap = memo(function Heatmap({
       className={cn('flex flex-col items-start w-full', className)}
       ref={containerRef}
     >
+      <p className="mb-2 text-xs text-[rgb(var(--muted-foreground))] lg:hidden">Swipe to see earlier or later weeks.</p>
       <div className="flex items-start w-full">
         <div className="flex flex-col items-end pr-3 flex-shrink-0">
           {weekDayLabels.map((label) => (
@@ -154,7 +173,7 @@ export const Heatmap = memo(function Heatmap({
           ))}
         </div>
 
-        <div className="flex-1 min-w-0 overflow-x-auto pb-1">
+        <div ref={scrollerRef} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain pb-2">
           <svg
             role="img"
             tabIndex={0}
@@ -256,7 +275,7 @@ export const Heatmap = memo(function Heatmap({
           </svg>
 
           <div
-            className="relative flex items-center pt-3 text-[10px] font-medium text-[rgb(var(--muted-foreground))] select-none"
+            className="relative flex h-5 items-center pt-3 text-[10px] font-medium text-[rgb(var(--muted-foreground))] select-none"
             style={{ width: gridWidth }}
           >
             {monthLabels.map(({ month, x }) => (

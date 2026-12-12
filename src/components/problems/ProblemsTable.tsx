@@ -18,8 +18,9 @@ function acRateVariant(acRate: number): 'success' | 'warning' | 'danger' {
 
 export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable problem table">
       <table className="w-full text-sm">
+        <caption className="pb-3 text-left text-xs text-[rgb(var(--muted-foreground))] lg:sr-only">Scroll sideways to see all columns.</caption>
         <thead>
           <tr className="border-b border-[rgb(var(--card-border))] text-[rgb(var(--muted-foreground))]">
             <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => onSort('name')}>

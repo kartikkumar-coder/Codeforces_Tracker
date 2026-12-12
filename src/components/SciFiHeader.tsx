@@ -37,6 +37,9 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const { theme, toggleTheme } = useTheme();
+  const trimmedQuery = searchQuery.trim();
+  const suggestedHandles = [...new Set([trimmedQuery, ...['tourist', 'Benq', 'jiangly', 'Um_nik', 'ecnerwal']
+    .filter(handle => handle.toLowerCase().startsWith(trimmedQuery.toLowerCase()))])].slice(0, 5);
   const searchRef = useRef<HTMLFormElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -45,10 +48,12 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (searchRef.current && !searchRef.current.contains(target) && !target.closest('#header-search-results')) {
         setShowSearchResults(false);
       }
-      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+      if (userMenuRef.current && !userMenuRef.current.contains(target) && !target.closest('#header-profile-menu, [data-header-profile-actions]')) {
         setShowUserMenu(false);
       }
     };
@@ -70,21 +75,32 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
   };
 
   useLayoutEffect(() => {
-    const rect = searchInputRef.current?.getBoundingClientRect();
-    setSearchInputRect(rect ?? null);
+    if (!showSearchResults) return;
+    const measure = () => setSearchInputRect(searchInputRef.current?.getBoundingClientRect() ?? null);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, [showSearchResults, searchQuery]);
 
   useLayoutEffect(() => {
-    const rect = userMenuRef.current?.getBoundingClientRect();
-    setUserMenuRect(rect ?? null);
+    if (!showUserMenu) return;
+    const measure = () => setUserMenuRect(userMenuRef.current?.getBoundingClientRect() ?? null);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, [showUserMenu]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        setShowSearchResults(true);
+        const input = searchInputRef.current;
+        if (input?.offsetParent) {
+          input.focus();
+          setShowSearchResults(true);
+        } else {
+          document.getElementById('cf-handle-search')?.focus();
+        }
       }
       if (e.key === 'Escape') {
         setShowSearchResults(false);
@@ -98,22 +114,25 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
   }, []);
 
   return (
-    <header className="sticky top-0 z-50 relative bg-[rgb(var(--background))]/95 backdrop-blur-xl">
+    <header className="sticky top-0 z-50 border-b border-[rgb(var(--card-border))]/50 bg-[rgb(var(--background))]/95 backdrop-blur-xl">
           <div className="rounded-b-3xl">
             <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-              <div className="flex h-16 items-center justify-between gap-2 sm:h-20 sm:gap-4">
-                <div className="flex shrink-0 items-center gap-4 sm:gap-6 lg:min-w-0 lg:flex-1">
+              <div className={cn('flex h-16 items-start justify-between gap-2 sm:gap-4 lg:h-20 lg:items-center', currentPage !== 'search' && 'max-lg:h-[7.25rem]')}>
+                <div className="flex h-16 shrink-0 items-center gap-2 sm:gap-6 lg:h-auto lg:min-w-0 lg:flex-1">
                   <MagneticButton
                     variant="ghost"
                     size="lg"
-                    className="h-11! w-11 p-0! lg:hidden"
+                    className="size-11 min-h-0 p-0 lg:hidden"
                     onClick={() => setShowMobileMenu(!showMobileMenu)}
                     aria-label="Toggle menu"
+                    aria-expanded={showMobileMenu}
+                    aria-controls="mobile-navigation"
                     magnetic={false}
                   >
                     {showMobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
                   </MagneticButton>
 
+                  <button type="button" className="min-h-11 whitespace-nowrap text-sm font-bold sm:hidden" onClick={() => handleNavigate('search')} aria-label="CF Tracker home">CF Tracker</button>
                   <div className="hidden items-center gap-3 sm:flex">
                     <div className="relative group">
                       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[rgb(var(--primary))] via-[rgb(var(--accent))] to-[rgb(var(--success))] flex items-center justify-center animate-pulse-slow group-hover:scale-110 transition-transform duration-300">
@@ -156,8 +175,8 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                   </nav>
                 </div>
 
-                <div className="relative flex min-w-0 max-w-xl flex-1 items-center justify-end gap-2 sm:gap-3">
-                  <form onSubmit={handleSearch} ref={searchRef} className="group relative flex h-11 min-w-0 max-w-md flex-1 items-center sm:h-[52px]">
+                <div className="flex h-16 min-w-0 max-w-xl flex-1 items-center justify-end gap-2 sm:gap-3 lg:relative lg:h-auto">
+                  <form onSubmit={handleSearch} ref={searchRef} className={cn('group flex h-11 min-w-0 flex-1 items-center lg:relative lg:h-[52px] lg:max-w-md', currentPage === 'search' ? 'hidden lg:flex' : 'max-lg:absolute max-lg:inset-x-4 max-lg:top-16 sm:max-lg:inset-x-6')}>
                     <div className="relative flex h-full w-full min-w-0 items-center">
                       <input
                         ref={searchInputRef}
@@ -175,8 +194,8 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                             handleSearch(e);
                           }
                         }}
-                        placeholder="Handle"
-                        className="w-full min-w-0 py-2.5 pl-3 pr-8 text-sm sm:py-3.5 sm:pl-4 sm:pr-14 bg-[rgb(var(--background))]/80 backdrop-blur-xl border border-[rgb(var(--card-border))]/50 focus:border-[rgb(var(--primary))]/50 focus:ring-2 focus:ring-[rgb(var(--primary))]/20 focus:ring-offset-0 rounded-2xl text-[rgb(var(--foreground))] placeholder-[rgb(var(--muted-foreground))] transition-[border-color,box-shadow,background-color] duration-300"
+                        placeholder="Search Codeforces handle"
+                        className="w-full min-w-0 py-2.5 pl-3 pr-18 text-base sm:py-3.5 sm:pl-4 sm:pr-18 sm:text-sm bg-[rgb(var(--background))]/80 backdrop-blur-xl border border-[rgb(var(--card-border))]/50 focus:border-[rgb(var(--primary))]/50 focus:ring-2 focus:ring-[rgb(var(--primary))]/20 focus:ring-offset-0 rounded-2xl text-[rgb(var(--foreground))] placeholder-[rgb(var(--muted-foreground))] transition-[border-color,box-shadow,background-color] duration-300"
                         disabled={isLoading}
                         aria-label="Search user"
                         autoComplete="off"
@@ -186,7 +205,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                           variant="ghost"
                           size="sm"
                           type="button"
-                          className="absolute! right-10 top-1/2 hidden h-9! w-9 -translate-y-1/2 p-0! sm:inline-flex"
+                          className="absolute right-10 top-1/2 size-9 min-h-0 -translate-y-1/2 p-0"
                           onClick={() => setSearchQuery('')}
                           magnetic={false}
                           aria-label="Clear search"
@@ -205,7 +224,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                   </form>
              
                   {/* Search results dropdown - rendered via portal to prevent layout shift */}
-                  {showSearchResults && searchQuery.length > 1 && searchInputRect && createPortal(
+                  {showSearchResults && trimmedQuery.length > 1 && searchInputRect && searchInputRect.width > 0 && createPortal(
                     <HolographicCard
                       variant="bordered"
                       intensity="subtle"
@@ -218,16 +237,16 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                         width: searchInputRect.width,
                       }}
                     >
-                      <div className="p-3 space-y-2">
-                        <p className="text-xs font-medium text-[rgb(var(--muted-foreground))] px-2 text-gradient-subtle">Suggestions</p>
-                        {['tourist', 'Benq', 'jiangly', 'Um_nik', 'ecnerwal', searchQuery].slice(0, 5).map((handle) => (
+                      <div id="header-search-results" className="space-y-2 p-3">
+                        <p className="px-2 text-xs font-medium text-[rgb(var(--muted-foreground))]">Open profile</p>
+                        {suggestedHandles.map((handle) => (
                           <button
                             key={handle}
                             onClick={() => { setSearchQuery(handle); onSearch(handle); setShowSearchResults(false); }}
                             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[rgb(var(--muted))] transition-all duration-200 text-left magnetic-lift"
                           >
                             <User className="w-4 h-4 text-[rgb(var(--muted-foreground))]" />
-                            <span className="font-mono text-sm text-gradient-brand">{handle}</span>
+                            <span className="min-w-0 wrap-anywhere font-mono text-sm">{handle}</span>
                             <ExternalLink className="w-3 h-3 text-[rgb(var(--muted-foreground))] ml-auto" />
                           </button>
                         ))}
@@ -244,7 +263,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                     <MagneticButton
                       variant="glass"
                       size="sm"
-                      className="h-11! w-11 shrink-0 p-0!"
+                      className="hidden size-11 shrink-0 p-0 sm:inline-flex"
                       onClick={toggleTheme}
                       magnetic
                       glow={false}
@@ -265,7 +284,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                     <>
                       <div ref={userMenuRef} className="relative">
                         <button
-                          className="gap-2 px-2 py-2 sm:px-4 hover:bg-[rgb(var(--muted))] inline-flex items-center justify-center font-semibold rounded-2xl transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 magnetic-lift"
+                          className="min-h-11 min-w-11 gap-2 px-2 py-2 sm:px-4 hover:bg-[rgb(var(--muted))] inline-flex items-center justify-center font-semibold rounded-2xl transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 magnetic-lift"
                           onClick={() => setShowUserMenu(!showUserMenu)}
                           aria-label="User menu"
                           aria-expanded={showUserMenu}
@@ -283,18 +302,18 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                           variant="elevated"
                           intensity="normal"
                           padding="none"
-                          className="fixed z-50 animate-in slide-in-right w-60 glass-premium"
+                          className="fixed z-50 max-h-[calc(100dvh_-_5rem)] w-60 max-w-[calc(100vw_-_2rem)] overflow-y-auto glass-premium"
                           interactive={false}
                           style={userMenuRect ? {
                             top: userMenuRect.bottom + 8,
                             right: window.innerWidth - userMenuRect.right,
                           } : {}}
                         >
-                          <div className="p-4 border-b border-[rgb(var(--card-border))]/50 bg-gradient-to-r from-[rgb(var(--primary))]/5 to-[rgb(var(--accent))]/5">
+                          <div id="header-profile-menu" className="p-4 border-b border-[rgb(var(--card-border))]/50 bg-gradient-to-r from-[rgb(var(--primary))]/5 to-[rgb(var(--accent))]/5">
                             <div className="flex items-center gap-3">
                               <Avatar src={user.avatar} name={user.handle} size="md" />
                               <div>
-                                <p className="font-semibold text-[rgb(var(--foreground))] text-gradient-brand">{user.handle}</p>
+                                <p className="wrap-anywhere font-semibold text-[rgb(var(--foreground))]">{user.handle}</p>
                                 <div className="flex items-center gap-2 mt-1">
                                   <RankBadge rating={user.rating} size="sm" />
                                   <p className="text-sm font-mono text-[rgb(var(--muted-foreground))]">{user.rating.toLocaleString()}</p>
@@ -302,7 +321,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                               </div>
                             </div>
                           </div>
-                          <div className="p-2 space-y-1">
+                          <div className="p-2 space-y-1" data-header-profile-actions>
                             <MagneticButton
                               variant="ghost"
                               size="sm"
@@ -366,8 +385,8 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
               </div>
 
               {showMobileMenu && (
-                <div className="lg:hidden animate-in slide-down border-t border-[rgb(var(--card-border))]/50 pt-4 mt-4">
-                  <nav className="flex flex-col gap-2">
+                <div className="border-t border-[rgb(var(--card-border))]/50 py-3 lg:hidden">
+                  <nav id="mobile-navigation" aria-label="Main navigation" className="grid grid-cols-2 gap-2">
                     {navItems.map((item) => {
                       const Icon = item.icon;
                       const isActive = currentPage === item.id;
@@ -376,7 +395,8 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
                           key={item.id}
                           variant={isActive ? 'premium' : 'outline'}
                           size="sm"
-                          className="w-full justify-start gap-3"
+                          className="min-h-11 w-full justify-start gap-2 px-3"
+                          aria-current={isActive ? 'page' : undefined}
                           onClick={() => handleNavigate(item.id)}
                           magnetic={!isActive}
                           glow={isActive}
