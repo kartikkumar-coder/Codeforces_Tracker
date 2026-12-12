@@ -108,6 +108,26 @@ describe('SubmissionCoverage', () => {
 });
 
 describe('Contest practice queue', () => {
+  it('reloads the account queue when the user returns to the tab', async () => {
+    const item: PracticeQueueItem = { contestId: 2001, index: 'C', name: 'Problem C', solved: false };
+    const read = vi.mocked(localStorage.getItem).mockReturnValue(null);
+    let server: PracticeQueueItem[] = [];
+    const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
+    const problems = vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
+    try {
+      render(<ContestPractice ratingHistory={[RATING]} contests={[ROUND]} handle="tourist" accountId="account-first" submissions={[]} />);
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      server = [item];
+      fireEvent(document, new Event('visibilitychange'));
+      await waitFor(() => expect(screen.getByRole('link', { name: /Problem C/ })).toBeInTheDocument());
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      list.mockRestore();
+      problems.mockRestore();
+      read.mockReset();
+    }
+  });
+
   it('imports a browser queue and synchronizes solved status across reloads', async () => {
     let server: PracticeQueueItem[] = [];
     const local: PracticeQueueItem = { contestId: 2001, index: 'C', name: 'Problem C', solved: false };
