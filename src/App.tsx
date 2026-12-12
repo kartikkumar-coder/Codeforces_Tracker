@@ -9,7 +9,7 @@ import { isPage, pageToPath, pathToPage, type Page } from '@/lib/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
 import { AppNotice } from '@/components/AppNotice';
 import { SubmissionCoverage } from '@/components/SubmissionCoverage';
-import { LatestContestReview } from '@/components/overview/LatestContestReview';
+import { ContestPractice } from '@/components/overview/ContestPractice';
 import {
   getBackendHealthSnapshot,
   subscribeBackendHealth,
@@ -68,6 +68,7 @@ const queryClient = new QueryClient({
 function AppContent() {
   const { atmosphere, effectiveMotion } = useTheme();
   const bootstrapAccount = useAccountStore((state) => state.bootstrapAccount);
+  const accountId = useAccountStore((state) => state.account?.id ?? null);
   const signOutAccount = useAccountStore((state) => state.signOut);
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
@@ -481,8 +482,10 @@ function AppContent() {
               <SubmissionCoverage submissions={submissionsAvailable ? submissions : null} />
             )}
             {activePage === 'overview' && currentUser && !isLoading && (
-              <LatestContestReview
+              <ContestPractice
                 key={currentUser.handle}
+                accountId={accountId}
+                handle={currentUser.handle}
                 ratingHistory={ratingHistory}
                 contests={contests}
                 submissions={submissionsAvailable ? submissions : null}

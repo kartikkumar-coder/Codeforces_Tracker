@@ -52,13 +52,14 @@ function loadDrafts(): SolutionDrafts {
   }
 }
 
-function saveDrafts(drafts: SolutionDrafts): void {
-  if (typeof window === 'undefined') return;
+function saveDrafts(drafts: SolutionDrafts): boolean {
+  if (typeof window === 'undefined') return false;
 
   try {
     window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts));
+    return true;
   } catch (error) {
-    if (error instanceof DOMException) return;
+    if (error instanceof DOMException) return false;
     throw error;
   }
 }
@@ -75,6 +76,7 @@ export function Problems({ submissions, stats }: ProblemsProps) {
   const [selectedProblemId, setSelectedProblemId] = useState('');
   const [selectedLanguage, setSelectedLanguage] = useState<SolutionLanguage>('cpp17');
   const [drafts, setDrafts] = useState<SolutionDrafts>(loadDrafts);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const explorer = useProblemsExplorer(submissions, stats);
   const activeProblemId = explorer.rows.some((row) => row.key === selectedProblemId)
     ? selectedProblemId
@@ -86,11 +88,9 @@ export function Problems({ submissions, stats }: ProblemsProps) {
   const handleDraftChange = (code: string) => {
     if (!activeDraftKey) return;
 
-    setDrafts((previousDrafts) => {
-      const nextDrafts = { ...previousDrafts, [activeDraftKey]: code };
-      saveDrafts(nextDrafts);
-      return nextDrafts;
-    });
+    const nextDrafts = { ...drafts, [activeDraftKey]: code };
+    setDrafts(nextDrafts);
+    setDraftSaveFailed(!saveDrafts(nextDrafts));
   };
 
   if (!submissions || !stats) {
@@ -268,9 +268,15 @@ export function Problems({ submissions, stats }: ProblemsProps) {
                     spellCheck={false}
                     className="input-field min-h-64 resize-y font-mono text-sm leading-6"
                   />
-                  <p className="mt-1.5 text-xs text-[rgb(var(--muted-foreground))]">
-                    Drafts are saved automatically in this browser for each problem and language.
-                  </p>
+                  {draftSaveFailed ? (
+                    <p role="alert" className="mt-1.5 text-xs text-[rgb(var(--destructive-text))]">
+                      The draft could not be saved to this browser. Copy your code before leaving the page.
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-[rgb(var(--muted-foreground))]">
+                      Drafts are saved automatically in this browser for each problem and language.
+                    </p>
+                  )}
                 </div>
               </div>
             )}

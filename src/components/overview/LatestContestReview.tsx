@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { DeltaChip } from '@/components/stats/DeltaChip';
 import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import type { CFContest, CFRatingChange, CFSubmission } from '@/types';
@@ -10,10 +11,18 @@ interface AttemptedProblem {
   solvedDuring: boolean;
 }
 
+export interface PracticeProblem {
+  contestId: number;
+  index: string;
+  name: string;
+}
+
 interface LatestContestReviewProps {
   ratingHistory: readonly CFRatingChange[];
   contests: readonly CFContest[];
   submissions: readonly CFSubmission[] | null;
+  practice?: { save: (problem: PracticeProblem) => void; isSaved: (problem: PracticeProblem) => boolean };
+  onSignInToPractice?: () => void;
 }
 
 function getContestAttempts(submissions: readonly CFSubmission[] | null, contest: CFContest | undefined) {
@@ -59,7 +68,7 @@ function getContestAttempts(submissions: readonly CFSubmission[] | null, contest
   return { problems, acceptedAfter, coversStart };
 }
 
-export function LatestContestReview({ ratingHistory, contests, submissions }: LatestContestReviewProps) {
+export function LatestContestReview({ ratingHistory, contests, submissions, practice, onSignInToPractice }: LatestContestReviewProps) {
   const latest = ratingHistory.reduce<CFRatingChange | undefined>(
     (newest, entry) => !newest || entry.ratingUpdateTimeSeconds >= newest.ratingUpdateTimeSeconds ? entry : newest,
     undefined
@@ -104,15 +113,19 @@ export function LatestContestReview({ ratingHistory, contests, submissions }: La
             ) : (
               <ul className="divide-y divide-[rgb(var(--card-border))]">
                 {attempts.problems.map(problem => {
+                  const upsolved = attempts.acceptedAfter.has(problem.index);
+                  const canSave = !problem.solvedDuring && !upsolved;
+                  const entry = { contestId: latest.contestId, index: problem.index, name: problem.name };
+                  const saved = practice?.isSaved(entry);
                   const outcome = problem.solvedDuring ? 'Solved during contest'
-                    : attempts.acceptedAfter.has(problem.index) ? 'Solved after contest' : 'No accepted submission found';
+                    : upsolved ? 'Solved after contest' : 'No accepted submission found';
                   return (
-                    <li key={problem.index}>
+                    <li key={problem.index} className="flex flex-wrap items-center justify-between gap-x-2 py-1">
                       <a
                         href={'https://codeforces.com/contest/' + latest.contestId + '/problem/' + encodeURIComponent(problem.index)}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-[rgb(var(--muted))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]"
+                        className="flex min-w-0 basis-40 grow items-center justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-[rgb(var(--muted))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]"
                       >
                         <span className="min-w-0">
                           <span className="block break-words text-sm font-medium text-[rgb(var(--foreground))]">{problem.index}. {problem.name}</span>
@@ -120,10 +133,28 @@ export function LatestContestReview({ ratingHistory, contests, submissions }: La
                         </span>
                         <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-[rgb(var(--muted-foreground))]" />
                       </a>
+                      {canSave && practice && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11"
+                          disabled={saved}
+                          aria-label={(saved ? 'Saved for practice: ' : 'Save for practice: ') + problem.name}
+                          onClick={() => practice.save(entry)}
+                        >
+                          {saved ? 'Saved' : 'Save for practice'}
+                        </Button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
+            )}
+            {onSignInToPractice && attempts.problems.some(problem => !problem.solvedDuring && !attempts.acceptedAfter.has(problem.index)) && (
+              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={onSignInToPractice}>
+                Sign in to save practice problems
+              </Button>
             )}
           </div>
         ) : (

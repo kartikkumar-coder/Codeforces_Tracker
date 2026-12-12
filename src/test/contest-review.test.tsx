@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { ContestPractice } from '@/components/overview/ContestPractice';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { SubmissionCoverage } from '@/components/SubmissionCoverage';
 import { LatestContestReview } from '@/components/overview/LatestContestReview';
 import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
@@ -102,5 +103,39 @@ describe('SubmissionCoverage', () => {
 
     rerender(<SubmissionCoverage submissions={[]} />);
     expect(screen.getByText(/no submissions are available/i)).toBeInTheDocument();
+  });
+});
+
+describe('Contest practice queue', () => {
+  it('saves a missed problem, restores it and remembers its accepted result', () => {
+    const storage = new Map<string, string>();
+    const read = vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+    const write = vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+    const missed = submission('C', 60, 'WRONG_ANSWER');
+    const review = { ratingHistory: [RATING], contests: [ROUND], handle: 'tourist' };
+    try {
+      const first = render(<ContestPractice {...review} accountId="account-first" submissions={[missed]} />);
+      expandReview();
+      fireEvent.click(screen.getByRole('button', { name: 'Save for practice: Problem C' }));
+      const queue = () => within(screen.getByRole('region', { name: 'Practice queue' }));
+      expect(queue().getByRole('link', { name: /Problem C/ })).toHaveAttribute('href', 'https://codeforces.com/contest/2001/problem/C');
+      expect(queue().getByText('To do')).toBeInTheDocument();
+      first.unmount();
+
+      const second = render(<ContestPractice {...review} accountId="account-first" submissions={[missed, submission('C', 140, 'OK')]} />);
+      expect(queue().getByText('Solved')).toBeInTheDocument();
+      second.unmount();
+
+      const third = render(<ContestPractice {...review} accountId="account-first" submissions={null} />);
+      expect(queue().getByText('Solved')).toBeInTheDocument();
+      third.rerender(<ContestPractice {...review} accountId="account-second" submissions={null} />);
+      expect(queue().queryByRole('link')).not.toBeInTheDocument();
+      third.rerender(<ContestPractice {...review} accountId="account-first" submissions={null} />);
+      fireEvent.click(queue().getByRole('button', { name: 'Remove Problem C from practice queue' }));
+      expect(queue().queryByRole('link')).not.toBeInTheDocument();
+    } finally {
+      read.mockReset();
+      write.mockReset();
+    }
   });
 });

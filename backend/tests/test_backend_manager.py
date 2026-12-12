@@ -1,8 +1,11 @@
-"""Regression tests for the Windows-compatible backend manager."""
+"""Regression tests for the backend manager."""
 import json
 import os
+import signal
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -171,15 +174,20 @@ def test_status_json_never_reports_a_dead_pid(
     assert exit_code == 1
 
 
+@pytest.mark.parametrize("platform", ["win32", "linux"])
 def test_stop_only_kills_the_recorded_pid(
     isolated_paths: Path,
     monkeypatch: pytest.MonkeyPatch,
+    platform: str,
 ) -> None:
-    """Stop terminates the PID written to the PID file and nothing else."""
+    """Stop targets the recorded backend using the platform's termination path."""
     recorded_pid = os.getpid()
+    process_group = recorded_pid + 1
     pid_file = isolated_paths / "backend.pid"
     pid_file.write_text(str(recorded_pid), encoding="utf-8")
     kill_commands: list[list[str]] = []
+    group_lookups: list[int] = []
+    group_signals: list[tuple[int, int]] = []
 
     def fake_run(
         command: list[str],
@@ -189,8 +197,19 @@ def test_stop_only_kills_the_recorded_pid(
         kill_commands.append(list(command))
         return subprocess.CompletedProcess(command, 0, "", "")
 
+    def fake_getpgid(pid: int) -> int:
+        group_lookups.append(pid)
+        return process_group
+
+    def fake_killpg(group: int, signum: int) -> None:
+        group_signals.append((group, signum))
+
+    monkeypatch.setattr(
+        backend_manager, "sys", SimpleNamespace(platform=platform, stdout=sys.stdout, stderr=sys.stderr)
+    )
     monkeypatch.setattr(backend_manager.subprocess, "run", fake_run)
-    monkeypatch.setattr(backend_manager.os, "killpg", lambda *args: None, raising=False)
+    monkeypatch.setattr(backend_manager.os, "getpgid", fake_getpgid, raising=False)
+    monkeypatch.setattr(backend_manager.os, "killpg", fake_killpg, raising=False)
     monkeypatch.setattr(backend_manager, "is_backend_process", lambda pid: True)
     monkeypatch.setattr(
         backend_manager,
@@ -201,11 +220,14 @@ def test_stop_only_kills_the_recorded_pid(
     manager = backend_manager.BackendManager()
 
     assert manager.stop() is True
-    assert len(kill_commands) == 1
-    assert str(recorded_pid) in kill_commands[0]
-    assert not any(
-        token.isdigit() and token != str(recorded_pid) for token in kill_commands[0]
-    )
+    if platform == "win32":
+        assert kill_commands == [[*backend_manager.TASKKILL_TREE_COMMAND, str(recorded_pid)]]
+        assert group_lookups == []
+        assert group_signals == []
+    else:
+        assert kill_commands == []
+        assert group_lookups == [recorded_pid]
+        assert group_signals == [(process_group, signal.SIGTERM)]
     assert not pid_file.exists()
 
 
@@ -247,10 +269,10 @@ def test_concurrent_starts_spawn_a_single_backend(
     spawned: list[int] = []
     first_start_holds_lock = threading.Event()
     second_start_attempted = threading.Event()
-    first_start_finished = threading.Event()
+    backend_is_healthy = threading.Event()
 
     def fake_probe() -> bool:
-        return first_start_finished.is_set()
+        return backend_is_healthy.is_set()
 
     def fake_spawn() -> backend_manager.SpawnedProcess:
         spawned.append(1)
@@ -258,7 +280,8 @@ def test_concurrent_starts_spawn_a_single_backend(
 
     def fake_wait_for_health(*args: object, **kwargs: object) -> bool:
         first_start_holds_lock.set()
-        second_start_attempted.wait(timeout=5.0)
+        assert second_start_attempted.wait(timeout=5.0)
+        backend_is_healthy.set()
         return True
 
     monkeypatch.setattr(backend_manager, "probe_health", fake_probe)
@@ -272,7 +295,6 @@ def test_concurrent_starts_spawn_a_single_backend(
 
     def run_first() -> None:
         results["first"] = first.start(timeout=1.0)
-        first_start_finished.set()
 
     def run_second() -> None:
         second_start_attempted.set()
