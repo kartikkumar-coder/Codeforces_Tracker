@@ -559,6 +559,8 @@ function AppContent() {
                 key={currentUser.handle}
                 accountId={accountId}
                 handle={currentUser.handle}
+                historyIncomplete={nextSubmissionOffset !== null || !submissionsAvailable}
+                onRefresh={() => void loadUserData(currentUser.handle)}
                 ratingHistory={ratingHistory}
                 contests={contests}
                 submissions={submissionsAvailable ? submissions : null}

@@ -14,6 +14,8 @@ type ContestProps = Pick<ComponentProps<typeof LatestContestReview>, 'ratingHist
 interface ContestPracticeProps extends ContestProps {
   accountId: string | null;
   handle: string;
+  historyIncomplete?: boolean;
+  onRefresh?: () => void;
 }
 
 const STORAGE_ERROR = 'This browser could not update your practice queue. Check your browser storage and try again.';
@@ -36,7 +38,7 @@ function readQueue(storageKey: string): QueueItem[] {
   return value;
 }
 
-function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageKey: string }) {
+function PracticeWorkspace({ storageKey, historyIncomplete, onRefresh, ...contest }: ContestProps & { storageKey: string; historyIncomplete?: boolean; onRefresh?: () => void }) {
   const [queue, setQueue] = useState(() => {
     try {
       return { items: readQueue(storageKey), error: null as string | null };
@@ -55,10 +57,13 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
   }, [contest.submissions]);
   const [recommendations, setRecommendations] = useState<CFProblem[]>([]);
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+  const [recommendationError, setRecommendationError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
     setRecommendationsLoading(true);
+    setRecommendationError(false);
     void cfApi.getProblems().then(({ problems }) => {
       if (!active) return;
       const solved = new Set(accepted);
@@ -69,15 +74,22 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
         && problem.rating >= Math.max(800, target - 200) && problem.rating <= target + 200
         && !solved.has(problemKey(problem.contestId, problem.index))
         && !queued.has(problemKey(problem.contestId, problem.index)));
-      candidates.sort((a, b) => Math.abs((a.rating ?? target) - target) - Math.abs((b.rating ?? target) - target));
+      const tagCounts = new Map<string, number>();
+      for (const submission of contest.submissions ?? []) {
+        if (submission.verdict !== 'OK') continue;
+        for (const tag of submission.problem.tags ?? []) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+      }
+      const topicScore = (problem: CFProblem) => Math.max(0, ...problem.tags.map(tag => tagCounts.get(tag) ?? 0));
+      candidates.sort((a, b) => Math.abs((a.rating ?? target) - target) - Math.abs((b.rating ?? target) - target)
+        || topicScore(b) - topicScore(a));
       setRecommendations(candidates.slice(0, 3));
     }).catch(() => {
-      if (active) setRecommendations([]);
+      if (active) { setRecommendations([]); setRecommendationError(true); }
     }).finally(() => {
       if (active) setRecommendationsLoading(false);
     });
     return () => { active = false; };
-  }, [accepted, contest.ratingHistory, queue.items]);
+  }, [accepted, contest.ratingHistory, contest.submissions, queue.items, retry]);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -135,7 +147,9 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Saved on this browser for this profile.</p>
         {queue.error && <p role="alert" className="mt-2 text-sm text-[rgb(var(--destructive-text))]">{queue.error}</p>}
         <h3 className="mt-5 font-medium">Recommended next</h3>
-        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Unsolved problems near your current rating.</p>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Problems near your current rating, with familiar topics preferred.</p>
+        {historyIncomplete && <p className="mt-1 text-sm">Older submissions are not loaded, so some suggestions may already be solved.</p>}
+        {recommendationError && <div role="alert" className="mt-2 text-sm">Could not load recommendations. <Button type="button" variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Try again</Button></div>}
         {recommendationsLoading ? <p className="mt-2 text-sm" role="status">Finding problems…</p> : (
           <ul className="mt-2 divide-y divide-[rgb(var(--card-border))]">
             {recommendations.map(problem => (
@@ -145,14 +159,19 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
                     href={`https://codeforces.com/contest/${problem.contestId}/problem/${encodeURIComponent(problem.index)}`}>
                     {problem.index}. {problem.name}
                   </a>
-                  <p className="text-sm text-[rgb(var(--muted-foreground))]">{problem.rating} rating · {problem.tags.slice(0, 2).join(', ')}</p>
+                  <p className="text-sm text-[rgb(var(--muted-foreground))]">Rating {problem.rating}, near your {contest.ratingHistory?.at(-1)?.newRating ?? 800} target.</p>
+                  <details className="text-sm text-[rgb(var(--muted-foreground))]">
+                    <summary>Show topics</summary>
+                    {problem.tags.join(', ') || 'No topics available'}
+                  </details>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
               </li>
             ))}
-            {!recommendationsLoading && recommendations.length === 0 && <li className="py-2 text-sm text-[rgb(var(--muted-foreground))]">No recommendations available right now.</li>}
+            {!recommendationsLoading && !recommendationError && recommendations.length === 0 && <li className="py-2 text-sm text-[rgb(var(--muted-foreground))]">No recommendations available right now.</li>}
           </ul>
         )}
+        {queue.items.length > 0 && onRefresh && <Button type="button" variant="outline" size="sm" onClick={onRefresh}>Refresh solved status</Button>}
         {queue.items.length === 0 ? (
           <p className="mt-3 text-sm text-[rgb(var(--muted-foreground))]">Save a missed problem from your latest contest to get started.</p>
         ) : (
@@ -192,9 +211,9 @@ function PracticeWorkspace({ storageKey, ...contest }: ContestProps & { storageK
   );
 }
 
-export function ContestPractice({ accountId, handle, ...contest }: ContestPracticeProps) {
+export function ContestPractice({ accountId, handle, historyIncomplete, onRefresh, ...contest }: ContestPracticeProps) {
   if (!accountId) return <LatestContestReview {...contest} onSignInToPractice={() => openAuthDialog()} />;
 
   const storageKey = 'cf-tracker-practice:' + encodeURIComponent(accountId) + ':' + encodeURIComponent(handle.toLowerCase());
-  return <PracticeWorkspace key={storageKey} storageKey={storageKey} {...contest} />;
+  return <PracticeWorkspace key={storageKey} storageKey={storageKey} historyIncomplete={historyIncomplete} onRefresh={onRefresh} {...contest} />;
 }
