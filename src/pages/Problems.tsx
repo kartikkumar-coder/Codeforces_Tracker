@@ -15,6 +15,53 @@ import { requestNavigation } from '@/lib/navigation';
 import type { Page } from '@/lib/navigation';
 
 const SOLVING_PAGE = 'solving' as Page;
+const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
+const SOLUTION_LANGUAGES = [
+  { value: 'cpp17', label: 'C++17' },
+  { value: 'python3', label: 'Python 3' },
+  { value: 'java17', label: 'Java 17' },
+] as const;
+
+type SolutionLanguage = (typeof SOLUTION_LANGUAGES)[number]['value'];
+type SolutionDrafts = Record<string, string>;
+
+function isSolutionLanguage(value: string): value is SolutionLanguage {
+  return SOLUTION_LANGUAGES.some((language) => language.value === value);
+}
+
+function getDraftKey(problemId: string, language: SolutionLanguage): string {
+  return JSON.stringify([problemId, language]);
+}
+
+function loadDrafts(): SolutionDrafts {
+  if (typeof window === 'undefined') return {};
+
+  try {
+    const storedDrafts = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!storedDrafts) return {};
+
+    const parsedDrafts: unknown = JSON.parse(storedDrafts);
+    if (!parsedDrafts || typeof parsedDrafts !== 'object' || Array.isArray(parsedDrafts)) return {};
+
+    return Object.fromEntries(
+      Object.entries(parsedDrafts).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof DOMException) return {};
+    throw error;
+  }
+}
+
+function saveDrafts(drafts: SolutionDrafts): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts));
+  } catch (error) {
+    if (error instanceof DOMException) return;
+    throw error;
+  }
+}
 
 interface ProblemsProps {
   submissions: CFSubmission[] | null;
@@ -25,7 +72,26 @@ export function Problems({ submissions, stats }: ProblemsProps) {
   const compact = useCompactLayout();
   const [preferredView, setViewMode] = useState<'table' | 'cards' | null>(null);
   const viewMode = preferredView ?? (compact ? 'cards' : 'table');
+  const [selectedProblemId, setSelectedProblemId] = useState('');
+  const [selectedLanguage, setSelectedLanguage] = useState<SolutionLanguage>('cpp17');
+  const [drafts, setDrafts] = useState<SolutionDrafts>(loadDrafts);
   const explorer = useProblemsExplorer(submissions, stats);
+  const activeProblemId = explorer.rows.some((row) => row.key === selectedProblemId)
+    ? selectedProblemId
+    : (explorer.rows[0]?.key ?? '');
+  const selectedProblem = explorer.rows.find((row) => row.key === activeProblemId)?.problem;
+  const activeDraftKey = activeProblemId ? getDraftKey(activeProblemId, selectedLanguage) : '';
+  const draft = activeDraftKey ? (drafts[activeDraftKey] ?? '') : '';
+
+  const handleDraftChange = (code: string) => {
+    if (!activeDraftKey) return;
+
+    setDrafts((previousDrafts) => {
+      const nextDrafts = { ...previousDrafts, [activeDraftKey]: code };
+      saveDrafts(nextDrafts);
+      return nextDrafts;
+    });
+  };
 
   if (!submissions || !stats) {
     return (
@@ -116,6 +182,100 @@ export function Problems({ submissions, stats }: ProblemsProps) {
           onTagsChange={explorer.setSelectedTags}
           onToggleTagDropdown={explorer.toggleTagDropdown}
         />
+
+        <Card padding="lg">
+          <CardHeader>
+            <CardTitle>Solution draft</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {explorer.rows.length === 0 ? (
+              <p className="text-sm text-[rgb(var(--muted-foreground))]">
+                No problems are available to edit.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="solution-problem"
+                      className="mb-1.5 block text-sm font-medium text-[rgb(var(--foreground))]"
+                    >
+                      Problem
+                    </label>
+                    <select
+                      id="solution-problem"
+                      value={activeProblemId}
+                      onChange={(event) => setSelectedProblemId(event.target.value)}
+                      className="input-field bg-[rgb(var(--background))]"
+                    >
+                      {explorer.rows.map((row) => (
+                        <option key={row.key} value={row.key}>
+                          {row.problem.contestId ?? 'Unknown contest'}{row.problem.index} - {row.problem.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="solution-language"
+                      className="mb-1.5 block text-sm font-medium text-[rgb(var(--foreground))]"
+                    >
+                      Language
+                    </label>
+                    <select
+                      id="solution-language"
+                      value={selectedLanguage}
+                      onChange={(event) => {
+                        if (isSolutionLanguage(event.target.value)) {
+                          setSelectedLanguage(event.target.value);
+                        }
+                      }}
+                      className="input-field bg-[rgb(var(--background))]"
+                    >
+                      {SOLUTION_LANGUAGES.map((language) => (
+                        <option key={language.value} value={language.value}>
+                          {language.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {selectedProblem && (
+                  <div className="rounded-xl border border-[rgb(var(--card-border))]/50 bg-[rgb(var(--muted))]/30 px-4 py-3">
+                    <p className="text-sm font-medium text-[rgb(var(--foreground))]">
+                      Problem {selectedProblem.index}: {selectedProblem.name}
+                    </p>
+                    <p className="mt-1 font-mono text-xs text-[rgb(var(--muted-foreground))]">
+                      {selectedProblem.contestId ?? 'Unknown contest'}{selectedProblem.index}
+                    </p>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="solution-code"
+                    className="mb-1.5 block text-sm font-medium text-[rgb(var(--foreground))]"
+                  >
+                    Solution code
+                  </label>
+                  <textarea
+                    id="solution-code"
+                    value={draft}
+                    onChange={(event) => handleDraftChange(event.target.value)}
+                    placeholder="Write your solution here..."
+                    spellCheck={false}
+                    className="input-field min-h-64 resize-y font-mono text-sm leading-6"
+                  />
+                  <p className="mt-1.5 text-xs text-[rgb(var(--muted-foreground))]">
+                    Drafts are saved automatically in this browser for each problem and language.
+                  </p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         <div className="grid gap-6">
           <Card className="lg:col-span-1" padding="lg">
