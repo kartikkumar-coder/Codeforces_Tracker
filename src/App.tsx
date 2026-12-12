@@ -561,6 +561,7 @@ function AppContent() {
                 handle={currentUser.handle}
                 historyIncomplete={nextSubmissionOffset !== null || !submissionsAvailable}
                 onRefresh={() => void loadUserData(currentUser.handle)}
+                currentStreak={submissionsAvailable ? stats?.streakData.currentStreak : undefined}
                 ratingHistory={ratingHistory}
                 contests={contests}
                 submissions={submissionsAvailable ? submissions : null}
