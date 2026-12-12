@@ -157,4 +157,14 @@ describe('Problems solution draft editor', () => {
     chooseLanguage('python3');
     expect(screen.getByLabelText('Solution code')).toHaveValue('python_draft = True');
   });
+
+  it('reports when the browser cannot save a draft while keeping the typed code available', () => {
+    renderProblems();
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => {
+      throw new DOMException('Storage is full', 'QuotaExceededError');
+    });
+    typeSolution('int example = 1;');
+    expect(screen.getByRole('alert')).toHaveTextContent('The draft could not be saved');
+    expect(screen.getByLabelText('Solution code')).toHaveValue('int example = 1;');
+  });
 });
