@@ -37,31 +37,35 @@ export function AccountControl() {
       <MagneticButton
         variant="outline"
         size="sm"
-        className="h-11 px-4"
+        className="h-11! w-11 shrink-0 gap-0! p-0! sm:w-auto sm:px-4!"
         magnetic={false}
         onClick={() => openAuthDialog()}
         aria-label="Sign in to your account"
       >
-        <UserRound className="w-4 h-4 mr-2" aria-hidden="true" />
-        Sign in
+        <span className="flex items-center gap-2">
+          <UserRound className="size-4 shrink-0" aria-hidden="true" />
+          <span className="hidden whitespace-nowrap sm:inline">Sign in</span>
+        </span>
       </MagneticButton>
     );
   }
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative shrink-0">
       <MagneticButton
         variant="outline"
         size="sm"
-        className="h-11 max-w-[220px] px-4"
+        className="h-11! w-11 max-w-[180px] gap-0! p-0! sm:w-auto sm:px-4!"
         magnetic={false}
         onClick={() => setMenuOpen((open) => !open)}
         aria-label={`Account menu for ${account.email}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
       >
-        <UserRound className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
-        <span className="truncate text-sm">{account.email}</span>
+        <span className="flex items-center gap-2">
+          <UserRound className="size-4 shrink-0" aria-hidden="true" />
+          <span className="hidden max-w-[120px] truncate text-sm sm:block">{account.email}</span>
+        </span>
       </MagneticButton>
 
       {menuOpen && (

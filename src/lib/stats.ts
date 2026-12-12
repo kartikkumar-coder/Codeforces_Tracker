@@ -1,5 +1,7 @@
 import type { CFRatingChange, CFSubmission, CFProblem, CFProblemStats } from '@/types';
 
+export const SUBMISSION_FETCH_LIMIT = 10_000;
+
 export function calculateProblemStats(submissions: CFSubmission[]): CFProblemStats {
   const acceptedSubmissions = submissions.filter(s => s.verdict === 'OK');
   const solvedProblems = new Map<string, CFSubmission>();

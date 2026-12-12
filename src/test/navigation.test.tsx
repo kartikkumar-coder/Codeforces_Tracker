@@ -194,6 +194,36 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it.each(['resolves', 'rejects'] as const)(
+    'keeps the newer profile when the old lookup %s late',
+    async (result) => {
+      restoreSavedHandle();
+      let finishOldLookup!: () => void;
+      vi.mocked(cfApi.getUserInfo).mockImplementation(handle => {
+        if (handle !== 'tourist') return Promise.resolve(makeUser(handle));
+        return new Promise((resolve, reject) => {
+          finishOldLookup = result === 'resolves'
+            ? () => resolve(makeUser(handle))
+            : () => reject(new Error('Late lookup error'));
+        });
+      });
+      vi.mocked(cfApi.getUserRatingHistory).mockImplementation(async handle => [makeRatingChange(handle)]);
+
+      renderApp();
+      await waitFor(() => expect(finishOldLookup).toBeTypeOf('function'));
+      fireEvent.click(screen.getByRole('button', { name: 'Search independent-user' }));
+
+      const overview = await screen.findByTestId('overview-page');
+      expect(overview).toHaveAttribute('data-handle', INDEPENDENT_HANDLE);
+
+      await act(async () => finishOldLookup());
+
+      expect(overview).toHaveAttribute('data-handle', INDEPENDENT_HANDLE);
+      expect(overview).toHaveAttribute('data-rating-handle', INDEPENDENT_HANDLE);
+      expect(screen.queryByText('Late lookup error')).not.toBeInTheDocument();
+    }
+  );
+
   it('renders the Heatmap page for a /heatmap deep link', async () => {
     window.history.replaceState({}, '', '/heatmap');
     restoreSavedHandle();
