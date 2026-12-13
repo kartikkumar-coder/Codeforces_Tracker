@@ -128,7 +128,7 @@ async def get_problem(
         problems_data = await cf_api_service.get_problemset()
         problems = problems_data.get("problems", [])
         problem = next(
-            (p for p in problems if p.contestId == contest_id and p.index == index),
+            (p for p in problems if p.get("contestId") == contest_id and p.get("index") == index),
             None,
         )
         if not problem:
@@ -149,12 +149,16 @@ async def get_problem_statement_route(
         problemset = await cf_api_service.get_problemset()
         problem = next(
             (item for item in problemset.get("problems", [])
-             if item.contestId == contest_id and item.index == index),
+             if item.get("contestId") == contest_id and item.get("index") == index),
             None,
         )
         if problem is None:
             raise HTTPException(status_code=404, detail="Problem not found")
-        statement = await get_problem_statement(contest_id, index, problem.name)
+        statement = await get_problem_statement(
+            contest_id,
+            index,
+            str(problem.get("name", f"Problem {contest_id}{index}")),
+        )
         return APIResponse(data=statement)
     except ProblemStatementError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
