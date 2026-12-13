@@ -21,6 +21,53 @@ function validSubmission(submission) {
   );
 }
 
+function validStatementRequest(message) {
+  return Boolean(
+    message
+    && Number.isSafeInteger(message.contestId)
+    && message.contestId > 0
+    && typeof message.index === 'string'
+    && /^[A-Z][0-9]{0,2}$/.test(message.index)
+    && REQUEST_ID_PATTERN.test(message.requestId || '')
+  );
+}
+
+async function isAllowedTrackerSender(sender) {
+  const { cfTrackerAllowedOrigin } = await chrome.storage.local.get('cfTrackerAllowedOrigin');
+  if (typeof cfTrackerAllowedOrigin !== 'string' || typeof sender.url !== 'string') return false;
+  try {
+    return new URL(sender.url).origin === cfTrackerAllowedOrigin;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchPublicStatement(contestId, index) {
+  const url = `https://codeforces.com/problemset/problem/${contestId}/${index}?locale=en`;
+  const response = await fetch(url, {
+    credentials: 'include',
+    headers: { Accept: 'text/html' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 404) throw new Error('That public Codeforces problem was not found.');
+  if (!response.ok) throw new Error(`Codeforces returned HTTP ${response.status} while loading the statement.`);
+
+  const finalHost = new URL(response.url).hostname.toLowerCase();
+  if (finalHost !== 'codeforces.com' && !finalHost.endsWith('.codeforces.com')) {
+    throw new Error('Codeforces redirected the statement request to an unexpected site.');
+  }
+  if (!response.headers.get('content-type')?.toLowerCase().includes('html')) {
+    throw new Error('Codeforces did not return an HTML problem statement.');
+  }
+  const html = await response.text();
+  if (html.length > 3_000_000) throw new Error('The Codeforces statement response is too large.');
+  if (!html.includes('problem-statement')) {
+    throw new Error('Codeforces did not return a readable public problem statement.');
+  }
+  return html;
+}
+
 async function notifyTracker(record, message) {
   if (!Number.isInteger(record.appTabId)) return;
   try {
@@ -55,8 +102,31 @@ async function fillReadyTab(tabId, requestId) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'probe') {
-    sendResponse({ ok: true });
+    sendResponse({ ok: true, capabilities: ['statement-fetch', 'submission'] });
     return false;
+  }
+
+  if (message?.type === 'fetch-problem-statement') {
+    if (!validStatementRequest(message)) {
+      sendResponse({ ok: false, error: 'The public statement request is invalid.' });
+      return false;
+    }
+    void (async () => {
+      if (!(await isAllowedTrackerSender(sender))) {
+        sendResponse({ ok: false, error: 'Enable the companion for this tracker site, then try again.' });
+        return;
+      }
+      try {
+        const html = await fetchPublicStatement(message.contestId, message.index);
+        sendResponse({ ok: true, html });
+      } catch (error) {
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : 'The Codeforces statement could not be fetched.',
+        });
+      }
+    })();
+    return true;
   }
 
   if (message?.type === 'codeforces-form-ready') {

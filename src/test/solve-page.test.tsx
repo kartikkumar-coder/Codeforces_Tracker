@@ -102,4 +102,39 @@ describe('in-site problem solver', () => {
     );
     expect(screen.queryByText('User not found. Please check the handle.')).not.toBeInTheDocument();
   });
+
+  it('loads and sanitizes the public statement through the companion when the Worker cannot fetch it', async () => {
+    vi.mocked(cfApi.getProblemStatement).mockRejectedValue(new ApiError({
+      kind: 'unreachable', message: 'Backend is unreachable.', status: 502,
+    }));
+    vi.mocked(extension.probeCodeforcesExtension).mockResolvedValue(true);
+    vi.spyOn(extension, 'fetchProblemStatementFromExtension').mockResolvedValue(`
+      <div class="problem-statement">
+        <div class="header"><div class="title">A. Browser fallback</div></div>
+        <div class="statement"><p>Use the browser session.</p></div>
+        <div class="sample-test">
+          <div class="input"><pre>1 2</pre></div>
+          <div class="output"><pre>3</pre></div>
+        </div>
+      </div>
+    `);
+    renderSolve();
+
+    expect(await screen.findByRole('heading', { name: 'Browser fallback' })).toBeInTheDocument();
+    expect(screen.getByText('Use the browser session.')).toBeInTheDocument();
+    expect(extension.fetchProblemStatementFromExtension).toHaveBeenCalledWith(1801, 'A', expect.any(AbortSignal));
+  });
+
+  it('explains how to load the statement when the Worker and companion are unavailable', async () => {
+    vi.mocked(cfApi.getProblemStatement).mockRejectedValue(new ApiError({
+      kind: 'unreachable', message: 'Backend is unreachable.', status: 502,
+    }));
+    const fetchStatement = vi.spyOn(extension, 'fetchProblemStatementFromExtension');
+    renderSolve();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Install or reload the Chrome/Edge companion, enable it for this tracker site, and reload the editor.'
+    );
+    expect(fetchStatement).not.toHaveBeenCalled();
+  });
 });

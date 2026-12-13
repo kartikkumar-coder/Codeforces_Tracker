@@ -7,7 +7,8 @@ import { Badge } from '@/components/ui/Badge';
 import { SolutionEditor, type SolutionLanguage } from '@/components/problems/SolutionEditor';
 import { cfApi } from '@/lib/api';
 import { ApiError } from '@/lib/apiError';
-import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
+import { fetchProblemStatementFromExtension, isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
+import { problemStatementFromHtml } from '@/lib/problemStatementFromHtml';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
 import type { SolveTarget } from '@/lib/navigation';
 
@@ -76,6 +77,41 @@ function testCases(samples: readonly { input: string; output: string }[], custom
   return [...sampleCases, ...customCases];
 }
 
+async function loadProblemStatement(target: SolveTarget, signal: AbortSignal) {
+  try {
+    return await cfApi.getProblemStatement(target.contestId, target.index, signal);
+  } catch (error) {
+    if (!(error instanceof ApiError) || !['server', 'unreachable', 'timeout'].includes(error.kind)) {
+      throw error;
+    }
+    if (!(await probeCodeforcesExtension())) {
+      throw new ApiError({
+        kind: 'unreachable',
+        status: error.status,
+        message: 'The server could not fetch this statement. Install or reload the Chrome/Edge companion, enable it for this tracker site, and reload the editor.',
+        cause: error,
+      });
+    }
+
+    try {
+      const html = await fetchProblemStatementFromExtension(target.contestId, target.index, signal);
+      return problemStatementFromHtml(html, target.contestId, target.index);
+    } catch (extensionError) {
+      if (extensionError instanceof DOMException && extensionError.name === 'AbortError') {
+        throw extensionError;
+      }
+      throw new ApiError({
+        kind: 'unreachable',
+        status: error.status,
+        message: extensionError instanceof Error
+          ? `The companion could not load this statement: ${extensionError.message}`
+          : 'The companion could not load this statement. Check its access to Codeforces and reload.',
+        cause: extensionError,
+      });
+    }
+  }
+}
+
 export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolveProps) {
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
@@ -92,7 +128,8 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
   const abortRunRef = useRef<AbortController | null>(null);
   const problemQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
-    queryFn: ({ signal }) => cfApi.getProblemStatement(target.contestId, target.index, signal),
+    queryFn: ({ signal }) => loadProblemStatement(target, signal),
+    retry: false,
     staleTime: 24 * 60 * 60 * 1000,
   });
 
@@ -287,7 +324,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                     <details className="rounded-xl border border-[rgb(var(--card-border))] px-3 py-2 text-xs text-[rgb(var(--muted-foreground))]">
                       <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Set up official submissions</summary>
                       <ol className="ml-4 mt-2 list-decimal space-y-1.5 leading-5">
-                        <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension in Chrome or Edge.</li>
+                        <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension, or click Reload for an existing install in Chrome or Edge.</li>
                         <li>Open the extension popup on this tracker page and allow access to this exact site.</li>
                         <li>Sign in to Codeforces in this browser, then refresh this page.</li>
                       </ol>
