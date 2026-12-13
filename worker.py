@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlencode
@@ -13,9 +12,9 @@ from uuid import uuid4
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from js import Date
+from js import Date, Object
 from js import fetch as js_fetch
-from pyodide.ffi import JsException
+from pyodide.ffi import JsException, to_js
 from starlette.responses import Response
 from workers import asgi
 from workers import DurableObject, Request as WorkerRequest, Response as WorkerResponse
@@ -47,6 +46,11 @@ from backend.services.pacer_state import (  # noqa: E402
     decode_pacer_state,
     encode_pacer_state,
     parse_pacer_command,
+)
+from backend.services.worker_upstream import (  # noqa: E402
+    STATEMENT_READER_HEADERS,
+    is_public_statement_reader_url,
+    is_public_statement_url,
 )
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from main import app  # noqa: E402
@@ -189,11 +193,7 @@ class GlobalPacer(DurableObject):
         runtime has no SSL socket support: only the runtime's own fetch can
         reach an HTTPS upstream.
         """
-        statement_match = re.fullmatch(
-            r"https://codeforces\.com/problemset/problem/[1-9][0-9]*/[A-Z][0-9]{0,2}",
-            ticket.endpoint,
-        )
-        if statement_match:
+        if is_public_statement_url(ticket.endpoint):
             if ticket.params:
                 return UpstreamResult(400, _failed_body("Invalid statement request")).encode()
             url = ticket.endpoint
@@ -204,7 +204,14 @@ class GlobalPacer(DurableObject):
         if ticket.params:
             url = f"{url}?{urlencode(ticket.params)}"
         try:
-            response = await js_fetch(url)
+            if is_public_statement_reader_url(url):
+                options = to_js(
+                    {"headers": STATEMENT_READER_HEADERS},
+                    dict_converter=Object.fromEntries,
+                )
+                response = await js_fetch(url, options)
+            else:
+                response = await js_fetch(url)
         except JsException:
             return UpstreamResult(502, _failed_body("Upstream request failed")).encode()
         raw_content_type = response.headers.get("content-type")

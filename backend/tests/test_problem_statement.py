@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import pytest
+import httpx
 
+from backend.services import problem_statement as problem_statement_service
 from backend.services.problem_statement import (
     ProblemStatementError,
     _parse_statement,
@@ -56,3 +58,113 @@ def test_statement_parser_keeps_only_https_codeforces_links() -> None:
 def test_statement_parser_rejects_documents_without_problem_markup() -> None:
     with pytest.raises(ProblemStatementError, match="readable public problem statement"):
         _parse_statement("<html><body>not a problem</body></html>", "https://codeforces.com/problemset/problem/1/A")
+
+
+@pytest.mark.anyio
+async def test_statement_fetch_uses_reader_fallback_when_codeforces_blocks_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = """
+    <div class="problem-statement">
+      <div class="header"><div class="title">A. Example</div></div>
+      <div class="statement"><p>Read n.</p></div>
+      <div class="sample-test">
+        <div class="input"><pre>3</pre></div>
+        <div class="output"><pre>3</pre></div>
+      </div>
+    </div>
+    """
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, str] | None]] = []
+
+        async def get(
+            self,
+            url: str,
+            headers: dict[str, str] | None = None,
+        ) -> httpx.Response:
+            self.calls.append((url, headers))
+            request = httpx.Request("GET", url)
+            if len(self.calls) == 1:
+                return httpx.Response(403, request=request, text="blocked")
+            return httpx.Response(
+                200,
+                request=request,
+                headers={"content-type": "text/plain; charset=utf-8"},
+                text=document,
+            )
+
+    client = FakeClient()
+
+    async def no_cache(_key: str) -> None:
+        return None
+
+    async def no_cache_set(_key: str, _value: object, *, ttl: int | None = None) -> None:
+        return None
+
+    async def get_client() -> FakeClient:
+        return client
+
+    class FakePacer:
+        async def acquire(self) -> None:
+            return None
+
+    monkeypatch.setattr(problem_statement_service.cache_service, "get", no_cache)
+    monkeypatch.setattr(problem_statement_service.cache_service, "get_expired", no_cache)
+    monkeypatch.setattr(problem_statement_service.cache_service, "set", no_cache_set)
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "pacer", FakePacer())
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "_get_client", get_client)
+
+    result = await problem_statement_service.get_problem_statement(2001, "A", "Example")
+
+    assert client.calls == [
+        ("https://codeforces.com/problemset/problem/2001/A", None),
+        (
+            "https://r.jina.ai/http://codeforces.com/problemset/problem/2001/A",
+            {"X-Respond-With": "html", "Accept": "text/html"},
+        ),
+    ]
+    assert "Read n." in result["statement_html"]
+    assert result["samples"] == [{"input": "3", "output": "3"}]
+    assert result["source_url"] == "https://codeforces.com/problemset/problem/2001/A"
+
+
+@pytest.mark.anyio
+async def test_statement_fetch_does_not_proxy_a_definitive_codeforces_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def get(self, url: str) -> httpx.Response:
+            self.calls += 1
+            return httpx.Response(
+                404,
+                request=httpx.Request("GET", url),
+                headers={"content-type": "text/html"},
+            )
+
+    client = FakeClient()
+
+    async def no_cache(_key: str) -> None:
+        return None
+
+    async def get_client() -> FakeClient:
+        return client
+
+    class FakePacer:
+        async def acquire(self) -> None:
+            return None
+
+    monkeypatch.setattr(problem_statement_service.cache_service, "get", no_cache)
+    monkeypatch.setattr(problem_statement_service.cache_service, "get_expired", no_cache)
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "pacer", FakePacer())
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "_get_client", get_client)
+
+    with pytest.raises(ProblemStatementError) as error:
+        await problem_statement_service.get_problem_statement(2001, "A", "Example")
+
+    assert error.value.status_code == 404
+    assert client.calls == 1

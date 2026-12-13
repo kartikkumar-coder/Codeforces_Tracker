@@ -13,6 +13,7 @@ import httpx
 
 from backend.services.cache import cache_service
 from backend.services.cf_api import cf_api_service
+from backend.services.worker_upstream import STATEMENT_READER_HEADERS
 
 STATEMENT_CACHE_TTL = 24 * 60 * 60
 _INDEX_PATTERN = re.compile(r"^[A-Z][0-9]{0,2}$")
@@ -189,32 +190,59 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
         return {**stale, "stale": True} if isinstance(stale, dict) else None
 
     source_url = f"https://codeforces.com/problemset/problem/{contest_id}/{index}"
+    reader_url = (
+        "https://r.jina.ai/http://codeforces.com/problemset/problem/"
+        f"{contest_id}/{index}"
+    )
     client = await cf_api_service._get_client()
     try:
         await cf_api_service.pacer.acquire()
         response = await client.get(source_url)
+        if response.status_code == 404:
+            raise ProblemStatementError("That problem was not found on Codeforces.", 404)
         response.raise_for_status()
+        if "html" not in response.headers.get("content-type", "").lower():
+            raise ProblemStatementError(
+                "Codeforces returned an unexpected statement response.", 502
+            )
+        statement_html, samples = _parse_statement(response.text, source_url)
+    except ProblemStatementError as error:
+        if error.status_code == 404:
+            raise
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 404:
             raise ProblemStatementError("That problem was not found on Codeforces.", 404) from error
-        if stale_response() is not None:
-            return stale_response() or {}
-        raise ProblemStatementError("Codeforces could not provide the statement right now.", 502) from error
-    except (httpx.TimeoutException, httpx.RequestError, TimeoutError) as error:
-        if stale_response() is not None:
-            return stale_response() or {}
-        raise ProblemStatementError("Codeforces could not provide the statement right now.", 502) from error
+    except (httpx.TimeoutException, httpx.RequestError, TimeoutError):
+        pass
+    else:
+        payload = {
+            "contest_id": contest_id,
+            "index": index,
+            "name": name,
+            "statement_html": statement_html,
+            "samples": samples,
+            "source_url": source_url,
+        }
+        await cache_service.set(cache_key, payload, ttl=STATEMENT_CACHE_TTL)
+        return payload
 
-    if "html" not in response.headers.get("content-type", "").lower():
-        if stale_response() is not None:
-            return stale_response() or {}
-        raise ProblemStatementError("Codeforces returned an unexpected statement response.", 502)
     try:
+        await cf_api_service.pacer.acquire()
+        response = await client.get(reader_url, headers=STATEMENT_READER_HEADERS)
+        response.raise_for_status()
         statement_html, samples = _parse_statement(response.text, source_url)
-    except ProblemStatementError:
+    except (
+        httpx.HTTPStatusError,
+        httpx.TimeoutException,
+        httpx.RequestError,
+        TimeoutError,
+        ProblemStatementError,
+    ) as error:
         if stale_response() is not None:
             return stale_response() or {}
-        raise
+        raise ProblemStatementError(
+            "Codeforces could not provide the statement right now.", 502
+        ) from error
     payload = {
         "contest_id": contest_id,
         "index": index,
