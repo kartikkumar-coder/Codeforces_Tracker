@@ -11,8 +11,11 @@ import pytest
 from backend.services import worker_upstream as worker_upstream_module
 from backend.services.pacer_state import UpstreamResult
 from backend.services.worker_upstream import (
+    STATEMENT_READER_HEADERS,
     WorkerUpstreamClient,
     WorkerUpstreamUnavailableError,
+    is_public_statement_reader_url,
+    is_public_statement_url,
 )
 from backend.storage.context import (
     DatabaseBinding,
@@ -39,7 +42,25 @@ def test_worker_upstream_preserves_full_statement_url_for_the_worker_allowlist()
     assert client._endpoint_for("https://codeforces.com/problemset/problem/2001/A") == (
         "https://codeforces.com/problemset/problem/2001/A"
     )
+    reader_url = "https://r.jina.ai/http://codeforces.com/problemset/problem/2001/A"
+    assert client._endpoint_for(reader_url) == reader_url
+    assert is_public_statement_url(reader_url)
+    assert is_public_statement_reader_url(reader_url)
+    assert not is_public_statement_url(
+        "https://r.jina.ai/http://codeforces.com.evil.test/problemset/problem/2001/A"
+    )
     assert client._endpoint_for(f"{API_BASE}/user.info") == "user.info"
+
+
+@pytest.mark.anyio
+async def test_custom_headers_are_restricted_to_the_statement_reader() -> None:
+    client = WorkerUpstreamClient(api_base=API_BASE)
+
+    with pytest.raises(ValueError, match="restricted to the statement reader"):
+        await client.get(
+            f"{API_BASE}/user.info",
+            headers=STATEMENT_READER_HEADERS,
+        )
 
 
 class FakeResponse(DurableObjectResponse):

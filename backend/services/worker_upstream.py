@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Mapping
 from typing import Final
@@ -33,6 +34,29 @@ from backend.storage.context import get_request_environment
 #: The address the Durable Object stub is called on. It is never resolved: the
 #: stub is addressed by name, and the URL only names the action.
 PACER_URL_PREFIX: Final = "https://pacer.invalid"
+STATEMENT_READER_HEADERS: Final = {
+    "X-Respond-With": "html",
+    "Accept": "text/html",
+}
+_CODEFORCES_STATEMENT_URL = re.compile(
+    r"https://codeforces\.com/problemset/problem/[1-9][0-9]*/[A-Z][0-9]{0,2}"
+)
+_READER_STATEMENT_URL = re.compile(
+    r"https://r\.jina\.ai/http://codeforces\.com/problemset/problem/[1-9][0-9]*/[A-Z][0-9]{0,2}"
+)
+
+
+def is_public_statement_url(url: str) -> bool:
+    """Allow only exact public Codeforces statement URLs and their Reader proxy."""
+    return bool(
+        _CODEFORCES_STATEMENT_URL.fullmatch(url)
+        or _READER_STATEMENT_URL.fullmatch(url)
+    )
+
+
+def is_public_statement_reader_url(url: str) -> bool:
+    """Report whether a URL is the narrowly scoped public statement fallback."""
+    return bool(_READER_STATEMENT_URL.fullmatch(url))
 
 
 class WorkerUpstreamUnavailableError(RuntimeError):
@@ -66,7 +90,7 @@ class WorkerUpstreamClient:
         prefix = f"{self._api_base}/"
         if url.startswith(prefix):
             return url[len(prefix) :]
-        if url.startswith("https://codeforces.com/problemset/problem/"):
+        if is_public_statement_url(url):
             return url
         return url
 
@@ -89,8 +113,19 @@ class WorkerUpstreamClient:
         self,
         url: str,
         params: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         """Run one upstream request through the global object and answer it."""
+        if headers is not None:
+            normalized_headers = {key.lower(): value for key, value in headers.items()}
+            expected_headers = {
+                key.lower(): value for key, value in STATEMENT_READER_HEADERS.items()
+            }
+            if (
+                not is_public_statement_reader_url(url)
+                or normalized_headers != expected_headers
+            ):
+                raise ValueError("custom upstream headers are restricted to the statement reader")
         endpoint = self._endpoint_for(url)
         ticket_id = uuid4().hex
         await self._call(
@@ -135,6 +170,9 @@ class WorkerUpstreamClient:
 
 __all__ = [
     "PACER_URL_PREFIX",
+    "STATEMENT_READER_HEADERS",
     "WorkerUpstreamClient",
     "WorkerUpstreamUnavailableError",
+    "is_public_statement_reader_url",
+    "is_public_statement_url",
 ]
