@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { SolutionEditor, type SolutionLanguage } from '@/components/problems/SolutionEditor';
 import { cfApi } from '@/lib/api';
+import { ApiError } from '@/lib/apiError';
 import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
 import type { SolveTarget } from '@/lib/navigation';
@@ -222,7 +223,9 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
       </div>
 
       {problemQuery.isPending && <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Loading the public Codeforces statement…</div>}
-      {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">{problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</div>}
+      {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">{problemQuery.error instanceof ApiError && problemQuery.error.status === 404
+        ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
+        : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</div>}
 
       {problemQuery.data && (
         <>

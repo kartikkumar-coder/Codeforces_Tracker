@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from './setup';
 import { Solve } from '@/pages/Solve';
 import { cfApi } from '@/lib/api';
+import { ApiError } from '@/lib/apiError';
 import * as extension from '@/lib/codeforcesExtension';
 import * as runner from '@/lib/solutionRunner';
 import type { ProblemStatement } from '@/types';
@@ -88,5 +89,17 @@ describe('in-site problem solver', () => {
     expect(run.mock.calls[0][0]).toBe('cpp17');
     expect(run.mock.calls[0][1]).toBe('int main() { return 0; }');
     expect(run.mock.calls[0][2]).toEqual([{ id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n' }]);
+  });
+
+  it('shows a problem-specific message for a missing public statement', async () => {
+    vi.mocked(cfApi.getProblemStatement).mockRejectedValue(new ApiError({
+      kind: 'not-found', message: 'User not found. Please check the handle.', status: 404,
+    }));
+    renderSolve();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The public statement for 1801A was not found. Check that this is a standard public Codeforces problem.'
+    );
+    expect(screen.queryByText('User not found. Please check the handle.')).not.toBeInTheDocument();
   });
 });
