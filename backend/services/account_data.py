@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from backend.config import get_settings
 from backend.storage import (
@@ -145,6 +145,11 @@ class PracticeItem(BaseModel):
     solved: bool = False
     savedAt: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     solvedAt: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @field_validator("index", "name", mode="before")
+    @classmethod
+    def trim_text_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class PracticeItems(BaseModel):

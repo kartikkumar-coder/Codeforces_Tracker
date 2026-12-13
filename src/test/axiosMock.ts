@@ -19,6 +19,7 @@ export interface MockRequest {
 export interface MockResponse {
   status: number;
   data: unknown;
+  headers?: Record<string, unknown>;
 }
 
 export interface AxiosMockState {
@@ -63,7 +64,7 @@ export function createAxiosMock(): AxiosMock {
       data: result.data,
       status: result.status,
       statusText: result.status === 200 ? 'OK' : 'Error',
-      headers: {},
+      headers: result.headers ?? {},
       config: merged,
     };
 

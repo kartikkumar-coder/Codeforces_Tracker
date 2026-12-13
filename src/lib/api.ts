@@ -21,6 +21,7 @@ import type {
   CFRatingChange,
   CFContest,
   CFProblem,
+  ProblemStatement,
   APIResponse,
   BackendUserStatsResponse,
   BackendHealthResponse,
@@ -145,6 +146,7 @@ class CFApi {
   private readonly CACHE_DURATION: number;
   private readonly CACHE_MAX_ENTRIES: number;
   private inflightRequests: Map<string, Promise<unknown>> = new Map();
+  private readonly staleProfileResources = new Map<string, Set<'profile' | 'rating' | 'submissions'>>();
 
   constructor(config: Partial<CFApiConfig> = {}) {
     this.CACHE_DURATION = config.cacheDuration ?? 5 * 60 * 1000;
@@ -167,7 +169,14 @@ class CFApi {
     );
 
     this.client.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        const match = (response.config.url ?? '').match(/^\/user\/([^/]+)(?:\/(rating|submissions))?$/);
+        if (match?.[1]) {
+          const resource = match[2] === 'rating' || match[2] === 'submissions' ? match[2] : 'profile';
+          this.recordProfileResponse(decodeURIComponent(match[1]), resource, response.headers['x-cf-stale']);
+        }
+        return response;
+      },
       (error: AxiosError) => {
         if (isCancellation(error)) throw error;
         if (error.response?.status === 401) {
@@ -176,6 +185,27 @@ class CFApi {
         throw toApiError(error);
       }
     );
+  }
+
+  clearProfileFreshness(handle: string): void {
+    this.staleProfileResources.delete(handle.trim().toLowerCase());
+  }
+
+  hasStaleProfileData(handle: string): boolean {
+    return (this.staleProfileResources.get(handle.trim().toLowerCase())?.size ?? 0) > 0;
+  }
+
+  private recordProfileResponse(
+    handle: string,
+    resource: 'profile' | 'rating' | 'submissions',
+    staleHeader: unknown
+  ): void {
+    const key = handle.trim().toLowerCase();
+    const resources = this.staleProfileResources.get(key) ?? new Set<'profile' | 'rating' | 'submissions'>();
+    if (String(staleHeader ?? '') === '1') resources.add(resource);
+    else resources.delete(resource);
+    if (resources.size > 0) this.staleProfileResources.set(key, resources);
+    else this.staleProfileResources.delete(key);
   }
 
   private getCacheKey(method: string, url: string, params: Record<string, unknown>): string {
@@ -387,9 +417,9 @@ class CFApi {
     }
   }
 
-  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT, from = 1): Promise<CFSubmission[]> {
+  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT, from = 1, fresh = false): Promise<CFSubmission[]> {
     const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, {
-      params: from === 1 ? { count } : { count, from },
+      params: { ...(from === 1 ? { count } : { count, from }), ...(fresh ? { fresh: true } : {}) },
     });
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
@@ -704,6 +734,10 @@ class CFApi {
 
   async getProblem(contestId: number, index: string): Promise<CFProblem> {
     return this.request<CFProblem>(`/general/problems/${contestId}/${index}`);
+  }
+
+  async getProblemStatement(contestId: number, index: string, signal?: AbortSignal): Promise<ProblemStatement> {
+    return this.request<ProblemStatement>(`/general/problems/${contestId}/${index}/statement`, {}, signal);
   }
 
   async getHealth(): Promise<BackendHealthResponse> {

@@ -7,6 +7,7 @@ export type {
   FriendMutationResponse,
   FriendRemovalResponse,
   CFProblem,
+  ProblemStatement,
   CFSubmission,
   CFContest,
   CFRatingChange,

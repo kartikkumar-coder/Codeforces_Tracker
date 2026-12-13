@@ -10,6 +10,8 @@ import type { CFSubmission, CFRatingChange, CFUser } from '@/types';
 vi.mock('@/lib/api', () => ({
   cfApi: {
     clearCache: vi.fn(),
+    clearProfileFreshness: vi.fn(),
+    hasStaleProfileData: vi.fn(() => false),
     getContests: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),
@@ -64,6 +66,12 @@ vi.mock('@/pages/Problems', () => ({
       data-testid="problems-page"
       data-submission-handle={submissions?.[0]?.author.members[0]?.handle ?? ''}
     />
+  ),
+}));
+
+vi.mock('@/pages/Solve', () => ({
+  Solve: ({ target }: { target: { contestId: number; index: string } }) => (
+    <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`} />
   ),
 }));
 
@@ -349,6 +357,16 @@ describe('history routing', () => {
 
     expect(await screen.findByTestId('consistency-page')).toBeInTheDocument();
     await waitFor(() => expect(window.location.pathname).toBe('/consistency'));
+  });
+
+  it('preserves an in-site solver deep link while restoring the saved Codeforces profile', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A');
+    restoreSavedHandle();
+
+    renderApp();
+
+    expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-problem', '1801A');
+    expect(window.location.pathname).toBe('/solve/1801/A');
   });
 
   it('falls back to Search for a protected family route without a current user', async () => {

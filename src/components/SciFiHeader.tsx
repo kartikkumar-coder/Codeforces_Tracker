@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Menu, X, Sun, Moon, User, Users, Settings, Trophy, BarChart2, Calendar, Flame, Zap, Target, Activity, ExternalLink, ChevronRight } from 'lucide-react';
+import { Search, Menu, X, Sun, Moon, User, Users, Settings, Trophy, BarChart2, Calendar, Flame, Zap, Target, Activity, ExternalLink, ChevronRight, ClipboardCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MagneticButton } from './MagneticButton';
 import { HolographicCard } from './HolographicCard';
@@ -24,6 +24,7 @@ const navItems = [
   { id: 'overview', label: 'Standing', icon: BarChart2, desc: 'Standing: rating & rank summary' },
   { id: 'solving', label: 'Solving', icon: Target, desc: 'Solving: problems, tags & languages' },
   { id: 'consistency', label: 'Consistency', icon: Activity, desc: 'Consistency: streaks & activity rhythm' },
+  { id: 'practice', label: 'Practice', icon: ClipboardCheck, desc: 'Personalized problems and saved practice' },
   { id: 'problems', label: 'Problems', icon: Trophy, desc: 'Solved & attempted problems' },
   { id: 'contests', label: 'Contests', icon: Calendar, desc: 'Contest history & performance' },
   { id: 'heatmap', label: 'Activity', icon: Flame, desc: 'Submission heatmap calendar' },

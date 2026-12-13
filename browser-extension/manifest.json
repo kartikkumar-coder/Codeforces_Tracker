@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "CF Tracker Codeforces Companion",
+  "version": "1.0.0",
+  "description": "Submit solutions through the Codeforces session already open in Chrome or Edge.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://codeforces.com/contest/*", "https://codeforces.com/contestSubmission/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "service-worker.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Enable CF Tracker on this site" },
+  "content_scripts": [
+    {
+      "matches": ["https://codeforces.com/contest/*", "https://codeforces.com/contestSubmission/*"],
+      "js": ["codeforces-submit.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

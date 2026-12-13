@@ -69,6 +69,16 @@ export interface CFProblem {
   tags: string[];
 }
 
+export interface ProblemStatement {
+  contest_id: number;
+  index: string;
+  name: string;
+  statement_html: string;
+  samples: Array<{ input: string; output: string }>;
+  source_url: string;
+  stale?: boolean;
+}
+
 export interface CFSubmission {
   id: number;
   contestId?: number | null;

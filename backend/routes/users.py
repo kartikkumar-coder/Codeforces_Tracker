@@ -92,10 +92,11 @@ async def get_submissions(
     handle: str = Path(..., description="Codeforces handle", min_length=1, max_length=24),
     count: int = Query(1000, ge=1, le=10000, description="Number of submissions to fetch"),
     from_page: int = Query(1, ge=1, alias="from", description="Starting page"),
+    fresh: bool = Query(False, description="Bypass the submission cache once after an official submit"),
 ) -> APIResponse[List[CFSubmission]]:
     """Get user submissions."""
     try:
-        submissions = await cf_api_service.get_user_submissions(handle, count, from_page)
+        submissions = await cf_api_service.get_user_submissions(handle, count, from_page, fresh=fresh)
         _apply_cache_headers(response)
         return APIResponse(data=submissions)
     except CodeforcesAPIError as e:

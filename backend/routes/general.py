@@ -15,6 +15,7 @@ from backend.models import (
     HealthCheckResponse,
 )
 from backend.config import get_settings
+from backend.services.problem_statement import ProblemStatementError, get_problem_statement
 
 router = APIRouter(prefix="/general", tags=["general"])
 
@@ -136,6 +137,29 @@ async def get_problem(
         return APIResponse(data=problem)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
+
+
+@router.get("/problems/{contest_id}/{index}/statement", response_model=APIResponse[dict])
+async def get_problem_statement_route(
+    contest_id: int = Path(..., ge=1, description="Contest ID"),
+    index: str = Path(..., min_length=1, max_length=3, description="Problem index"),
+) -> APIResponse[dict]:
+    """Return a sanitized public statement and public sample tests."""
+    try:
+        problemset = await cf_api_service.get_problemset()
+        problem = next(
+            (item for item in problemset.get("problems", [])
+             if item.contestId == contest_id and item.index == index),
+            None,
+        )
+        if problem is None:
+            raise HTTPException(status_code=404, detail="Problem not found")
+        statement = await get_problem_statement(contest_id, index, problem.name)
+        return APIResponse(data=statement)
+    except ProblemStatementError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    except CodeforcesAPIError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.args[0]) from error
 
 
 @router.get(

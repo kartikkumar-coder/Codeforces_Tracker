@@ -15,6 +15,8 @@ import type { CFUser } from '@/types';
 vi.mock('@/lib/api', () => ({
   cfApi: {
     clearCache: vi.fn(),
+    clearProfileFreshness: vi.fn(),
+    hasStaleProfileData: vi.fn(() => false),
     getContests: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),
