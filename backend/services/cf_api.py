@@ -108,6 +108,7 @@ class CodeforcesAPIService:
         endpoint: str,
         params: Optional[Dict[str, Any]] = None,
         use_cache: bool = True,
+        force_refresh: bool = False,
     ) -> Any:
         """Make request to Codeforces API with caching and a stale fallback.
 
@@ -120,7 +121,7 @@ class CodeforcesAPIService:
         cache_key = self._build_cache_key(endpoint, params)
 
         # Check cache first
-        if use_cache:
+        if use_cache and not force_refresh:
             cached = await cache_service.get(cache_key)
             if cached is not None:
                 logger.debug(f"Cache hit for {endpoint}")
@@ -372,13 +373,18 @@ class CodeforcesAPIService:
         handle: str,
         count: int = 10000,
         from_page: int = 1,
+        fresh: bool = False,
     ) -> List[CFSubmission]:
-        """Get user submissions."""
-        result = await self._request("user.status", {
+        """Get submissions, optionally bypassing cache after an official submit."""
+        params = {
             "handle": handle,
             "from": from_page,
             "count": min(count, 10000),
-        })
+        }
+        if fresh:
+            result = await self._request("user.status", params, force_refresh=True)
+        else:
+            result = await self._request("user.status", params)
         return [CFSubmission.model_validate(s) for s in result]
 
     async def get_contests(self, gym: bool = False) -> List[CFContest]:

@@ -4,6 +4,7 @@ import type { CFProblem } from '@/types';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { Button } from '@/components/ui/Button';
 import { LatestContestReview, type PracticeProblem } from './LatestContestReview';
+import { requestSolveNavigation, solvePath } from '@/lib/navigation';
 
 interface QueueItem extends PracticeProblem {
   solved: boolean;
@@ -25,6 +26,12 @@ const STORAGE_ERROR = 'This browser could not update your practice queue. Check 
 
 function problemKey(contestId: number, index: string): string {
   return contestId + '/' + index;
+}
+
+function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number, index: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  requestSolveNavigation(contestId, index);
 }
 
 function isQueueItem(value: unknown): value is QueueItem {
@@ -56,7 +63,12 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     try { setLocalItems(readQueue(storageKey)); }
     catch { setQueue(current => ({ ...current, error: STORAGE_ERROR })); }
     void cfApi.listPractice(handle).then(items => {
-      if (active) setQueue(current => ({ ...current, items }));
+      if (!active) return;
+      if (!Array.isArray(items) || !items.every(isQueueItem)) {
+        setQueue(current => ({ ...current, items: [], error: 'The server returned invalid practice queue data. Reload to try again.' }));
+        return;
+      }
+      setQueue(current => ({ ...current, items, error: null }));
     }).catch(() => {
       if (active) setQueue(current => ({ ...current, error: 'Could not load your practice queue. Try again.' }));
     }).finally(() => { if (active) setLoadingQueue(false); });
@@ -115,7 +127,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
         if (submission.verdict !== 'OK') continue;
         for (const tag of submission.problem.tags ?? []) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
       }
-      const topicScore = (problem: CFProblem) => Math.max(0, ...problem.tags.map(tag => tagCounts.get(tag) ?? 0));
+      const topicScore = (problem: CFProblem) => Math.max(0, ...(problem.tags ?? []).map(tag => tagCounts.get(tag) ?? 0));
       candidates.sort((a, b) => Math.abs((a.rating ?? target) - target) - Math.abs((b.rating ?? target) - target)
         || topicScore(b) - topicScore(a));
       setRecommendations(candidates.slice(0, 3));
@@ -222,13 +234,14 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
               <li key={problemKey(problem.contestId!, problem.index)} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div>
                   <a className="font-medium underline underline-offset-4" target="_blank" rel="noreferrer"
-                    href={`https://codeforces.com/contest/${problem.contestId}/problem/${encodeURIComponent(problem.index)}`}>
+                    href={solvePath(problem.contestId!, problem.index)}
+                    onClick={event => openSolver(event, problem.contestId!, problem.index)}>
                     {problem.index}. {problem.name}
                   </a>
                   <p className="text-sm text-[rgb(var(--muted-foreground))]">Rating {problem.rating}, near your {contest.ratingHistory?.at(-1)?.newRating ?? 800} target.</p>
                   <details className="text-sm text-[rgb(var(--muted-foreground))]">
                     <summary>Show topics</summary>
-                    {problem.tags.join(', ') || 'No topics available'}
+                    {(problem.tags ?? []).join(', ') || 'No topics available'}
                   </details>
                 </div>
                 <Button variant="outline" size="sm" disabled={busy || loadingQueue} onClick={() => void saveProblem({ contestId: problem.contestId!, index: problem.index, name: problem.name })}>Add to queue</Button>
@@ -249,7 +262,8 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
                 <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <div className="min-w-0">
                     <a
-                      href={'https://codeforces.com/contest/' + item.contestId + '/problem/' + encodeURIComponent(item.index)}
+                      href={solvePath(item.contestId, item.index)}
+                      onClick={event => openSolver(event, item.contestId, item.index)}
                       className="block wrap-anywhere font-medium underline underline-offset-4"
                       target="_blank"
                       rel="noreferrer"

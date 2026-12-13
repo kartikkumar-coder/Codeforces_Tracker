@@ -2,11 +2,18 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
+import { requestSolveNavigation, solvePath } from '@/lib/navigation';
 import { getRatingColor, getVerdictColor, getVerdictColorAlpha } from '@/lib/palette';
 import type { ProblemRow } from './types';
 
 export interface ProblemsCardsProps {
   readonly rows: readonly ProblemRow[];
+}
+
+function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number | undefined, index: string) {
+  if (contestId === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  requestSolveNavigation(contestId, index);
 }
 
 export function ProblemsCards({ rows }: ProblemsCardsProps) {
@@ -39,7 +46,8 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
             </Badge>
           </div>
           <a
-            href={`https://codeforces.com/problemset/problem/${problem.contestId}/${problem.index}`}
+            href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index)}
+            onClick={(event) => openSolver(event, problem.contestId, problem.index)}
             target="_blank"
             rel="noopener noreferrer"
             className="font-medium text-[rgb(var(--foreground))] hover:text-primary-400 transition-colors wrap-anywhere mb-3 block"

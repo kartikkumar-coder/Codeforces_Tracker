@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { renderWithProviders } from './setup';
+import { Solve } from '@/pages/Solve';
+import { cfApi } from '@/lib/api';
+import * as extension from '@/lib/codeforcesExtension';
+import * as runner from '@/lib/solutionRunner';
+import type { ProblemStatement } from '@/types';
+
+vi.mock('@/components/problems/SolutionEditor', () => ({
+  SolutionEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+    <textarea aria-label="Solution code" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
+}));
+
+const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
+const TARGET = { contestId: 1801, index: 'A' };
+const statement: ProblemStatement = {
+  contest_id: 1801,
+  index: 'A',
+  name: 'First Problem',
+  statement_html: '<p>Read two integers.</p>',
+  samples: [{ input: '1 2\n', output: '3\n' }],
+  source_url: 'https://codeforces.com/problemset/problem/1801/A',
+};
+
+function renderSolve() {
+  return renderWithProviders(<Solve target={TARGET} handle="tourist" onBack={vi.fn()} onRefreshSubmissions={vi.fn()} />);
+}
+
+function lastStoredValue(key: string): string | undefined {
+  return vi.mocked(localStorage.setItem).mock.calls.filter(([storedKey]) => storedKey === key).at(-1)?.[1];
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  const values = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation((key) => values.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { values.set(key, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation((key) => { values.delete(key); });
+  vi.mocked(localStorage.clear).mockImplementation(() => { values.clear(); });
+  vi.spyOn(cfApi, 'getProblemStatement').mockResolvedValue(statement);
+  vi.spyOn(extension, 'probeCodeforcesExtension').mockResolvedValue(false);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe('in-site problem solver', () => {
+  it('shows the statement and stores independent drafts for each language', async () => {
+    renderSolve();
+    expect(await screen.findByRole('heading', { name: 'First Problem' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'int answer = 3;' } });
+    const draftsAfterCpp = JSON.parse(lastStoredValue(DRAFT_STORAGE_KEY) ?? '{}') as Record<string, string>;
+    expect(draftsAfterCpp[JSON.stringify(['1801-A', 'cpp17'])]).toBe('int answer = 3;');
+
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'python3' } });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'print(1 + 2)' } });
+    const drafts = JSON.parse(lastStoredValue(DRAFT_STORAGE_KEY) ?? '{}') as Record<string, string>;
+    expect(drafts[JSON.stringify(['1801-A', 'cpp17'])]).toBe('int answer = 3;');
+    expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(1 + 2)');
+  });
+
+  it('passes public sample cases to the in-browser runner', async () => {
+    const run = vi.spyOn(runner, 'runLocalTests').mockResolvedValue([]);
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'int main() { return 0; }' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+      await Promise.resolve();
+    });
+    expect(run.mock.calls[0][0]).toBe('cpp17');
+    expect(run.mock.calls[0][1]).toBe('int main() { return 0; }');
+    expect(run.mock.calls[0][2]).toEqual([{ id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n' }]);
+  });
+});

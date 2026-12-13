@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlencode
@@ -188,7 +189,18 @@ class GlobalPacer(DurableObject):
         runtime has no SSL socket support: only the runtime's own fetch can
         reach an HTTPS upstream.
         """
-        url = f"{self._api_base}/{ticket.endpoint}"
+        statement_match = re.fullmatch(
+            r"https://codeforces\.com/problemset/problem/[1-9][0-9]*/[A-Z][0-9]{0,2}",
+            ticket.endpoint,
+        )
+        if statement_match:
+            if ticket.params:
+                return UpstreamResult(400, _failed_body("Invalid statement request")).encode()
+            url = ticket.endpoint
+        elif ticket.endpoint.startswith("https://"):
+            return UpstreamResult(400, _failed_body("Unsupported upstream URL")).encode()
+        else:
+            url = f"{self._api_base}/{ticket.endpoint}"
         if ticket.params:
             url = f"{url}?{urlencode(ticket.params)}"
         try:

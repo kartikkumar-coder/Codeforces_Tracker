@@ -2,6 +2,7 @@ import { ArrowUpDown } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
 import { cn } from '@/lib/utils';
+import { requestSolveNavigation, solvePath } from '@/lib/navigation';
 import { getRatingColor, getVerdictColor, getVerdictColorAlpha } from '@/lib/palette';
 import type { ProblemRow, ProblemSortKey } from './types';
 
@@ -14,6 +15,12 @@ function acRateVariant(acRate: number): 'success' | 'warning' | 'danger' {
   if (acRate === 100) return 'success';
   if (acRate > 0) return 'warning';
   return 'danger';
+}
+
+function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number | undefined, index: string) {
+  if (contestId === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  requestSolveNavigation(contestId, index);
 }
 
 export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
@@ -52,7 +59,8 @@ export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
                     {problem.index}
                   </span>
                   <a
-                    href={`https://codeforces.com/problemset/problem/${problem.contestId}/${problem.index}`}
+                    href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index)}
+                    onClick={(event) => openSolver(event, problem.contestId, problem.index)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[rgb(var(--foreground))] hover:text-primary-400 transition-colors truncate max-w-[300px] block"

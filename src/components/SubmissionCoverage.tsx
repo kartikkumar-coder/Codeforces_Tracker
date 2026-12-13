@@ -15,6 +15,7 @@ interface SubmissionCoverageProps {
   onLoadOlder?: (() => void) | undefined;
   loadingOlder?: boolean;
   olderError?: string | null;
+  stale?: boolean;
 }
 
 export function SubmissionCoverage({
@@ -23,6 +24,7 @@ export function SubmissionCoverage({
   onLoadOlder,
   loadingOlder = false,
   olderError,
+  stale = false,
 }: SubmissionCoverageProps) {
   let description = 'Submission history is unavailable. Submission-based statistics may be incomplete.';
   if (loading) {
@@ -54,7 +56,7 @@ export function SubmissionCoverage({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p role="status" className="flex items-start gap-2">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {description}
+          {description}{stale && ' Some profile data is cached and may be out of date.'}
         </p>
         {onLoadOlder && (
           <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>

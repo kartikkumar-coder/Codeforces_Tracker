@@ -33,6 +33,15 @@ READY_RESULT = UpstreamResult(
 )
 
 
+def test_worker_upstream_preserves_full_statement_url_for_the_worker_allowlist() -> None:
+    client = WorkerUpstreamClient(api_base=API_BASE)
+
+    assert client._endpoint_for("https://codeforces.com/problemset/problem/2001/A") == (
+        "https://codeforces.com/problemset/problem/2001/A"
+    )
+    assert client._endpoint_for(f"{API_BASE}/user.info") == "user.info"
+
+
 class FakeResponse(DurableObjectResponse):
     """A Durable Object response that carries one canned body."""
 

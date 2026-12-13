@@ -66,6 +66,8 @@ class WorkerUpstreamClient:
         prefix = f"{self._api_base}/"
         if url.startswith(prefix):
             return url[len(prefix) :]
+        if url.startswith("https://codeforces.com/problemset/problem/"):
+            return url
         return url
 
     async def _call(self, action: str, body: bytes) -> str:

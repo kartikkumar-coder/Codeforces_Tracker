@@ -1,0 +1,342 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, LoaderCircle, Play, Plus, Send, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { SolutionEditor, type SolutionLanguage } from '@/components/problems/SolutionEditor';
+import { cfApi } from '@/lib/api';
+import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
+import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
+import type { SolveTarget } from '@/lib/navigation';
+
+const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
+const CUSTOM_TEST_STORAGE_KEY = 'cf-tracker-custom-tests';
+
+const LANGUAGE_OPTIONS: Array<{ value: SolutionLanguage; label: string }> = [
+  { value: 'cpp17', label: 'C++17' },
+  { value: 'python3', label: 'Python 3' },
+  { value: 'java17', label: 'Java 17' },
+];
+
+interface CustomTest {
+  id: string;
+  input: string;
+  expected: string;
+}
+
+interface SolveProps {
+  target: SolveTarget;
+  handle: string;
+  onBack: () => void;
+  onRefreshSubmissions: () => void;
+}
+
+function problemId(target: SolveTarget): string {
+  return `${target.contestId}-${target.index}`;
+}
+
+function draftKey(target: SolveTarget, language: SolutionLanguage): string {
+  return JSON.stringify([problemId(target), language]);
+}
+
+function readStorageRecord(key: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function readDraft(target: SolveTarget, language: SolutionLanguage): string {
+  const value = readStorageRecord(DRAFT_STORAGE_KEY)[draftKey(target, language)];
+  if (typeof value === 'string') return value;
+  if (language === 'python3') return 'import sys\n\n\ndef solve():\n    data = sys.stdin.read().strip().split()\n    # Write your solution here\n\n\nif __name__ == "__main__":\n    solve()\n';
+  if (language === 'java17') return 'import java.io.*;\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) throws Exception {\n        FastScanner fs = new FastScanner(System.in);\n        // Write your solution here\n    }\n\n    static class FastScanner {\n        private final BufferedReader reader;\n        private StringTokenizer tokens;\n        FastScanner(InputStream in) { reader = new BufferedReader(new InputStreamReader(in)); }\n        String next() throws IOException {\n            while (tokens == null || !tokens.hasMoreTokens()) {\n                String line = reader.readLine();\n                if (line == null) return null;\n                tokens = new StringTokenizer(line);\n            }\n            return tokens.nextToken();\n        }\n        int nextInt() throws IOException { return Integer.parseInt(next()); }\n        long nextLong() throws IOException { return Long.parseLong(next()); }\n    }\n}\n';
+  return '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    // Write your solution here\n    return 0;\n}\n';
+}
+
+function loadCustomTests(target: SolveTarget): CustomTest[] {
+  const stored = readStorageRecord(CUSTOM_TEST_STORAGE_KEY)[problemId(target)];
+  if (!Array.isArray(stored)) return [{ id: crypto.randomUUID(), input: '', expected: '' }];
+  const tests = stored.filter((test): test is CustomTest => Boolean(
+    test && typeof test === 'object' && typeof (test as CustomTest).id === 'string'
+    && typeof (test as CustomTest).input === 'string' && typeof (test as CustomTest).expected === 'string'
+  ));
+  return tests.length ? tests : [{ id: crypto.randomUUID(), input: '', expected: '' }];
+}
+
+function testCases(samples: readonly { input: string; output: string }[], customTests: readonly CustomTest[]): LocalTestCase[] {
+  const sampleCases = samples.map((sample, index) => ({ id: `sample-${index + 1}`, label: `Sample ${index + 1}`, input: sample.input, expected: sample.output }));
+  const customCases = customTests.flatMap((test, index) => test.input || test.expected
+    ? [{ id: test.id, label: `Custom ${index + 1}`, input: test.input, expected: test.expected }]
+    : []);
+  return [...sampleCases, ...customCases];
+}
+
+export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolveProps) {
+  const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
+  const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
+  const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
+  const [results, setResults] = useState<LocalTestResult[]>([]);
+  const [runnerMessage, setRunnerMessage] = useState('');
+  const [runnerError, setRunnerError] = useState('');
+  const [isRunning, setIsRunning] = useState(false);
+  const [isExtensionAvailable, setIsExtensionAvailable] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const activeSubmissionRef = useRef<string | null>(null);
+  const abortRunRef = useRef<AbortController | null>(null);
+  const problemQuery = useQuery({
+    queryKey: ['problem-statement', target.contestId, target.index],
+    queryFn: ({ signal }) => cfApi.getProblemStatement(target.contestId, target.index, signal),
+    staleTime: 24 * 60 * 60 * 1000,
+  });
+
+  useEffect(() => {
+    void probeCodeforcesExtension().then(setIsExtensionAvailable);
+  }, []);
+
+  useEffect(() => () => abortRunRef.current?.abort(), []);
+
+  useEffect(() => {
+    const receiveStatus = (event: MessageEvent<unknown>) => {
+      if (event.source !== window || event.origin !== window.location.origin || !isCodeforcesExtensionMessage(event.data)) return;
+      if (event.data.requestId !== activeSubmissionRef.current) return;
+      if (event.data.type === 'submission-result') {
+        activeSubmissionRef.current = null;
+        setIsSubmitting(false);
+        setSubmitError('');
+        setSubmitMessage(event.data.submissionId
+          ? `Codeforces submission ${event.data.submissionId} was accepted by the site. Verdicts appear in your tracked submissions.`
+          : 'Codeforces received the submission. Refresh your profile to check its verdict.');
+        onRefreshSubmissions();
+      } else if (event.data.type === 'submission-failed') {
+        activeSubmissionRef.current = null;
+        setIsSubmitting(false);
+        setSubmitError(event.data.message || 'Codeforces did not complete the submission.');
+      }
+    };
+    window.addEventListener('message', receiveStatus);
+    return () => window.removeEventListener('message', receiveStatus);
+  }, [onRefreshSubmissions]);
+
+  useEffect(() => {
+    const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
+    drafts[draftKey(target, language)] = source;
+    try {
+      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts));
+    } catch {
+      // The draft remains usable in memory even when browser storage is full or blocked.
+    }
+  }, [language, source, target]);
+
+  useEffect(() => {
+    const allTests = readStorageRecord(CUSTOM_TEST_STORAGE_KEY);
+    allTests[problemId(target)] = customTests;
+    try {
+      window.localStorage.setItem(CUSTOM_TEST_STORAGE_KEY, JSON.stringify(allTests));
+    } catch {
+      // Custom tests remain usable in memory when browser storage is unavailable.
+    }
+  }, [customTests, target]);
+
+  const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
+
+  const changeLanguage = (value: string) => {
+    if (!LANGUAGE_OPTIONS.some((item) => item.value === value)) return;
+    const nextLanguage = value as SolutionLanguage;
+    const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
+    setLanguage(nextLanguage);
+    setSource(typeof drafts[draftKey(target, nextLanguage)] === 'string'
+      ? drafts[draftKey(target, nextLanguage)] as string
+      : readDraft(target, nextLanguage));
+    setResults([]);
+  };
+
+  const handleRun = async () => {
+    if (!source.trim()) {
+      setRunnerError('Write a solution before running it.');
+      return;
+    }
+    abortRunRef.current?.abort();
+    const controller = new AbortController();
+    abortRunRef.current = controller;
+    setIsRunning(true);
+    setRunnerError('');
+    setRunnerMessage('Starting the browser runtime…');
+    setResults([]);
+    try {
+      const runResults = await runLocalTests(language, source, cases, setRunnerMessage, controller.signal);
+      setResults(runResults);
+      const passed = runResults.filter((result) => result.verdict === 'passed').length;
+      const outputOnly = runResults.filter((result) => result.verdict === 'ran').length;
+      setRunnerMessage(`${passed} passed${outputOnly ? ` · ${outputOnly} ran without expected output` : ''}.`);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setRunnerError(error instanceof Error ? error.message : 'The browser runtime failed.');
+      setRunnerMessage('');
+    } finally {
+      if (abortRunRef.current === controller) abortRunRef.current = null;
+      setIsRunning(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!source.trim() || !problemQuery.data) return;
+    if (!isExtensionAvailable) {
+      setSubmitError('Install and enable the Chrome/Edge companion extension first. See browser-extension/README.md in the project.');
+      return;
+    }
+    const confirmed = window.confirm(`Submit ${target.contestId}${target.index} as ${handle} using ${LANGUAGE_OPTIONS.find((item) => item.value === language)?.label}? This sends your current code to Codeforces.`);
+    if (!confirmed) return;
+
+    const requestId = crypto.randomUUID();
+    activeSubmissionRef.current = requestId;
+    setIsSubmitting(true);
+    setSubmitError('');
+    setSubmitMessage('Opening the signed-in Codeforces session…');
+    try {
+      await queueCodeforcesSubmission({ requestId, contestId: target.contestId, index: target.index, language, source, expectedHandle: handle });
+      if (activeSubmissionRef.current === requestId) {
+        setSubmitMessage('Submission sent through your Codeforces session. The companion will report the submission ID when it appears.');
+      }
+    } catch (error) {
+      activeSubmissionRef.current = null;
+      setIsSubmitting(false);
+      setSubmitMessage('');
+      setSubmitError(error instanceof Error ? error.message : 'The companion extension did not complete the submission.');
+    }
+  };
+
+  const changeCustomTest = (id: string, field: 'input' | 'expected', value: string) => {
+    setCustomTests((current) => current.map((test) => test.id === id ? { ...test, [field]: value } : test));
+  };
+
+  return (
+    <div className="space-y-5 animate-in stagger-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={onBack}>Back to Practice</Button>
+        {problemQuery.data && <a href={problemQuery.data.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>}
+      </div>
+
+      {problemQuery.isPending && <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Loading the public Codeforces statement…</div>}
+      {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">{problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</div>}
+
+      {problemQuery.data && (
+        <>
+          {problemQuery.data.stale && <p role="status" className="rounded-xl border border-[rgb(var(--warning))]/30 bg-[rgb(var(--warning))]/10 px-4 py-3 text-xs text-[rgb(var(--warning))]">Codeforces is unavailable, so this is the last cached copy of the statement.</p>}
+          <Card>
+            <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
+              <div className="min-w-0">
+                <p className="font-mono text-xs text-[rgb(var(--primary))]">{target.contestId}{target.index}</p>
+                <h1 className="mt-1 text-xl font-semibold text-[rgb(var(--foreground))] sm:text-2xl">{problemQuery.data.name}</h1>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {problemQuery.data.samples.length > 0 && <Badge variant="outline">{problemQuery.data.samples.length} public samples</Badge>}
+                  <Badge variant="outline">Tests run in this browser</Badge>
+                </div>
+              </div>
+              <div className="max-w-xs rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--muted))]/30 p-3 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
+                <p>Only public samples and your custom tests run here. Hidden tests stay on Codeforces.</p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <Card className="min-w-0">
+              <CardHeader><CardTitle>Problem statement</CardTitle></CardHeader>
+              <CardContent>
+                <article className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 text-sm leading-7 text-[rgb(var(--foreground))] sm:p-6" dangerouslySetInnerHTML={{ __html: problemQuery.data.statement_html }} />
+                <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Statement text is sanitized by the backend before display.</p>
+              </CardContent>
+            </Card>
+
+            <div className="min-w-0 space-y-5">
+              <Card>
+                <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                  <CardTitle className="flex items-center gap-2"><Code2 className="size-4 text-[rgb(var(--primary))]" aria-hidden="true" />Solution</CardTitle>
+                  <label className="flex items-center gap-2 text-xs text-[rgb(var(--muted-foreground))]" htmlFor="solve-language">
+                    Language
+                    <select id="solve-language" value={language} onChange={(event) => changeLanguage(event.target.value)} className="input-field min-h-9 bg-[rgb(var(--background))] px-2 py-1 text-sm text-[rgb(var(--foreground))]">
+                      {LANGUAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  </label>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <SolutionEditor language={language} value={source} onChange={setSource} />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[rgb(var(--muted-foreground))]">Draft saved in this browser for this problem and language.</p>
+                    <div className="flex flex-wrap gap-2">
+                      {isRunning
+                        ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
+                        : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
+                      <Button type="button" variant="outline" size="sm" disabled={isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
+                        {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
+                      </Button>
+                    </div>
+                  </div>
+                  {runnerMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{runnerMessage}</p>}
+                  {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
+                  {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}
+                  {submitError && <p role="alert" className="text-xs text-[rgb(var(--destructive-text))]">{submitError}</p>}
+                  {!isExtensionAvailable && (
+                    <details className="rounded-xl border border-[rgb(var(--card-border))] px-3 py-2 text-xs text-[rgb(var(--muted-foreground))]">
+                      <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Set up official submissions</summary>
+                      <ol className="ml-4 mt-2 list-decimal space-y-1.5 leading-5">
+                        <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension in Chrome or Edge.</li>
+                        <li>Open the extension popup on this tracker page and allow access to this exact site.</li>
+                        <li>Sign in to Codeforces in this browser, then refresh this page.</li>
+                      </ol>
+                    </details>
+                  )}
+                  {language === 'cpp17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">The browser C++ runtime has no threading or C++ exceptions. Official submissions use Codeforces’ full runtime.</p>}
+                  {language === 'java17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">Java 17 runs with CheerpJ Community. <a href="https://cheerpj.com" target="_blank" rel="noreferrer" className="underline underline-offset-2">Built with CheerpJ</a>.</p>}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                  <div><CardTitle>Tests</CardTitle><p className="mt-1 text-xs text-[rgb(var(--muted-foreground))]">Sample and custom input/output pairs only.</p></div>
+                  <Button type="button" variant="outline" size="sm" leftIcon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setCustomTests((current) => [...current, { id: crypto.randomUUID(), input: '', expected: '' }])}>Add custom test</Button>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {problemQuery.data.samples.map((sample, index) => (
+                    <div key={`sample-${index}`} className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-[rgb(var(--muted-foreground))]">Sample {index + 1} input<textarea readOnly value={sample.input} className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                      <label className="text-xs font-medium text-[rgb(var(--muted-foreground))]">Expected output<textarea readOnly value={sample.output} className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                    </div>
+                  ))}
+                  {customTests.map((test, index) => (
+                    <div key={test.id} className="rounded-xl border border-dashed border-[rgb(var(--card-border))] p-3">
+                      <div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-medium text-[rgb(var(--foreground))]">Custom test {index + 1}</p>{customTests.length > 1 && <button type="button" aria-label={`Remove custom test ${index + 1}`} className="rounded p-1 text-[rgb(var(--muted-foreground))] hover:text-[rgb(var(--destructive-text))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]" onClick={() => setCustomTests((current) => current.filter((item) => item.id !== test.id))}><Trash2 className="size-4" aria-hidden="true" /></button>}</div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs text-[rgb(var(--muted-foreground))]">Input<textarea value={test.input} onChange={(event) => changeCustomTest(test.id, 'input', event.target.value)} placeholder="Paste custom input" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                        <label className="text-xs text-[rgb(var(--muted-foreground))]">Expected output<textarea value={test.expected} onChange={(event) => changeCustomTest(test.id, 'expected', event.target.value)} placeholder="Optional expected output" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                      </div>
+                    </div>
+                  ))}
+                  {results.length > 0 && <div aria-live="polite" className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
+                    {results.map((result) => (
+                      <div key={result.id} className="rounded-xl border border-[rgb(var(--card-border))] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-medium text-sm text-[rgb(var(--foreground))]">{result.label}</p>
+                          <span className={`inline-flex items-center gap-1 text-xs ${result.verdict === 'passed' ? 'text-[rgb(var(--success))]' : result.verdict === 'failed' ? 'text-[rgb(var(--destructive-text))]' : result.verdict === 'ran' ? 'text-[rgb(var(--muted-foreground))]' : 'text-[rgb(var(--warning))]'}`}>
+                            {result.verdict === 'passed' ? <Check className="size-3.5" aria-hidden="true" /> : result.verdict === 'ran' ? <Play className="size-3.5" aria-hidden="true" /> : <CircleAlert className="size-3.5" aria-hidden="true" />}
+                            {result.verdict === 'ran' ? 'output captured' : result.verdict} · {result.durationMs} ms
+                          </span>
+                        </div>
+                        <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
+                        {result.stderr && <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning))]">{result.stderr}</pre>}
+                      </div>
+                    ))}
+                  </div>}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
