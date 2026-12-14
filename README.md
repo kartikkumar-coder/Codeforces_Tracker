@@ -21,13 +21,12 @@ A modern, full-stack web application for tracking Codeforces competitive program
 - **Advanced Analytics** - Volatility, win rates, streaks, and trends
 - **Personalized Practice** - Rating-targeted problems that prioritize weaker tags, with an account-synced queue
 - **In-site Problem Solver** - Read statements, edit C++17/Python 3/Java 17 solutions, and run public sample or custom tests
-- **Official Submissions** - Send code through the Chrome/Edge companion using the existing Codeforces session
 
 ### Practice and solve on the tracker
 
 Open **Practice** to adjust the target rating and get recommendations based on your tried problems and weaker topics. Save a queue across signed-in devices, then open any recommendation, queued problem, or problem in history in the built-in solver.
 
-The solver runs public samples and your custom cases in browser workers. It does not send code to a server for testing and does not run hidden tests. To submit officially without navigating away from the tracker, install the [Chrome/Edge companion](browser-extension/README.md). It uses a separate Codeforces tab in the same browser session, checks that the signed-in handle matches the tracked profile, and does not request cookies or store Codeforces credentials. Only public standard contest problems are supported; group, gym, and private contests are not.
+The solver runs public samples and your custom cases in browser workers. It does not send code to a server for testing, access hidden tests, or produce official Codeforces verdicts. Code and custom tests stay in this browser. If the tracker backend cannot retrieve a public statement, the site falls back to a reader using only the public problem URL.
 
 ### Premium UI/UX
 - **Glassmorphism Design** - Multiple glass variants (ethereal, premium, neon)

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, LoaderCircle, Play, Plus, Send, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, Play, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { SolutionEditor, type SolutionLanguage } from '@/components/problems/SolutionEditor';
 import { cfApi } from '@/lib/api';
 import { ApiError } from '@/lib/apiError';
-import { fetchProblemStatementFromExtension, isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
+import { fetchProblemStatementFromReader } from '@/lib/problemStatementReader';
 import { ProblemStatement } from '@/components/problems/ProblemStatement';
-import { problemStatementFromHtml } from '@/lib/problemStatementFromHtml';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
 import type { SolveTarget } from '@/lib/navigation';
 
@@ -30,9 +29,7 @@ interface CustomTest {
 
 interface SolveProps {
   target: SolveTarget;
-  handle: string;
   onBack: () => void;
-  onRefreshSubmissions: () => void;
 }
 
 function problemId(target: SolveTarget): string {
@@ -88,35 +85,24 @@ async function loadProblemStatement(target: SolveTarget) {
   try {
     return await cfApi.getProblemStatement(target.contestId, target.index);
   } catch (error) {
-    if (!(error instanceof ApiError) || !['server', 'unreachable', 'timeout'].includes(error.kind)) {
+    if (!(error instanceof ApiError) || !['server', 'unreachable', 'timeout', 'rate-limited'].includes(error.kind)) {
       throw error;
-    }
-    if (!(await probeCodeforcesExtension())) {
-      throw new ApiError({
-        kind: 'unreachable',
-        status: error.status,
-        message: 'The server could not fetch this statement. Install or reload the Chrome/Edge companion, enable it for this tracker site, and reload the editor.',
-        cause: error,
-      });
     }
 
     try {
-      const html = await fetchProblemStatementFromExtension(target.contestId, target.index);
-      return problemStatementFromHtml(html, target.contestId, target.index);
-    } catch (extensionError) {
+      return await fetchProblemStatementFromReader(target.contestId, target.index);
+    } catch (readerError) {
       throw new ApiError({
         kind: 'unreachable',
         status: error.status,
-        message: extensionError instanceof Error
-          ? `The companion could not load this statement: ${extensionError.message}`
-          : 'The companion could not load this statement. Check its access to Codeforces and reload.',
-        cause: extensionError,
+        message: 'The problem statement is temporarily unavailable. Retry in a moment.',
+        cause: readerError,
       });
     }
   }
 }
 
-export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolveProps) {
+export function Solve({ target, onBack }: SolveProps) {
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
@@ -124,11 +110,6 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
   const [runnerMessage, setRunnerMessage] = useState('');
   const [runnerError, setRunnerError] = useState('');
   const [isRunning, setIsRunning] = useState(false);
-  const [isExtensionAvailable, setIsExtensionAvailable] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState('');
-  const [submitError, setSubmitError] = useState('');
-  const activeSubmissionRef = useRef<string | null>(null);
   const abortRunRef = useRef<AbortController | null>(null);
   const problemQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
@@ -140,33 +121,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
   });
   const statementRequestCanceled = isCanceledStatementRequest(problemQuery.error);
 
-  useEffect(() => {
-    void probeCodeforcesExtension().then(setIsExtensionAvailable);
-  }, []);
-
   useEffect(() => () => abortRunRef.current?.abort(), []);
-
-  useEffect(() => {
-    const receiveStatus = (event: MessageEvent<unknown>) => {
-      if (event.source !== window || event.origin !== window.location.origin || !isCodeforcesExtensionMessage(event.data)) return;
-      if (event.data.requestId !== activeSubmissionRef.current) return;
-      if (event.data.type === 'submission-result') {
-        activeSubmissionRef.current = null;
-        setIsSubmitting(false);
-        setSubmitError('');
-        setSubmitMessage(event.data.submissionId
-          ? `Codeforces submission ${event.data.submissionId} was accepted by the site. Verdicts appear in your tracked submissions.`
-          : 'Codeforces received the submission. Refresh your profile to check its verdict.');
-        onRefreshSubmissions();
-      } else if (event.data.type === 'submission-failed') {
-        activeSubmissionRef.current = null;
-        setIsSubmitting(false);
-        setSubmitError(event.data.message || 'Codeforces did not complete the submission.');
-      }
-    };
-    window.addEventListener('message', receiveStatus);
-    return () => window.removeEventListener('message', receiveStatus);
-  }, [onRefreshSubmissions]);
 
   useEffect(() => {
     const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
@@ -228,33 +183,6 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
     }
   };
 
-  const handleSubmit = async () => {
-    if (!source.trim() || !problemQuery.data) return;
-    if (!isExtensionAvailable) {
-      setSubmitError('Install and enable the Chrome/Edge companion extension first. See browser-extension/README.md in the project.');
-      return;
-    }
-    const confirmed = window.confirm(`Submit ${target.contestId}${target.index} as ${handle} using ${LANGUAGE_OPTIONS.find((item) => item.value === language)?.label}? This sends your current code to Codeforces.`);
-    if (!confirmed) return;
-
-    const requestId = crypto.randomUUID();
-    activeSubmissionRef.current = requestId;
-    setIsSubmitting(true);
-    setSubmitError('');
-    setSubmitMessage('Opening the signed-in Codeforces session…');
-    try {
-      await queueCodeforcesSubmission({ requestId, contestId: target.contestId, index: target.index, language, source, expectedHandle: handle });
-      if (activeSubmissionRef.current === requestId) {
-        setSubmitMessage('Submission sent through your Codeforces session. The companion will report the submission ID when it appears.');
-      }
-    } catch (error) {
-      activeSubmissionRef.current = null;
-      setIsSubmitting(false);
-      setSubmitMessage('');
-      setSubmitError(error instanceof Error ? error.message : 'The companion extension did not complete the submission.');
-    }
-  };
-
   const changeCustomTest = (id: string, field: 'input' | 'expected', value: string) => {
     setCustomTests((current) => current.map((test) => test.id === id ? { ...test, [field]: value } : test));
   };
@@ -268,11 +196,16 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
 
       {problemQuery.isPending && <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Loading the public Codeforces statement…</div>}
       {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">
-        {statementRequestCanceled
-          ? <div className="flex flex-wrap items-center justify-between gap-3"><span>Statement loading was interrupted. Retry to continue.</span><Button type="button" size="sm" variant="outline" onClick={() => void problemQuery.refetch()}>Retry statement</Button></div>
-          : problemQuery.error instanceof ApiError && problemQuery.error.status === 404
-            ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
-            : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>{statementRequestCanceled
+            ? 'Statement loading was interrupted.'
+            : problemQuery.error instanceof ApiError && problemQuery.error.status === 404
+              ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
+              : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</span>
+          {!(problemQuery.error instanceof ApiError && problemQuery.error.status === 404) && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void problemQuery.refetch()}>Retry statement</Button>
+          )}
+        </div>
       </div>}
 
       {problemQuery.data && (
@@ -289,7 +222,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                 </div>
               </div>
               <div className="max-w-xs rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--muted))]/30 p-3 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
-                <p>Only public samples and your custom tests run here. Hidden tests stay on Codeforces.</p>
+                <p>This website-only editor runs public samples and your custom tests. It does not access hidden tests or produce official Codeforces verdicts.</p>
               </div>
             </CardContent>
           </Card>
@@ -317,30 +250,15 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                 <CardContent className="space-y-3">
                   <SolutionEditor language={language} value={source} onChange={setSource} />
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-[rgb(var(--muted-foreground))]">Draft saved in this browser for this problem and language.</p>
+                    <p className="text-xs text-[rgb(var(--muted-foreground))]">Code and custom tests auto-save on this device for this problem.</p>
                     <div className="flex flex-wrap gap-2">
                       {isRunning
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
-                      <Button type="button" variant="outline" size="sm" disabled={isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
-                        {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
-                      </Button>
                     </div>
                   </div>
                   {runnerMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{runnerMessage}</p>}
                   {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
-                  {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}
-                  {submitError && <p role="alert" className="text-xs text-[rgb(var(--destructive-text))]">{submitError}</p>}
-                  {!isExtensionAvailable && (
-                    <details className="rounded-xl border border-[rgb(var(--card-border))] px-3 py-2 text-xs text-[rgb(var(--muted-foreground))]">
-                      <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Set up official submissions</summary>
-                      <ol className="ml-4 mt-2 list-decimal space-y-1.5 leading-5">
-                        <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension, or click Reload for an existing install in Chrome or Edge.</li>
-                        <li>Open the extension popup on this tracker page and allow access to this exact site.</li>
-                        <li>Sign in to Codeforces in this browser, then refresh this page.</li>
-                      </ol>
-                    </details>
-                  )}
                   {language === 'cpp17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">The browser C++ runtime has no threading or C++ exceptions. Official submissions use Codeforces’ full runtime.</p>}
                   {language === 'java17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">Java 17 runs with CheerpJ Community. <a href="https://cheerpj.com" target="_blank" rel="noreferrer" className="underline underline-offset-2">Built with CheerpJ</a>.</p>}
                 </CardContent>
