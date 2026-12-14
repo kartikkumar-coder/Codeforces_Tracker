@@ -1463,8 +1463,8 @@
 }
 
 .cf-problem-statement {
-  max-width: 84ch;
-  margin-right: auto;
+  width: 100%;
+  max-width: none;
   color: rgb(var(--foreground));
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.025rem;
@@ -1531,10 +1531,10 @@
   line-height: 1.45;
   letter-spacing: -.01em;
 }
-.cf-problem-statement p { max-width: 78ch; margin: .9rem 0; }
+.cf-problem-statement p { max-width: min(100%, 112ch); margin: .9rem 0; }
 .cf-problem-statement ul,
 .cf-problem-statement ol {
-  max-width: 78ch;
+  max-width: min(100%, 112ch);
   margin: .55rem 0 1rem 1.5rem;
   list-style: revert;
 }
@@ -1556,7 +1556,15 @@
   padding: .8rem .9rem;
   line-height: 1.65;
 }
-.cf-problem-statement .sample-test { max-width: 78ch; margin-top: .9rem; }
+.cf-problem-statement .sample-test { max-width: min(100%, 112ch); margin-top: .9rem; }
+.cf-problem-statement .katex-display {
+  max-width: 100%;
+  margin: 1.1rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: .2rem 0 .45rem;
+}
+.cf-problem-statement .katex { font-size: 1em; }
 .cf-problem-statement .input-output { display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cf-problem-statement .input > strong,
 .cf-problem-statement .output > strong { display: block; margin-bottom: .35rem; font-size: .75rem; color: rgb(var(--muted-foreground)); }

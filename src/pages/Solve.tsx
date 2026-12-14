@@ -8,6 +8,7 @@ import { SolutionEditor, type SolutionLanguage } from '@/components/problems/Sol
 import { cfApi } from '@/lib/api';
 import { ApiError } from '@/lib/apiError';
 import { fetchProblemStatementFromExtension, isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
+import { ProblemStatement } from '@/components/problems/ProblemStatement';
 import { problemStatementFromHtml } from '@/lib/problemStatementFromHtml';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
 import type { SolveTarget } from '@/lib/navigation';
@@ -297,7 +298,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
             <Card className="min-w-0">
               <CardHeader><CardTitle>Problem statement</CardTitle></CardHeader>
               <CardContent>
-                <article className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 sm:p-6" dangerouslySetInnerHTML={{ __html: problemQuery.data.statement_html }} />
+                <ProblemStatement html={problemQuery.data.statement_html} className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 sm:p-6" />
                 <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Statement markup is sanitized before display.</p>
               </CardContent>
             </Card>
