@@ -77,9 +77,15 @@ function testCases(samples: readonly { input: string; output: string }[], custom
   return [...sampleCases, ...customCases];
 }
 
-async function loadProblemStatement(target: SolveTarget, signal: AbortSignal) {
+function isCanceledStatementRequest(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = 'code' in error ? error.code : undefined;
+  return error.name === 'CanceledError' || code === 'ERR_CANCELED' || error.message.toLowerCase() === 'canceled';
+}
+
+async function loadProblemStatement(target: SolveTarget) {
   try {
-    return await cfApi.getProblemStatement(target.contestId, target.index, signal);
+    return await cfApi.getProblemStatement(target.contestId, target.index);
   } catch (error) {
     if (!(error instanceof ApiError) || !['server', 'unreachable', 'timeout'].includes(error.kind)) {
       throw error;
@@ -94,12 +100,9 @@ async function loadProblemStatement(target: SolveTarget, signal: AbortSignal) {
     }
 
     try {
-      const html = await fetchProblemStatementFromExtension(target.contestId, target.index, signal);
+      const html = await fetchProblemStatementFromExtension(target.contestId, target.index);
       return problemStatementFromHtml(html, target.contestId, target.index);
     } catch (extensionError) {
-      if (extensionError instanceof DOMException && extensionError.name === 'AbortError') {
-        throw extensionError;
-      }
       throw new ApiError({
         kind: 'unreachable',
         status: error.status,
@@ -128,10 +131,13 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
   const abortRunRef = useRef<AbortController | null>(null);
   const problemQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
-    queryFn: ({ signal }) => loadProblemStatement(target, signal),
+    // Let this small statement/fallback request finish if React Query briefly
+    // drops its observer while the editor mounts or navigation settles.
+    queryFn: () => loadProblemStatement(target),
     retry: false,
     staleTime: 24 * 60 * 60 * 1000,
   });
+  const statementRequestCanceled = isCanceledStatementRequest(problemQuery.error);
 
   useEffect(() => {
     void probeCodeforcesExtension().then(setIsExtensionAvailable);
@@ -260,9 +266,13 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
       </div>
 
       {problemQuery.isPending && <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Loading the public Codeforces statement…</div>}
-      {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">{problemQuery.error instanceof ApiError && problemQuery.error.status === 404
-        ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
-        : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</div>}
+      {problemQuery.error && <div role="alert" className="rounded-2xl border border-[rgb(var(--destructive-text))]/40 bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--destructive-text))]">
+        {statementRequestCanceled
+          ? <div className="flex flex-wrap items-center justify-between gap-3"><span>Statement loading was interrupted. Retry to continue.</span><Button type="button" size="sm" variant="outline" onClick={() => void problemQuery.refetch()}>Retry statement</Button></div>
+          : problemQuery.error instanceof ApiError && problemQuery.error.status === 404
+            ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
+            : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}
+      </div>}
 
       {problemQuery.data && (
         <>

@@ -52,26 +52,22 @@ export function probeCodeforcesExtension(): Promise<boolean> {
 export function fetchProblemStatementFromExtension(
   contestId: number,
   index: string,
-  signal?: AbortSignal,
 ): Promise<string> {
   if (!Number.isSafeInteger(contestId) || contestId <= 0 || !/^[A-Z][0-9]{0,2}$/.test(index)) {
     return Promise.reject(new Error('This is not a standard public Codeforces problem.'));
   }
-  if (signal?.aborted) return Promise.reject(new DOMException('The request was aborted.', 'AbortError'));
 
   const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       window.clearTimeout(timeout);
       window.removeEventListener('message', receive);
-      signal?.removeEventListener('abort', abort);
     };
     const finish = (error?: Error, html?: string) => {
       cleanup();
       if (error) reject(error);
       else resolve(html ?? '');
     };
-    const abort = () => finish(new DOMException('The request was aborted.', 'AbortError'));
     const receive = (event: MessageEvent<ExtensionMessage>) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
       const message = event.data;
@@ -87,7 +83,6 @@ export function fetchProblemStatementFromExtension(
       15_000,
     );
     window.addEventListener('message', receive);
-    signal?.addEventListener('abort', abort, { once: true });
     post({ type: 'extension-fetch-statement', requestId, contestId, index });
   });
 }
