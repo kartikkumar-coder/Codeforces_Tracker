@@ -1462,44 +1462,111 @@
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+.cf-problem-statement {
+  max-width: 84ch;
+  margin-right: auto;
+  color: rgb(var(--foreground));
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.025rem;
+  line-height: 1.78;
+  letter-spacing: .006em;
+  text-wrap: pretty;
+}
+.cf-problem-statement > .header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: stretch;
+  gap: .55rem;
+  margin: 0 0 1.7rem;
+}
+.cf-problem-statement > .header .title {
+  grid-column: 1 / -1;
+  margin: 0 0 .35rem;
+  padding: .1rem 0 1rem;
+  border-bottom: 1px solid rgb(var(--card-border));
+  color: rgb(var(--foreground));
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 1.12rem + .85vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.cf-problem-statement .header .time-limit,
+.cf-problem-statement .header .memory-limit,
+.cf-problem-statement .header .input-file,
+.cf-problem-statement .header .output-file {
+  min-width: 0;
+  padding: .55rem .7rem;
+  border: 1px solid rgb(var(--card-border));
+  border-left: 2px solid rgb(var(--primary) / .7);
+  border-radius: .3rem .65rem .65rem .3rem;
+  background: rgb(var(--card) / .55);
+  color: rgb(var(--foreground));
+  font-family: var(--font-mono);
+  font-size: .78rem;
+  line-height: 1.45;
+}
+.cf-problem-statement .header .property-title {
+  display: block;
+  margin-bottom: .2rem;
+  color: rgb(var(--muted-foreground));
+  font-family: var(--font-sans);
+  font-size: .68rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
 .cf-problem-statement h1,
 .cf-problem-statement h2,
 .cf-problem-statement h3,
 .cf-problem-statement h4,
 .cf-problem-statement .section-title {
-  margin: 1.25rem 0 .5rem;
-  font-weight: 700;
-  line-height: 1.4;
+  display: block;
+  margin: 1.8rem 0 .55rem;
+  padding-bottom: .35rem;
+  border-bottom: 1px solid rgb(var(--card-border) / .75);
+  color: rgb(var(--foreground));
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -.01em;
 }
-.cf-problem-statement > .header .title {
-  margin-top: 0;
-  font-size: 1.2rem;
-}
-.cf-problem-statement p { margin: .65rem 0; }
+.cf-problem-statement p { max-width: 78ch; margin: .9rem 0; }
 .cf-problem-statement ul,
-.cf-problem-statement ol { margin: .5rem 0 .75rem 1.5rem; list-style: revert; }
+.cf-problem-statement ol {
+  max-width: 78ch;
+  margin: .55rem 0 1rem 1.5rem;
+  list-style: revert;
+}
+.cf-problem-statement li { padding-left: .2rem; margin: .3rem 0; }
+.cf-problem-statement li::marker { color: rgb(var(--primary)); }
 .cf-problem-statement a { color: rgb(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
+.cf-problem-statement code,
+.cf-problem-statement pre {
+  font-family: var(--font-mono);
+  font-size: .84em;
+}
 .cf-problem-statement pre {
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border-radius: .5rem;
-  background: rgb(var(--muted) / .35);
-  padding: .75rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: .8rem;
-  line-height: 1.55;
+  border: 1px solid rgb(var(--card-border));
+  border-radius: .55rem;
+  background: rgb(var(--muted) / .38);
+  padding: .8rem .9rem;
+  line-height: 1.65;
 }
-.cf-problem-statement .sample-test { margin-top: .75rem; }
-.cf-problem-statement .input-output { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cf-problem-statement .sample-test { max-width: 78ch; margin-top: .9rem; }
+.cf-problem-statement .input-output { display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cf-problem-statement .input > strong,
 .cf-problem-statement .output > strong { display: block; margin-bottom: .35rem; font-size: .75rem; color: rgb(var(--muted-foreground)); }
 .cf-problem-statement .input > .title,
-.cf-problem-statement .output > .title { margin: 0 0 .35rem; font-size: .75rem; line-height: 1.4; color: rgb(var(--muted-foreground)); }
+.cf-problem-statement .output > .title { margin: 0 0 .35rem; color: rgb(var(--muted-foreground)); font-family: var(--font-sans); font-size: .75rem; font-weight: 600; line-height: 1.4; }
 .cf-problem-statement table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .cf-problem-statement td,
-.cf-problem-statement th { border: 1px solid rgb(var(--card-border)); padding: .35rem .55rem; }
+.cf-problem-statement th { border: 1px solid rgb(var(--card-border)); padding: .4rem .6rem; }
 .cf-problem-statement img { max-width: 100%; height: auto; }
 @media (max-width: 640px) {
+  .cf-problem-statement { font-size: .98rem; line-height: 1.72; }
   .cf-problem-statement .input-output { grid-template-columns: minmax(0, 1fr); }
 }

@@ -13,7 +13,12 @@ from backend.services.problem_statement import (
 def test_statement_parser_extracts_public_samples_and_sanitizes_html() -> None:
     document = """
     <div class="problem-statement">
-      <div class="header"><div class="title">A statement</div></div>
+      <div class="header">
+        <div class="title">A statement</div>
+        <div class="time-limit"><div class="property-title">time limit per test</div>2 seconds</div>
+        <div class="memory-limit"><div class="property-title">memory limit per test</div>256 megabytes</div>
+        <div class="input-file"><div class="property-title">input</div>standard input</div>
+      </div>
       <div class="statement">
         <p>Read the value <b>x</b>.</p>
         <script>steal()</script>
@@ -40,6 +45,10 @@ def test_statement_parser_extracts_public_samples_and_sanitizes_html() -> None:
     assert "onclick" not in statement
     assert "onerror" not in statement
     assert "attacker.example" not in statement
+    assert 'class="time-limit"' in statement
+    assert 'class="memory-limit"' in statement
+    assert 'class="input-file"' in statement
+    assert 'class="property-title"' in statement
 
 
 def test_statement_parser_keeps_only_https_codeforces_links() -> None:
@@ -128,6 +137,52 @@ async def test_statement_fetch_uses_reader_fallback_when_codeforces_blocks_worke
     assert "Read n." in result["statement_html"]
     assert result["samples"] == [{"input": "3", "output": "3"}]
     assert result["source_url"] == "https://codeforces.com/problemset/problem/2001/A"
+
+
+@pytest.mark.anyio
+async def test_statement_fetch_keeps_legacy_stale_cache_during_refresh_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stale_statement = {
+        "contest_id": 2001,
+        "index": "A",
+        "name": "Example",
+        "statement_html": "<div class=\"problem-statement\">cached statement</div>",
+        "samples": [],
+        "source_url": "https://codeforces.com/problemset/problem/2001/A",
+    }
+    requested_expired_keys: list[str] = []
+
+    class FakeClient:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> httpx.Response:
+            return httpx.Response(403, request=httpx.Request("GET", url), text="blocked")
+
+    async def no_cache(_key: str) -> None:
+        return None
+
+    async def expired_cache(key: str) -> dict[str, object] | None:
+        requested_expired_keys.append(key)
+        return stale_statement if key == "cf:problem-statement:2001:A" else None
+
+    async def get_client() -> FakeClient:
+        return FakeClient()
+
+    class FakePacer:
+        async def acquire(self) -> None:
+            return None
+
+    monkeypatch.setattr(problem_statement_service.cache_service, "get", no_cache)
+    monkeypatch.setattr(problem_statement_service.cache_service, "get_expired", expired_cache)
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "pacer", FakePacer())
+    monkeypatch.setattr(problem_statement_service.cf_api_service, "_get_client", get_client)
+
+    result = await problem_statement_service.get_problem_statement(2001, "A", "Example")
+
+    assert result == {**stale_statement, "stale": True}
+    assert requested_expired_keys == [
+        "cf:problem-statement:v2:2001:A",
+        "cf:problem-statement:2001:A",
+    ]
 
 
 @pytest.mark.anyio

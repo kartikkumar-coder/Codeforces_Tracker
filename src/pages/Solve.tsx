@@ -297,8 +297,8 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
             <Card className="min-w-0">
               <CardHeader><CardTitle>Problem statement</CardTitle></CardHeader>
               <CardContent>
-                <article className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 text-sm leading-7 text-[rgb(var(--foreground))] sm:p-6" dangerouslySetInnerHTML={{ __html: problemQuery.data.statement_html }} />
-                <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Statement text is sanitized by the backend before display.</p>
+                <article className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 sm:p-6" dangerouslySetInnerHTML={{ __html: problemQuery.data.statement_html }} />
+                <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Statement markup is sanitized before display.</p>
               </CardContent>
             </Card>
 
