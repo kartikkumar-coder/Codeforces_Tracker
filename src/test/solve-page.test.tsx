@@ -103,6 +103,26 @@ describe('in-site problem solver', () => {
     expect(screen.queryByText('User not found. Please check the handle.')).not.toBeInTheDocument();
   });
 
+  it('does not bind statement loading to React Query cancellation while the editor mounts', async () => {
+    renderSolve();
+
+    expect(await screen.findByRole('heading', { name: 'First Problem' })).toBeInTheDocument();
+    expect(cfApi.getProblemStatement).toHaveBeenCalledWith(1801, 'A');
+  });
+
+  it('replaces a canceled request message with a retry action', async () => {
+    const canceled = Object.assign(new Error('canceled'), { name: 'CanceledError', code: 'ERR_CANCELED' });
+    vi.mocked(cfApi.getProblemStatement).mockRejectedValueOnce(canceled).mockResolvedValueOnce(statement);
+    renderSolve();
+
+    expect(await screen.findByRole('button', { name: 'Retry statement' })).toBeInTheDocument();
+    expect(screen.queryByText('canceled')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry statement' }));
+
+    expect(await screen.findByRole('heading', { name: 'First Problem' })).toBeInTheDocument();
+    expect(cfApi.getProblemStatement).toHaveBeenCalledTimes(2);
+  });
+
   it('loads and sanitizes the public statement through the companion when the Worker cannot fetch it', async () => {
     vi.mocked(cfApi.getProblemStatement).mockRejectedValue(new ApiError({
       kind: 'unreachable', message: 'Backend is unreachable.', status: 502,
@@ -122,7 +142,7 @@ describe('in-site problem solver', () => {
 
     expect(await screen.findByRole('heading', { name: 'Browser fallback' })).toBeInTheDocument();
     expect(screen.getByText('Use the browser session.')).toBeInTheDocument();
-    expect(extension.fetchProblemStatementFromExtension).toHaveBeenCalledWith(1801, 'A', expect.any(AbortSignal));
+    expect(extension.fetchProblemStatementFromExtension).toHaveBeenCalledWith(1801, 'A');
   });
 
   it('explains how to load the statement when the Worker and companion are unavailable', async () => {
