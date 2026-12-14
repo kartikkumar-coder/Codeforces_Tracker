@@ -10,6 +10,8 @@ const DROP_CONTENT_TAGS = new Set(['iframe', 'object', 'script', 'style', 'svg',
 const ALLOWED_CLASSES = new Set(['tex-span', 'tex-font-style', 'section-title', 'tex']);
 const ALLOWED_DIV_CLASSES = new Set([
   'problem-statement', 'header', 'title', 'input-output', 'sample-test', 'input', 'output',
+  'section-title', 'property-title', 'time-limit', 'memory-limit', 'input-file', 'output-file',
+  'input-specification', 'output-specification', 'note',
 ]);
 
 function escapeHtml(value: string): string {

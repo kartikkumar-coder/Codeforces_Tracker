@@ -5,7 +5,11 @@ describe('problemStatementFromHtml', () => {
   it('extracts the title and samples and removes unsafe statement markup', () => {
     const result = problemStatementFromHtml(`
       <div class="problem-statement">
-        <div class="header"><div class="title">B2. Safe title</div></div>
+        <div class="header">
+          <div class="title">B2. Safe title</div>
+          <div class="time-limit"><div class="property-title">time limit per test</div>2 seconds</div>
+          <div class="memory-limit"><div class="property-title">memory limit per test</div>256 megabytes</div>
+        </div>
         <div class="statement">
           <p>Read <b>n</b>.</p>
           <script>steal()</script>
@@ -23,6 +27,8 @@ describe('problemStatementFromHtml', () => {
     expect(result.name).toBe('Safe title');
     expect(result.samples).toEqual([{ input: '7\n8', output: '15' }]);
     expect(result.statement_html).toContain('Read <b>n</b>.');
+    expect(result.statement_html).toContain('class="time-limit"');
+    expect(result.statement_html).toContain('class="property-title"');
     expect(result.statement_html).toContain('href="https://codeforces.com/contest/2001"');
     expect(result.statement_html).not.toContain('steal()');
     expect(result.statement_html).not.toContain('javascript:');

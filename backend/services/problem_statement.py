@@ -25,7 +25,11 @@ _ALLOWED_TAGS = {
 _VOID_TAGS = {"br", "hr", "img"}
 _DROP_CONTENT_TAGS = {"iframe", "object", "script", "style", "svg", "video", "audio"}
 _ALLOWED_CLASSES = {"tex-span", "tex-font-style", "section-title", "tex"}
-_ALLOWED_DIV_CLASSES = {"problem-statement", "header", "title", "input-output", "sample-test", "input", "output"}
+_ALLOWED_DIV_CLASSES = {
+    "problem-statement", "header", "title", "input-output", "sample-test", "input", "output",
+    "section-title", "property-title", "time-limit", "memory-limit", "input-file", "output-file",
+    "input-specification", "output-specification", "note",
+}
 _BLOCK_TAGS = {"div", "h1", "h2", "h3", "h4", "li", "p", "pre", "tr"}
 
 
@@ -180,11 +184,14 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
     if contest_id <= 0 or not _INDEX_PATTERN.fullmatch(index):
         raise ProblemStatementError("Use a standard Codeforces contest problem ID.", 404)
 
-    cache_key = f"cf:problem-statement:{contest_id}:{index}"
+    cache_key = f"cf:problem-statement:v2:{contest_id}:{index}"
+    legacy_cache_key = f"cf:problem-statement:{contest_id}:{index}"
     cached = await cache_service.get(cache_key)
     if isinstance(cached, dict):
         return cached
     stale = await cache_service.get_expired(cache_key)
+    if stale is None:
+        stale = await cache_service.get_expired(legacy_cache_key)
 
     def stale_response() -> dict[str, Any] | None:
         return {**stale, "stale": True} if isinstance(stale, dict) else None
