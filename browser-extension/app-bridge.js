@@ -6,7 +6,7 @@
   const EXTENSION_SOURCE = 'cf-tracker-companion';
 
   function reply(message) {
-    window.postMessage({ source: EXTENSION_SOURCE, ...message }, window.location.origin);
+    window.postMessage({ ...message, source: EXTENSION_SOURCE }, window.location.origin);
   }
 
   function validSubmission(message) {
@@ -15,9 +15,9 @@
       && typeof message.index === 'string'
       && /^[A-Z][0-9]{0,2}$/.test(message.index)
       && ['cpp17', 'python3', 'java17'].includes(message.language)
-      && typeof message.source === 'string'
-      && message.source.length > 0
-      && message.source.length <= 100_000
+      && typeof message.sourceCode === 'string'
+      && message.sourceCode.length > 0
+      && message.sourceCode.length <= 100_000
       && typeof message.expectedHandle === 'string'
       && typeof message.requestId === 'string'
       && /^[a-f0-9-]{20,64}$/i.test(message.requestId);
@@ -66,7 +66,15 @@
     }
 
     if (message.type !== 'extension-submit' || !validSubmission(message)) return;
-    chrome.runtime.sendMessage({ type: 'queue-submission', submission: message }, (response) => {
+    const submission = {
+      requestId: message.requestId,
+      contestId: message.contestId,
+      index: message.index,
+      language: message.language,
+      source: message.sourceCode,
+      expectedHandle: message.expectedHandle,
+    };
+    chrome.runtime.sendMessage({ type: 'queue-submission', submission }, (response) => {
       if (chrome.runtime.lastError) {
         reply({ type: 'submission-error', requestId: message.requestId, message: 'The companion background service did not respond. Reload the extension and try again.' });
         return;
