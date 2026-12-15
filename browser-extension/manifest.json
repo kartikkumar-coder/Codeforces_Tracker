@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CF Tracker Codeforces Companion",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Load public Codeforces statements and submit solutions from CF Tracker.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["https://codeforces.com/contest/*", "https://codeforces.com/contestSubmission/*", "https://codeforces.com/problemset/problem/*"],

@@ -22,7 +22,7 @@ interface ExtensionMessage {
 const EXTENSION_SOURCE = 'cf-tracker-companion';
 
 function post(message: Record<string, unknown>) {
-  window.postMessage({ source: 'cf-tracker-web', ...message }, window.location.origin);
+  window.postMessage({ ...message, source: 'cf-tracker-web' }, window.location.origin);
 }
 
 export function probeCodeforcesExtension(): Promise<boolean> {
@@ -102,9 +102,10 @@ export function queueCodeforcesSubmission(submission: ExtensionSubmission): Prom
       if (message.type === 'submission-error') finish(new Error(message.message || 'The Codeforces companion could not submit this solution.'));
       if (message.type === 'submission-queued') finish();
     };
-    const timeout = window.setTimeout(() => finish(new Error('The companion extension did not respond. Check that it is enabled in Chrome or Edge.')), 10_000);
+    const timeout = window.setTimeout(() => finish(new Error('The companion did not acknowledge the submission. Open its popup on this tracker site, enable access, reload the extension and tracker tab, then try again.')), 10_000);
     window.addEventListener('message', receive);
-    post({ type: 'extension-submit', ...submission });
+    const { source: sourceCode, ...request } = submission;
+    post({ type: 'extension-submit', ...request, sourceCode });
   });
 }
 
