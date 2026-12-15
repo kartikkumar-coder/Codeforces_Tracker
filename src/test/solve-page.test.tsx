@@ -5,6 +5,7 @@ import { Solve } from '@/pages/Solve';
 import { cfApi } from '@/lib/api';
 import { ApiError } from '@/lib/apiError';
 import * as statementReader from '@/lib/problemStatementReader';
+import * as extension from '@/lib/codeforcesExtension';
 import * as runner from '@/lib/solutionRunner';
 import type { ProblemStatement } from '@/types';
 
@@ -26,7 +27,7 @@ const statement: ProblemStatement = {
 };
 
 function renderSolve() {
-  return renderWithProviders(<Solve target={TARGET} onBack={vi.fn()} />);
+  return renderWithProviders(<Solve target={TARGET} handle="tourist" onBack={vi.fn()} onRefreshSubmissions={vi.fn()} />);
 }
 
 function lastStoredValue(key: string): string | undefined {
@@ -54,6 +55,7 @@ beforeEach(() => {
   vi.mocked(localStorage.clear).mockImplementation(() => { values.clear(); });
   vi.spyOn(cfApi, 'getProblemStatement').mockResolvedValue(statement);
   vi.spyOn(statementReader, 'fetchProblemStatementFromReader').mockRejectedValue(new Error('Reader unavailable.'));
+  vi.spyOn(extension, 'probeCodeforcesExtension').mockResolvedValue(false);
 });
 
 afterEach(() => {

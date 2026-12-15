@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, Play, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, LoaderCircle, Play, Plus, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -8,6 +8,7 @@ import { SolutionEditor, type SolutionLanguage } from '@/components/problems/Sol
 import { cfApi } from '@/lib/api';
 import { ApiError } from '@/lib/apiError';
 import { fetchProblemStatementFromReader } from '@/lib/problemStatementReader';
+import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
 import { ProblemStatement } from '@/components/problems/ProblemStatement';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
 import type { SolveTarget } from '@/lib/navigation';
@@ -29,7 +30,9 @@ interface CustomTest {
 
 interface SolveProps {
   target: SolveTarget;
+  handle: string;
   onBack: () => void;
+  onRefreshSubmissions: () => void;
 }
 
 function problemId(target: SolveTarget): string {
@@ -102,7 +105,7 @@ async function loadProblemStatement(target: SolveTarget) {
   }
 }
 
-export function Solve({ target, onBack }: SolveProps) {
+export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolveProps) {
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
@@ -110,6 +113,12 @@ export function Solve({ target, onBack }: SolveProps) {
   const [runnerMessage, setRunnerMessage] = useState('');
   const [runnerError, setRunnerError] = useState('');
   const [isRunning, setIsRunning] = useState(false);
+  const [isExtensionAvailable, setIsExtensionAvailable] = useState(false);
+  const [isExtensionSetupOpen, setIsExtensionSetupOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const activeSubmissionRef = useRef<string | null>(null);
   const abortRunRef = useRef<AbortController | null>(null);
   const problemQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
@@ -120,6 +129,36 @@ export function Solve({ target, onBack }: SolveProps) {
     staleTime: 24 * 60 * 60 * 1000,
   });
   const statementRequestCanceled = isCanceledStatementRequest(problemQuery.error);
+
+  useEffect(() => {
+    let mounted = true;
+    void probeCodeforcesExtension().then((available) => {
+      if (mounted) setIsExtensionAvailable(available);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    const receiveStatus = (event: MessageEvent<unknown>) => {
+      if (event.source !== window || event.origin !== window.location.origin || !isCodeforcesExtensionMessage(event.data)) return;
+      if (event.data.requestId !== activeSubmissionRef.current) return;
+      if (event.data.type === 'submission-result') {
+        activeSubmissionRef.current = null;
+        setIsSubmitting(false);
+        setSubmitError('');
+        setSubmitMessage(event.data.submissionId
+          ? 'Codeforces received submission ' + event.data.submissionId + '. Refreshing tracked submissions for its official verdict.'
+          : 'Codeforces received the submission. Refresh tracked submissions to check its official verdict.');
+        onRefreshSubmissions();
+      } else if (event.data.type === 'submission-failed') {
+        activeSubmissionRef.current = null;
+        setIsSubmitting(false);
+        setSubmitError(event.data.message || 'Codeforces did not complete the submission.');
+      }
+    };
+    window.addEventListener('message', receiveStatus);
+    return () => window.removeEventListener('message', receiveStatus);
+  }, [onRefreshSubmissions]);
 
   useEffect(() => () => abortRunRef.current?.abort(), []);
 
@@ -183,6 +222,35 @@ export function Solve({ target, onBack }: SolveProps) {
     }
   };
 
+  const handleSubmit = async () => {
+    if (!source.trim() || !problemQuery.data) return;
+    if (!isExtensionAvailable) {
+      setIsExtensionSetupOpen(true);
+      setSubmitError('Enable the optional Chrome/Edge companion to submit officially. Local practice works without it.');
+      return;
+    }
+    const compiler = LANGUAGE_OPTIONS.find((item) => item.value === language)?.label ?? language;
+    const confirmed = window.confirm('Submit ' + target.contestId + target.index + ' as ' + handle + ' using ' + compiler + '? This sends your current code to Codeforces.');
+    if (!confirmed) return;
+
+    const requestId = crypto.randomUUID();
+    activeSubmissionRef.current = requestId;
+    setIsSubmitting(true);
+    setSubmitError('');
+    setSubmitMessage('Opening the signed-in Codeforces session…');
+    try {
+      await queueCodeforcesSubmission({ requestId, contestId: target.contestId, index: target.index, language, source, expectedHandle: handle });
+      if (activeSubmissionRef.current === requestId) {
+        setSubmitMessage('Code sent to Codeforces through your browser session. Waiting for its official submission result…');
+      }
+    } catch (error) {
+      activeSubmissionRef.current = null;
+      setIsSubmitting(false);
+      setSubmitMessage('');
+      setSubmitError(error instanceof Error ? error.message : 'The optional companion did not complete the submission.');
+    }
+  };
+
   const changeCustomTest = (id: string, field: 'input' | 'expected', value: string) => {
     setCustomTests((current) => current.map((test) => test.id === id ? { ...test, [field]: value } : test));
   };
@@ -222,7 +290,7 @@ export function Solve({ target, onBack }: SolveProps) {
                 </div>
               </div>
               <div className="max-w-xs rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--muted))]/30 p-3 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
-                <p>This website-only editor runs public samples and your custom tests. It does not access hidden tests or produce official Codeforces verdicts.</p>
+                <p>Run public samples and custom tests here without setup. For official Codeforces judging, you can optionally enable the companion below.</p>
               </div>
             </CardContent>
           </Card>
@@ -255,10 +323,30 @@ export function Solve({ target, onBack }: SolveProps) {
                       {isRunning
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
+                      <Button type="button" variant="outline" size="sm" disabled={isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
+                        {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
+                      </Button>
                     </div>
                   </div>
                   {runnerMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{runnerMessage}</p>}
                   {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
+                  {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}
+                  {submitError && <p role="alert" className="text-xs text-[rgb(var(--destructive-text))]">{submitError}</p>}
+                  {!isExtensionAvailable ? (
+                    <details
+                      open={isExtensionSetupOpen}
+                      onToggle={(event) => setIsExtensionSetupOpen(event.currentTarget.open)}
+                      className="rounded-xl border border-[rgb(var(--card-border))] px-3 py-2 text-xs text-[rgb(var(--muted-foreground))]"
+                    >
+                      <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Optional: set up official Codeforces submissions</summary>
+                      <p className="mt-2 leading-5">The editor and local tests work without this companion. Set it up only if you want to submit to Codeforces and receive official verdicts.</p>
+                      <ol className="ml-4 mt-2 list-decimal space-y-1.5 leading-5">
+                        <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension in Chrome or Edge.</li>
+                        <li>Open its popup on this tracker site and allow access to this site, then refresh the editor.</li>
+                        <li>Sign in to Codeforces in the same browser. Submitting asks for confirmation before sending your code.</li>
+                      </ol>
+                    </details>
+                  ) : <p role="status" className="text-xs text-[rgb(var(--success))]">Optional Codeforces companion detected. Official submissions will use the signed-in Codeforces account in this browser.</p>}
                   {language === 'cpp17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">The browser C++ runtime has no threading or C++ exceptions. Official submissions use Codeforces’ full runtime.</p>}
                   {language === 'java17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">Java 17 runs with CheerpJ Community. <a href="https://cheerpj.com" target="_blank" rel="noreferrer" className="underline underline-offset-2">Built with CheerpJ</a>.</p>}
                 </CardContent>
