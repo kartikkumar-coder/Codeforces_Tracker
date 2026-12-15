@@ -51,7 +51,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   consistency: { title: 'Consistency', description: 'How regularly the work happens.' },
   practice: { title: 'Practice', description: 'Work on weaker topics with problems near your target rating.' },
   problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
-  solve: { title: 'Solve', description: 'Read the statement and practice with public and custom tests.' },
+  solve: { title: 'Solve', description: 'Practice locally or optionally submit through Codeforces.' },
   contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
   heatmap: { title: 'Activity', description: 'Every day with submissions, across the year.' },
   friends: { title: 'Friends', description: 'Manage the friend list saved to your account.' },
@@ -270,6 +270,22 @@ function AppContent() {
       }
     }
   };
+
+  const handlePostSubmitRefresh = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const updated = await cfApi.getUserSubmissions(currentUser.handle, SUBMISSION_FETCH_LIMIT, 1, true);
+      setSubmissions(updated);
+      setSubmissionsAvailable(true);
+      setStats(calculateProblemStats(updated));
+      setNextSubmissionOffset(updated.length === SUBMISSION_FETCH_LIMIT ? updated.length + 1 : null);
+      setOlderHistoryError(null);
+      setProfileDataStale(cfApi.hasStaleProfileData(currentUser.handle));
+    } catch (error) {
+      const apiError = toApiError(error);
+      setNotice({ tone: 'warning', message: 'The submission was sent, but the latest submissions could not be refreshed: ' + apiError.message });
+    }
+  }, [currentUser]);
 
   const handleOpenFriendProfile = useCallback(async (ownerHandle: string, friendHandle: string) => {
     setFriendProfileContext({ ownerHandle, friendHandle });
@@ -542,7 +558,13 @@ function AppContent() {
         if (!solveTarget) return <p className="rounded-2xl border border-[rgb(var(--card-border))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Choose a problem from Practice or Problems to open the solver.</p>;
         return (
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening the problem editor…</div>}>
-            <Solve key={solveTarget.contestId + '-' + solveTarget.index} target={solveTarget} onBack={() => navigate('practice')} />
+            <Solve
+              key={solveTarget.contestId + '-' + solveTarget.index}
+              target={solveTarget}
+              handle={currentUser.handle}
+              onBack={() => navigate('practice')}
+              onRefreshSubmissions={handlePostSubmitRefresh}
+            />
           </Suspense>
         );
       case 'contests':
