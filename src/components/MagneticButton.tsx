@@ -34,9 +34,9 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
       disabled,
       children,
       onClick,
-      magnetic = true,
+      magnetic = false,
       magneticStrength = 0.3,
-      ripple = true,
+      ripple = false,
       glow = false,
       shimmer = false,
       ...props
@@ -197,7 +197,8 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     return (
       <button
         ref={setRef}
-        className={cn(baseStyles, currentSize.className, variants[variant], focusRingColors[variant], className)}
+        data-button-variant={variant}
+        className={cn('workspace-button', baseStyles, currentSize.className, variants[variant], focusRingColors[variant], className)}
         style={{
           isolation: 'isolate',
           ...glowStyle,

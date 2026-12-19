@@ -76,20 +76,20 @@ export const colorSchemes: Record<ColorSchemeName, ColorScheme> = {
   default: {
     name: 'default',
     label: 'Default',
-    description: 'Classic blue and purple theme',
+    description: 'Indigo and violet workspace',
     colors: {
       primary: {
-        50: '#f0f9ff',
-        100: '#e0f2fe',
-        200: '#bae6fd',
-        300: '#7dd3fc',
-        400: '#38bdf8',
-        500: '#0ea5e9',
-        600: '#0284c7',
-        700: '#0369a1',
-        800: '#075985',
-        900: '#0c4a6e',
-        950: '#082f49',
+        50: '#f5f3ff',
+        100: '#ede9fe',
+        200: '#ddd6fe',
+        300: '#c4b5fd',
+        400: '#a394fa',
+        500: '#6955d7',
+        600: '#5844c4',
+        700: '#4835aa',
+        800: '#3c2d89',
+        900: '#33266d',
+        950: '#211747',
       },
       accent: {
         50: '#faf5ff',
@@ -145,7 +145,7 @@ export const colorSchemes: Record<ColorSchemeName, ColorScheme> = {
       },
     },
     preview: {
-      primary: '#0ea5e9',
+      primary: '#6955d7',
       accent: '#a855f7',
       success: '#22c55e',
       warning: '#f59e0b',
@@ -880,4 +880,9 @@ export function applyColorScheme(scheme: ColorScheme): void {
   Object.entries(cssVars).forEach(function(entry) {
     root.style.setProperty(entry[0], entry[1]);
   });
+  if (root.classList.contains('dark')) {
+    root.style.setProperty('--primary', hexToRgb(scheme.colors.primary[400]));
+    root.style.setProperty('--accent', hexToRgb(scheme.colors.accent[400]));
+  }
+  root.style.setProperty('--primary-action', hexToRgb(scheme.colors.primary[700]));
 }

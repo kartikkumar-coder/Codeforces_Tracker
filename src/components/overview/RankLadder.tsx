@@ -82,6 +82,8 @@ export function RankLadder({ currentRating, maxRating, className }: RankLadderPr
   const nextTier = ranks.find((rank) => rank.minRating > currentRating) ?? null;
   const currentTier = getRatingTier(currentRating);
   const gap = nextTier ? nextTier.minRating - currentRating : 0;
+  const tierFloor = ranks.find((rank) => rank.abbreviation === currentTier.abbreviation)?.minRating ?? 0;
+  const progress = nextTier ? Math.max(0, Math.min(100, ((currentRating - tierFloor) / (nextTier.minRating - tierFloor)) * 100)) : 100;
 
   const summaryParts = [`Current tier ${currentTier.name} at ${formatRating(currentRating)}.`];
   if (nextTier) {
@@ -94,8 +96,13 @@ export function RankLadder({ currentRating, maxRating, className }: RankLadderPr
   }
 
   return (
-    <div className={cn('grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start', className)}>
-      <div className="lg:col-start-2 lg:row-start-1 lg:text-right">
+    <div className={cn('rank-progress-panel', className)}>
+      <div>
+        <h3 className="mb-4 text-lg font-semibold text-[rgb(var(--foreground))]">Rank progress</h3>
+        <div className="rank-current-label">
+          <span style={{ backgroundColor: currentTier.color }} aria-hidden="true" />
+          {currentTier.name}
+        </div>
         <p className="text-sm text-[rgb(var(--muted-foreground))]">
           {nextTier ? 'Distance to next tier' : 'Current rating'}
         </p>
@@ -110,6 +117,16 @@ export function RankLadder({ currentRating, maxRating, className }: RankLadderPr
         </p>
       </div>
 
+      <div className="rank-progress-track" role="progressbar" aria-label="Progress to next rank" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      <div className="rank-progress-meta">
+        <span>Current <strong>{formatRating(currentRating)}</strong></span>
+        {maxRating > 0 && <span>Personal best <strong>{formatRating(maxRating)}</strong></span>}
+      </div>
+
+      <details className="rank-progress-details">
+      <summary>Explore rank ladder</summary>
       {/*
         The list stays in ascending tier order so it reads as a progression from
         Newbie upward; the reverse column puts the Newbie at the bottom of the
@@ -117,7 +134,7 @@ export function RankLadder({ currentRating, maxRating, className }: RankLadderPr
       */}
       <ol
         aria-label="Codeforces rank ladder"
-        className="flex flex-col-reverse gap-2 lg:col-start-1 lg:row-start-1"
+        className="mt-4 flex flex-col-reverse gap-2"
       >
         {rungs.map((rung) => (
           <li
@@ -159,6 +176,7 @@ export function RankLadder({ currentRating, maxRating, className }: RankLadderPr
           </li>
         ))}
       </ol>
+      </details>
 
       <p className="sr-only">{summaryParts.join(' ')}</p>
     </div>

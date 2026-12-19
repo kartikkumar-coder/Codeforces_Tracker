@@ -48,7 +48,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'rounded-2xl transition-all duration-300 min-w-0',
+          'surface-card rounded-2xl transition-all duration-300 min-w-0',
           variantStyles[variant],
           paddingStyles[padding],
           hover && 'hover:shadow-[0_0_40px_rgb(var(--primary)/0.15)] hover:border-[rgb(var(--primary))]/30',
