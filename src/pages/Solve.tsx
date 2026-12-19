@@ -256,7 +256,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
   };
 
   return (
-    <div className="space-y-5 animate-in stagger-1">
+    <div className="solve-workspace space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={onBack}>Back to Practice</Button>
         {problemQuery.data && <a href={problemQuery.data.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>}
@@ -279,7 +279,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
       {problemQuery.data && (
         <>
           {problemQuery.data.stale && <p role="status" className="rounded-xl border border-[rgb(var(--warning))]/30 bg-[rgb(var(--warning))]/10 px-4 py-3 text-xs text-[rgb(var(--warning))]">Codeforces is unavailable, so this is the last cached copy of the statement.</p>}
-          <Card>
+          <Card padding="none" className="solve-summary">
             <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
               <div className="min-w-0">
                 <p className="font-mono text-xs text-[rgb(var(--primary))]">{target.contestId}{target.index}</p>
@@ -289,18 +289,17 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                   <Badge variant="outline">Tests run in this browser</Badge>
                 </div>
               </div>
-              <div className="max-w-xs rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--muted))]/30 p-3 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
-                <p>Run public samples and custom tests here without setup. For official Codeforces judging, you can optionally enable the companion below.</p>
-              </div>
+              <p className="max-w-xs text-sm leading-6 text-[rgb(var(--muted-foreground))]">
+                Write and test your solution here. Official judging is available with the optional companion.
+              </p>
             </CardContent>
           </Card>
 
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <div className="solve-panes grid items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <Card className="min-w-0">
               <CardHeader><CardTitle>Problem statement</CardTitle></CardHeader>
               <CardContent>
                 <ProblemStatement html={problemQuery.data.statement_html} className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 sm:p-6" />
-                <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Statement markup is sanitized before display.</p>
               </CardContent>
             </Card>
 
@@ -316,9 +315,8 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                   </label>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <SolutionEditor language={language} value={source} onChange={setSource} />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-[rgb(var(--muted-foreground))]">Code and custom tests auto-save on this device for this problem.</p>
+                  <div className="solve-toolbar flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[rgb(var(--muted-foreground))]">Local draft</p>
                     <div className="flex flex-wrap gap-2">
                       {isRunning
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
@@ -328,6 +326,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                       </Button>
                     </div>
                   </div>
+                  <SolutionEditor language={language} value={source} onChange={setSource} />
                   {runnerMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{runnerMessage}</p>}
                   {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
                   {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}

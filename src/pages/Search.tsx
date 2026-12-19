@@ -127,22 +127,37 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
   };
 
   return (
-    <div className="mx-auto max-w-5xl py-4 sm:py-8 lg:py-12">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8">
-        <section aria-labelledby="profile-search-title" className="min-w-0 rounded-3xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-8 lg:p-10">
-          <div className="mb-7 flex w-fit items-center gap-1" aria-hidden="true">
-            <span className="h-1 w-3 rounded-full bg-[#f0bb42]" />
-            <span className="h-1 w-6 rounded-full bg-[#4b87df]" />
-            <span className="h-1 w-10 rounded-full bg-[#ed6464]" />
+    <div className="profile-discovery">
+      <div className="grid gap-6">
+        <section aria-labelledby="profile-search-title" className="profile-hero min-w-0 rounded-3xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-8 lg:p-10">
+          <div className="profile-hero-art" aria-hidden="true">
+            <svg viewBox="0 0 380 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="profile-area" x1="0" y1="0" x2="0" y2="1">
+                  <stop stopColor="#8c78f5" stopOpacity=".42" />
+                  <stop offset="1" stopColor="#8c78f5" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="profile-line" x1="0" y1="0" x2="1" y2="0">
+                  <stop stopColor="#7460db" /><stop offset="1" stopColor="#b59bff" />
+                </linearGradient>
+              </defs>
+              <g stroke="currentColor" opacity=".13">
+                {[40, 80, 120, 160, 200, 240].map(y => <path key={y} d={`M12 ${y}H368`} />)}
+                {[32, 80, 128, 176, 224, 272, 320, 368].map(x => <path key={x} d={`M${x} 18V246`} />)}
+              </g>
+              <path d="M12 218 L48 201 L79 209 L113 163 L145 174 L182 127 L215 142 L249 99 L281 111 L321 61 L368 30 L368 246 L12 246Z" fill="url(#profile-area)" />
+              <path d="M12 218 L48 201 L79 209 L113 163 L145 174 L182 127 L215 142 L249 99 L281 111 L321 61 L368 30" stroke="url(#profile-line)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="321" cy="61" r="8" fill="#8069e8" stroke="#ddd5ff" strokeWidth="3" />
+            </svg>
           </div>
-          <h1 id="profile-search-title" className="font-display max-w-[19ch] text-balance text-4xl font-bold leading-[1.05] tracking-tight text-[rgb(var(--foreground))] sm:text-5xl">
+          <h1 id="profile-search-title" className="profile-hero-title font-display max-w-[19ch] text-balance text-4xl font-semibold leading-[1.05] tracking-tight text-[rgb(var(--foreground))] sm:text-5xl">
             Track a Codeforces profile
           </h1>
           <p className="mt-4 max-w-md text-pretty text-base leading-relaxed text-[rgb(var(--muted-foreground))]">
             Look up rating history, contest results, and problem-solving activity by handle.
           </p>
 
-          <form onSubmit={handleSubmit} aria-busy={isSearching} className="mt-8">
+          <form onSubmit={handleSubmit} aria-busy={isSearching} className="mt-8 max-w-xl">
             <label htmlFor="cf-handle-search" className="mb-2 block text-sm font-semibold text-[rgb(var(--foreground))]">
               Codeforces handle
             </label>
@@ -251,7 +266,7 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
           )}
         </section>
 
-        <aside aria-labelledby="example-profiles" className="min-w-0 self-start rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-6">
+        <aside aria-labelledby="example-profiles" className="profile-examples min-w-0 self-start rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-6">
           <h2 id="example-profiles" className="text-base font-semibold text-[rgb(var(--foreground))]">Example profiles</h2>
           <ul className="mt-3 grid grid-cols-2 lg:grid-cols-1">
             {EXAMPLE_HANDLES.map(example => (

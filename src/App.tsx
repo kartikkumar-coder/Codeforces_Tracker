@@ -600,10 +600,10 @@ function AppContent() {
 
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
-        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
-          {pageTitle && activePage !== 'solve' ? (
-            <div className="mb-6">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-[rgb(var(--foreground))]">
+        <main className={activePage === 'search' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>
+          {pageTitle && activePage !== 'solve' && activePage !== 'overview' ? (
+            <div className="workspace-page-heading">
+              <h1 className="font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
                 {pageTitle.title}
               </h1>
               <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{pageTitle.description}</p>
@@ -644,6 +644,7 @@ function AppContent() {
                 stale={profileDataStale}
               />
             )}
+            {renderPage()}
             {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && (
               <ContestPractice
                 key={currentUser.handle}
@@ -657,7 +658,6 @@ function AppContent() {
                 submissions={submissionsAvailable ? submissions : null}
               />
             )}
-            {renderPage()}
           </ErrorBoundary>
         </main>
 

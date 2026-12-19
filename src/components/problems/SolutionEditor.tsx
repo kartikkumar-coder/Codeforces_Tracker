@@ -6,6 +6,7 @@ import { indentWithTab } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
 import { java } from '@codemirror/lang-java';
 import { python } from '@codemirror/lang-python';
+import { oneDark } from '@codemirror/theme-one-dark';
 
 export type SolutionLanguage = 'cpp17' | 'python3' | 'java17';
 
@@ -22,11 +23,11 @@ function languageExtension(language: SolutionLanguage) {
 }
 
 const editorTheme = EditorView.theme({
-  '&': { minHeight: '28rem', height: '100%', backgroundColor: 'rgb(var(--background))', color: 'rgb(var(--foreground))' },
-  '.cm-scroller': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', lineHeight: '1.65' },
+  '&': { minHeight: '28rem', height: '100%', backgroundColor: '#191c2b', color: '#e4e7f3' },
+  '.cm-scroller': { fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: '13px', lineHeight: '1.7' },
   '.cm-content': { minHeight: '28rem', padding: '1rem 0' },
-  '.cm-gutters': { backgroundColor: 'rgb(var(--card))', color: 'rgb(var(--muted-foreground))', border: 'none' },
-  '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: 'rgb(var(--muted) / 0.5)' },
+  '.cm-gutters': { backgroundColor: '#202334', color: '#8e98b1', border: 'none' },
+  '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: '#292d43' },
   '&.cm-focused': { outline: '2px solid rgb(var(--primary) / 0.55)', outlineOffset: '-2px' },
 });
 
@@ -49,6 +50,7 @@ export function SolutionEditor({ language, value, onChange }: SolutionEditorProp
           basicSetup,
           keymap.of([indentWithTab]),
           languageExtension(language),
+          oneDark,
           editorTheme,
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': 'Solution code editor', spellcheck: 'false' }),
@@ -72,5 +74,5 @@ export function SolutionEditor({ language, value, onChange }: SolutionEditorProp
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
   }, [value]);
 
-  return <div ref={hostRef} className="min-h-[28rem] overflow-hidden rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))]" />;
+  return <div ref={hostRef} className="solution-editor min-h-[28rem] overflow-hidden rounded-xl border border-[#34394f] bg-[#191c2b]" />;
 }

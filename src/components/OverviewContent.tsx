@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Avatar } from '@/components/ui/Avatar';
 import { RecentContestsCard } from '@/components/overview/RecentContestsCard';
 import { RankLadder } from '@/components/overview/RankLadder';
 import { computeRatingInsights } from '@/components/overview/ratingInsights';
@@ -54,27 +55,28 @@ export function OverviewContent({
       : 0;
 
   return (
-    <div className="relative z-10 space-y-10">
+    <div className="relative z-10 space-y-8">
       <section className="space-y-6">
-        <RankLadder currentRating={user.rating ?? 0} maxRating={user.maxRating ?? 0} />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" size="sm" onClick={onViewProblems}>
-            Browse Problems
-          </Button>
-          <Button variant="outline" size="sm" onClick={onViewContests}>
-            View Contests
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.open(`https://codeforces.com/profile/${user.handle}`, '_blank')}
-          >
-            Open on Codeforces
-          </Button>
+        <header className="standing-header flex flex-wrap items-center justify-between gap-5">
+          <div className="flex min-w-0 items-center gap-4">
+            <Avatar src={user.avatar} name={user.handle} size="xl" shape="rounded" />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[rgb(var(--muted-foreground))]">Codeforces profile</p>
+              <h1 className="break-words text-3xl font-semibold tracking-tight sm:text-4xl">{user.handle}</h1>
+              <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{user.rank ?? 'Unrated'} · Rating {(user.rating ?? 0).toLocaleString()}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" onClick={onViewProblems}>Browse Problems</Button>
+            <Button variant="outline" size="sm" onClick={onViewContests}>View Contests</Button>
+            <Button variant="outline" size="sm" onClick={() => window.open(`https://codeforces.com/profile/${user.handle}`, '_blank', 'noopener,noreferrer')}>Open on Codeforces</Button>
+          </div>
+        </header>
+        <div className="standing-charts grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
+          <RatingTrajectoryCard ratingHistory={ratingArr} />
+          <div className="min-w-0"><RankLadder currentRating={user.rating ?? 0} maxRating={user.maxRating ?? 0} /></div>
         </div>
       </section>
-
-      <RatingTrajectoryCard ratingHistory={ratingArr} />
 
       <IdentityStrip user={user} metrics={standing} />
 

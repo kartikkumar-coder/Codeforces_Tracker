@@ -173,15 +173,15 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
     ? 'Profile rating: ' + rating.toLocaleString()
     : 'Unrated profile · starting at 800';
   return (
-    <div className="space-y-8">
-      <section className="overflow-hidden rounded-3xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
+    <div className="practice-workspace space-y-8">
+      <section className="practice-intro overflow-hidden rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
         <div className="grid lg:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="border-l-4 border-[rgb(var(--primary))] p-5 sm:p-7 lg:p-8">
             <div className="flex items-center gap-2 text-sm text-[rgb(var(--muted-foreground))]">
               <Target aria-hidden="true" className="size-4 text-[rgb(var(--primary))]" />
               <span>{handle}</span>
             </div>
-            <h2 className="mt-3 max-w-2xl font-display text-2xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-3xl">
+            <h2 className="mt-3 max-w-2xl font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
               A focused set for your next session
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgb(var(--muted-foreground))]">
@@ -210,7 +210,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
         </div>
       </section>
 
-      <section aria-labelledby="practice-recommendations-title">
+      <section className="practice-section" aria-labelledby="practice-recommendations-title">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="practice-recommendations-title" className="text-xl font-semibold text-[rgb(var(--foreground))]">
@@ -253,13 +253,13 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
         )}
 
         {recommendations.length > 0 && (
-          <ol className="divide-y divide-[rgb(var(--card-border))] overflow-hidden rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
+          <ol className="divide-y divide-[rgb(var(--card-border))] overflow-hidden rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
             {recommendations.map(({ problem, reason }, index) => {
               const contestId = problem.contestId;
               if (contestId === undefined) return null;
               const saved = queuedKeys.has(problemKey(contestId, problem.index));
               return (
-                <li key={problemKey(contestId, problem.index)} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <li key={problemKey(contestId, problem.index)} className="practice-row flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div className="flex min-w-0 items-start gap-4">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full border border-[rgb(var(--primary))]/30 bg-[rgb(var(--primary))]/10 text-sm font-semibold text-[rgb(var(--primary))]">
                       {index + 1}
@@ -310,7 +310,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
         )}
       </section>
 
-      <section aria-labelledby="practice-queue-title">
+      <section className="practice-section" aria-labelledby="practice-queue-title">
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
             <h2 id="practice-queue-title" className="text-xl font-semibold text-[rgb(var(--foreground))]">
@@ -372,7 +372,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
                 {queueItems.map((item) => {
                   const solved = solvedKeys.has(problemKey(item.contestId, item.index));
                   return (
-                    <li key={problemKey(item.contestId, item.index)} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                    <li key={problemKey(item.contestId, item.index)} className="practice-row flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                       <div className="min-w-0">
                         <a
                           href={solvePath(item.contestId, item.index)}
