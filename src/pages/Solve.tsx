@@ -374,7 +374,7 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                   ))}
                   {results.length > 0 && <div aria-live="polite" className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
                     {results.map((result) => (
-                      <div key={result.id} className="rounded-xl border border-[rgb(var(--card-border))] p-3">
+                      <div key={result.id} className={`rounded-xl border border-[rgb(var(--card-border))] p-3 ${result.verdict === 'passed' ? 'motion-feedback' : ''}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-medium text-sm text-[rgb(var(--foreground))]">{result.label}</p>
                           <span className={`inline-flex items-center gap-1 text-xs ${result.verdict === 'passed' ? 'text-[rgb(var(--success))]' : result.verdict === 'failed' ? 'text-[rgb(var(--destructive-text))]' : result.verdict === 'ran' ? 'text-[rgb(var(--muted-foreground))]' : 'text-[rgb(var(--warning))]'}`}>

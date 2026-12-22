@@ -1,3 +1,4 @@
+import { useChartMotion } from '@/hooks/useChartMotion';
 import { useMemo } from 'react';
 import {
   Area,
@@ -64,7 +65,7 @@ function MilestoneShape({
 }
 
 export function RatingChart({
-  data,
+  data: incomingData,
   chartId = 'rating-progress',
   title = 'Rating progress',
   description,
@@ -75,6 +76,7 @@ export function RatingChart({
 }: RatingChartProps) {
   const areaGradientId = useChartIds('rating-area');
 
+  const { data, animated, duration } = useChartMotion(incomingData);
   const model = useMemo(() => buildRatingModel(data, showMilestones), [data, showMilestones]);
   const { points, axisLabels, domain, peakRating, milestoneIndexes, legendItems } = model;
   const state = points.length === 0 ? 'empty' : model.hasInvalidValue ? 'error' : 'ready';
@@ -170,7 +172,8 @@ export function RatingChart({
                 stroke={SERIES_COLOR}
                 strokeWidth={2.5}
                 fill={`url(#${areaGradientId})`}
-                animationDuration={animate ? 900 : 0}
+                isAnimationActive={animate && animated}
+                animationDuration={duration}
                 dot={false}
                 activeDot={{
                   r: 6,

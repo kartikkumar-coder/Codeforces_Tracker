@@ -1,4 +1,5 @@
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { useMotionPolicy } from '@/hooks/useMotionPolicy';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { RankBadge } from '@/components/RankBadge';
@@ -16,7 +17,8 @@ interface ContestRowProps {
 export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
   const change = contest.newRating - contest.oldRating;
   const contestInfo = contests.find(c => c.id === contest.contestId);
-  const reducedMotion = useReducedMotion();
+  const { level } = useMotionPolicy();
+  const reducedMotion = level === 'off';
   
   const { count: changeCount } = useCountUp(change, {
     duration: 800,
@@ -30,9 +32,9 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
       key={contest.contestId}
       initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: -30 }}
       animate={reducedMotion ? { opacity: 1 } : { opacity: 1, x: 0 }}
-      transition={{ delay: rowIndex * 0.03, type: 'spring', stiffness: 200, damping: 25 }}
-      whileHover={{ 
-        x: 8,
+      transition={{ delay: Math.min(rowIndex, 5) * 0.03, type: 'spring', stiffness: 200, damping: 25 }}
+      whileHover={reducedMotion ? undefined : {
+        x: 4,
         transition: { type: 'spring', stiffness: 400, damping: 30 }
       }}
       className="border-b border-[rgb(var(--card-border))]/50 hover:bg-[rgb(var(--muted))]/30 transition-colors"
@@ -51,7 +53,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
             opacity: 0
           }}
           initial={{ scaleY: 0, opacity: 0 }}
-          whileHover={{ scaleY: 1, opacity: 1 }}
+          whileHover={reducedMotion ? undefined : { scaleY: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 30 }}
           aria-hidden="true"
         />

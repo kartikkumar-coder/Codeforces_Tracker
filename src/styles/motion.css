@@ -1,0 +1,83 @@
+/* Motion follows the effective appearance preference on the document root. */
+@keyframes workspace-enter {
+  from { opacity: .65; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes feedback-ring {
+  from { opacity: .85; transform: scale(.98); }
+  to { opacity: 0; transform: scale(1.025); }
+}
+
+.motion-page { min-width: 0; animation: workspace-enter var(--motion-page, 260ms) var(--motion-ease, ease-out); }
+.workspace-nav-item { position: relative; }
+.workspace-nav-item::before {
+  content: '';
+  position: absolute;
+  inset: 20% auto 20% 0;
+  width: 3px;
+  border-radius: 4px;
+  background: rgb(var(--primary));
+  box-shadow: 0 0 12px rgb(var(--primary) / .55);
+  opacity: 0;
+  transform: scaleY(.35);
+  transition: opacity var(--motion-control, 200ms), transform var(--motion-control, 200ms) var(--motion-ease, ease-out);
+}
+.workspace-nav-item[data-active='true']::before { opacity: 1; transform: scaleY(1); }
+.workspace-button:not(:disabled), .appearance-look, .practice-row {
+  transition: background-color var(--motion-control, 200ms), border-color var(--motion-control, 200ms),
+    box-shadow var(--motion-control, 200ms), scale var(--motion-quick, 120ms) var(--motion-ease, ease-out);
+}
+.workspace-button:not(:disabled):active { scale: .97; }
+.motion-feedback { position: relative; }
+.motion-feedback::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(var(--success) / .7);
+  border-radius: inherit;
+  pointer-events: none;
+  animation: feedback-ring var(--motion-feedback, 420ms) var(--motion-ease, ease-out) both;
+}
+.practice-progress__fill {
+  transform-origin: left;
+  transition: transform var(--motion-chart, 650ms) var(--motion-ease, ease-out);
+}
+
+html[data-motion='subtle'] .motion-page { animation-duration: 140ms; }
+html[data-motion='subtle'] .motion-feedback::after { animation-duration: 230ms; }
+html[data-motion='off'] .motion-page,
+html[data-motion='off'] .motion-feedback::after { animation: none; }
+html[data-motion='off'] .motion-feedback::after { display: none; }
+html[data-motion='off'] .workspace-nav-item::before,
+html[data-motion='off'] .workspace-button,
+html[data-motion='off'] .appearance-look,
+html[data-motion='off'] .practice-row,
+html[data-motion='off'] .practice-progress__fill { transition: none; }
+html[data-motion='off'] .workspace-button:active { scale: 1; }
+html[data-page-visibility='hidden'] .atmosphere__layer { animation-play-state: paused !important; }
+.appearance-art .atmosphere__layer, [data-atmosphere-preview] .atmosphere__layer { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-page, .motion-feedback::after { animation: none !important; }
+  .workspace-nav-item::before, .workspace-button, .practice-row, .practice-progress__fill { transition: none !important; }
+  .workspace-button:active { scale: 1 !important; }
+}
+
+@keyframes rank-shine {
+  0%, 70% { transform: translateX(-130%) skewX(-20deg); }
+  90%, 100% { transform: translateX(130%) skewX(-20deg); }
+}
+.rank-badge-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .4), transparent);
+  animation: rank-shine 7s ease-in-out infinite;
+}
+html[data-motion='off'] .rank-badge-shine { display: none; }
+html[data-motion='subtle'] .rank-badge-shine { animation-duration: 14s; }
+html[data-page-visibility='hidden'] .rank-badge-shine { animation-play-state: paused; }
+html[data-motion='off'] :where(.animate-in, .animate-pop-in, .animate-pulse, .animate-bounce) { animation: none !important; }
+
+[data-motion='off'] .atmosphere__layer { will-change: auto !important; }
+html[data-page-visibility='hidden'] .atmosphere__layer { will-change: auto !important; }

@@ -1,3 +1,4 @@
+import { useChartMotion } from '@/hooks/useChartMotion';
 import { useMemo } from 'react';
 import {
   Bar,
@@ -50,7 +51,7 @@ interface RenderedBar extends BarDatum {
 }
 
 export function HorizontalBarChart({
-  data,
+  data: incomingData,
   chartId = 'bar-chart',
   title = 'Breakdown',
   description,
@@ -62,6 +63,7 @@ export function HorizontalBarChart({
   maxBars,
   showPeak = false,
 }: HorizontalBarChartProps) {
+  const { data, animated, duration } = useChartMotion(incomingData);
   const sorted = useMemo(
     () => (order === 'input' ? [...data] : [...data].sort((a, b) => b.value - a.value)),
     [data, order]
@@ -172,7 +174,7 @@ export function HorizontalBarChart({
                     );
                   }}
                 />
-                <Bar
+                <Bar isAnimationActive={animated} animationDuration={duration}
                   dataKey="value"
                   radius={hasStacked ? 0 : COLUMN_RADIUS}
                   maxBarSize={34}
@@ -183,7 +185,7 @@ export function HorizontalBarChart({
                   ))}
                 </Bar>
                 {hasStacked && (
-                  <Bar
+                  <Bar isAnimationActive={animated} animationDuration={duration}
                     dataKey="stackedValue"
                     stackId={STACK_ID}
                     radius={COLUMN_RADIUS}
@@ -271,7 +273,7 @@ export function HorizontalBarChart({
                     );
                   }}
                 />
-                <Bar
+                <Bar isAnimationActive={animated} animationDuration={duration}
                   dataKey="value"
                   radius={hasStacked ? 0 : ROW_RADIUS}
                   barSize={18}
@@ -283,7 +285,7 @@ export function HorizontalBarChart({
                   ))}
                 </Bar>
                 {hasStacked && (
-                  <Bar
+                  <Bar isAnimationActive={animated} animationDuration={duration}
                     dataKey="stackedValue"
                     stackId={STACK_ID}
                     radius={ROW_RADIUS}

@@ -1,3 +1,4 @@
+import { useChartMotion } from '@/hooks/useChartMotion';
 import { useMemo } from 'react';
 import {
   CartesianGrid,
@@ -64,7 +65,7 @@ function formatSolveRate(value: number): string {
 }
 
 export function TagStrengthChart({
-  data,
+  data: incomingData,
   chartId = 'tag-strength',
   title = 'Tag strength',
   description,
@@ -72,6 +73,7 @@ export function TagStrengthChart({
   height = 280,
   overallSolveRate,
 }: TagStrengthChartProps) {
+  const { data, animated, duration } = useChartMotion(incomingData);
   const points = useMemo<RenderedTagPoint[]>(() => {
     const rankByIndex = new Map<number, number>();
     data
@@ -183,7 +185,7 @@ export function TagStrengthChart({
                   );
                 }}
               />
-              <Scatter data={points} fill="rgb(var(--chart-series-1))">
+              <Scatter isAnimationActive={animated} animationDuration={duration} data={points} fill="rgb(var(--chart-series-1))">
                 {points.map((point) => (
                   <Cell key={point.tag} fill={point.color} />
                 ))}
