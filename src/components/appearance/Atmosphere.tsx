@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
  * never depends on `@/lib/appearance` (which owns the canonical vocabulary
  * and may still be under construction); the values are frozen and identical.
  */
-export type AtmosphereId = 'meridian' | 'strata' | 'blueprint' | 'nebula' | 'contour' | 'void';
+export type { AtmosphereId } from '@/lib/appearance';
+import type { AtmosphereId } from '@/lib/appearance';
 
 /** The three motion levels. Frozen vocabulary, identical to `@/lib/appearance`. */
 export type MotionLevel = 'full' | 'subtle' | 'off';
@@ -27,6 +28,10 @@ const LAYER_COUNTS: Record<AtmosphereId, number> = {
   blueprint: 3,
   nebula: 4,
   contour: 3,
+  aurora: 2,
+  circuit: 2,
+  prism: 2,
+  paper: 2,
   void: 0,
 };
 

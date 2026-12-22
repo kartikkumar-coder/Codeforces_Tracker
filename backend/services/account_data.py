@@ -33,7 +33,10 @@ ColorScheme = Literal[
     "emerald",
     "crimson",
 ]
-Atmosphere = Literal["meridian", "strata", "blueprint", "nebula", "contour", "void"]
+Atmosphere = Literal[
+    "meridian", "strata", "blueprint", "nebula", "contour", "void",
+    "aurora", "circuit", "prism", "paper",
+]
 Motion = Literal["full", "subtle", "off"]
 
 DEFAULT_THEME: Final[Theme] = "light"

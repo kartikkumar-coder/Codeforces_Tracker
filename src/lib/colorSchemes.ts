@@ -871,6 +871,37 @@ export function getColorScheme(name: ColorSchemeName): ColorScheme {
   return colorSchemes[name] || colorSchemes.default;
 }
 
+function mixRgb(base: number[], hex: string, amount: number): string {
+  const color = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+  return base.map((channel, index) => Math.round(channel + (color[index] - channel) * amount)).join(' ');
+}
+
+/** The same surface colors drive the workspace and its miniature previews. */
+export function workspaceColorVariables(scheme: ColorScheme, theme: 'light' | 'dark'): Record<string, string> {
+  const dark = theme === 'dark';
+  const tint = scheme.name === 'default' ? 0 : dark ? 0.085 : 0.035;
+  const primary = scheme.colors.primary[500];
+  const accent = scheme.colors.accent[500];
+  const bases: Record<string, number[]> = dark ? {
+    background: [17, 19, 29], card: [25, 28, 41], 'card-border': [48, 53, 72],
+    secondary: [35, 39, 55], 'outline-border': [65, 71, 93], 'workspace-sidebar': [21, 23, 35],
+  } : {
+    background: [245, 246, 251], card: [255, 255, 255], 'card-border': [223, 226, 237],
+    secondary: [237, 239, 248], 'outline-border': [200, 205, 222], 'workspace-sidebar': [252, 252, 255],
+  };
+  const variables: Record<string, string> = {};
+  for (const [role, base] of Object.entries(bases)) {
+    variables['--' + role] = mixRgb(base, role === 'card-border' ? accent : primary, tint);
+  }
+  variables['--muted'] = variables['--secondary'];
+  variables['--foreground'] = dark ? '237 239 249' : '30 34 53';
+  variables['--muted-foreground'] = dark ? '161 170 193' : '91 100 122';
+  variables['--primary'] = hexToRgb(scheme.colors.primary[dark ? 400 : 600]);
+  variables['--accent'] = hexToRgb(scheme.colors.accent[dark ? 400 : 600]);
+  variables['--primary-action'] = hexToRgb(scheme.colors.primary[700]);
+  return variables;
+}
+
 export function applyColorScheme(scheme: ColorScheme): void {
   if (typeof window === 'undefined') return;
   
@@ -880,9 +911,6 @@ export function applyColorScheme(scheme: ColorScheme): void {
   Object.entries(cssVars).forEach(function(entry) {
     root.style.setProperty(entry[0], entry[1]);
   });
-  if (root.classList.contains('dark')) {
-    root.style.setProperty('--primary', hexToRgb(scheme.colors.primary[400]));
-    root.style.setProperty('--accent', hexToRgb(scheme.colors.accent[400]));
-  }
-  root.style.setProperty('--primary-action', hexToRgb(scheme.colors.primary[700]));
+  const surfaces = workspaceColorVariables(scheme, root.classList.contains('dark') ? 'dark' : 'light');
+  Object.entries(surfaces).forEach(([key, value]) => root.style.setProperty(key, value));
 }
