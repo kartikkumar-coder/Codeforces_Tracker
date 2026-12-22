@@ -23,7 +23,7 @@ import '@/styles/atmosphere.css';
  */
 
 /** The stylesheet ships one art rule per atmosphere layer. */
-const ART_RULE_COUNT = 18;
+const ART_RULE_COUNT = 26;
 
 const storage = new Map<string, string>();
 
@@ -120,7 +120,7 @@ describe('atmosphere art cascade', () => {
     const artRules = collectArtRules();
     expect(
       artRules,
-      'the production atmosphere stylesheet must expose all 18 art rules'
+      'the production atmosphere stylesheet must expose all 26 art rules'
     ).toHaveLength(ART_RULE_COUNT);
 
     const { container } = render(<AppearancePanel />);
@@ -206,7 +206,7 @@ describe('atmosphere art cascade', () => {
     const artRules = collectArtRules();
     expect(
       artRules,
-      'the production atmosphere stylesheet must expose all 18 art rules'
+      'the production atmosphere stylesheet must expose all 26 art rules'
     ).toHaveLength(ART_RULE_COUNT);
 
     const { container } = render(

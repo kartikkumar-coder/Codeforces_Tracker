@@ -1,18 +1,16 @@
 import { useState } from 'react';
-import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, Check, LogOut } from 'lucide-react';
+import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, LogOut } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { RankBadge } from '@/components/RankBadge';
-import { useTheme } from '@/hooks/useTheme';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { CFUser } from '@/types';
 import { downloadJSON } from '@/lib/utils';
-import { colorSchemeList, ColorSchemeName } from '@/lib/colorSchemes';
-import { BackgroundSection, MotionSection, ThemeSection } from '@/components/appearance/AppearancePanel';
+import { AppearanceStudio } from '@/components/appearance/AppearanceStudio';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { useAccountStore } from '@/stores/accountStore';
 
@@ -23,7 +21,6 @@ interface SettingsProps {
 }
 
 export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
-  const { colorScheme, setColorScheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>('profile');
   const reducedMotion = useReducedMotion();
   const account = useAccountStore((state) => state.account);
@@ -46,15 +43,15 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
   ];
 
   return (
-    <div className='max-w-4xl mx-auto space-y-6 animate-in stagger-1'>
-      <div className='flex flex-col lg:flex-row gap-6'>
-        <Card className='lg:w-64 flex-shrink-0' padding='md'>
-          <nav aria-label='Settings sections' className='grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1'>
+    <div className={activeTab === 'appearance' ? 'settings-appearance mx-auto space-y-6' : 'max-w-4xl mx-auto space-y-6 animate-in stagger-1'}>
+      <div className='flex flex-col gap-6'>
+        <Card className='flex-shrink-0' padding='sm'>
+          <nav aria-label='Settings sections' className='settings-sections'>
             {tabs.map(({ id, label, icon: Icon }) => (
               <Button
                 key={id}
                 variant={activeTab === id ? 'primary' : 'ghost'}
-                className='min-h-11 w-full justify-start gap-2 px-3 text-sm sm:text-base'
+                className='min-h-11 shrink-0 justify-start gap-2 px-3 text-sm sm:text-base'
                 aria-pressed={activeTab === id}
                 onClick={() => setActiveTab(id as typeof activeTab)}
               >
@@ -178,89 +175,13 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
           )}
 
           {activeTab === 'appearance' && (
-            <Card padding='lg'>
-              <CardHeader>
-                <CardTitle>Appearance</CardTitle>
-                <CardDescription>Customize how the tracker looks</CardDescription>
-              </CardHeader>
-              <CardContent className='space-y-6'>
-                <BackgroundSection />
-                <MotionSection />
-
-                <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
-                  <ThemeSection />
-                </div>
-
-                <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
-                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-4'>Color Scheme</h4>
-                  <p className='text-sm text-[rgb(var(--muted-foreground))] mb-4'>Choose a color scheme that matches your style. Works with both light and dark themes.</p>
-                  <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'>
-                    {colorSchemeList.map((scheme) => (
-                      <button
-                        key={scheme.name}
-                        onClick={() => setColorScheme(scheme.name as ColorSchemeName)}
-                        className={'relative group p-3 rounded-xl border-2 transition-all duration-200 ' + (colorScheme === scheme.name 
-                          ? 'border-primary-500 bg-[rgb(var(--primary))]/10 shadow-[0_0_0_2px_rgb(var(--primary))]'
-                          : 'border-[rgb(var(--card-border))] hover:border-[rgb(var(--primary))]/50')}
-                        style={{
-                          background: 'linear-gradient(135deg, ' + scheme.preview.primary + '15, ' + scheme.preview.accent + '15)'
-                        }}
-                      >
-                        <div className='flex items-center justify-between mb-3'>
-                          <div>
-                            <h5 className='font-medium text-[rgb(var(--foreground))]'>{scheme.label}</h5>
-                            <p className='text-xs text-[rgb(var(--muted-foreground))]'>{scheme.description}</p>
-                          </div>
-                          {colorScheme === scheme.name && (
-                            <Check className='w-5 h-5 text-primary-500' />
-                          )}
-                        </div>
-                        <div className='flex items-center gap-1.5'>
-                          <div 
-                            className='w-7 h-7 rounded-lg' 
-                            style={{ backgroundColor: scheme.preview.primary }}
-                            title='Primary'
-                          />
-                          <div 
-                            className='w-7 h-7 rounded-lg' 
-                            style={{ backgroundColor: scheme.preview.accent }}
-                            title='Accent'
-                          />
-                          <div 
-                            className='w-7 h-7 rounded-lg' 
-                            style={{ backgroundColor: scheme.preview.success }}
-                            title='Success'
-                          />
-                          <div 
-                            className='w-7 h-7 rounded-lg' 
-                            style={{ backgroundColor: scheme.preview.warning }}
-                            title='Warning'
-                          />
-                          <div 
-                            className='w-7 h-7 rounded-lg' 
-                            style={{ backgroundColor: scheme.preview.destructive }}
-                            title='Destructive'
-                          />
-                        </div>
-                        <div className='absolute inset-0 bg-gradient-to-br from-primary-500/10 to-accent-500/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl pointer-events-none' />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
-                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-4'>Current Color Palette</h4>
-                  <div className='flex flex-wrap gap-2'>
-                    {['primary', 'accent', 'success', 'warning', 'destructive'].map(color => (
-                      <div key={color} className='flex items-center gap-3 p-3 rounded-xl bg-[rgb(var(--secondary))]/50 min-w-[150px]'>
-                        <div className='w-8 h-8 rounded-lg' style={{ backgroundColor: 'var(--' + color + ')' }} />
-                        <span className='text-sm font-medium capitalize'>{color}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <div>
+              <header className="settings-appearance__heading">
+                <h2>Appearance</h2>
+                <p>Shape the look and feel of your workspace.</p>
+              </header>
+              <AppearanceStudio />
+            </div>
           )}
 
           {activeTab === 'notifications' && (

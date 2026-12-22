@@ -9,6 +9,10 @@ const LAYER_COUNTS: Record<AtmosphereId, number> = {
   blueprint: 3,
   nebula: 4,
   contour: 3,
+  aurora: 2,
+  circuit: 2,
+  prism: 2,
+  paper: 2,
   void: 0,
 };
 

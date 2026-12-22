@@ -15,7 +15,7 @@ import { createAppearanceSync, startAppearanceSync } from '@/lib/appearanceSync'
 
 export type Theme = 'light' | 'dark';
 
-export type AtmosphereId = 'meridian' | 'strata' | 'blueprint' | 'nebula' | 'contour' | 'void';
+export type AtmosphereId = 'meridian' | 'strata' | 'blueprint' | 'nebula' | 'contour' | 'void' | 'aurora' | 'circuit' | 'prism' | 'paper';
 
 export type MotionLevel = 'full' | 'subtle' | 'off';
 
@@ -36,6 +36,10 @@ export const ATMOSPHERES: readonly AtmosphereSpec[] = [
   { id: 'blueprint', label: 'Blueprint', layerCount: 3 },
   { id: 'nebula', label: 'Nebula', layerCount: 4 },
   { id: 'contour', label: 'Contour', layerCount: 3 },
+  { id: 'aurora', label: 'Aurora', layerCount: 2 },
+  { id: 'circuit', label: 'Circuit', layerCount: 2 },
+  { id: 'prism', label: 'Prism', layerCount: 2 },
+  { id: 'paper', label: 'Paper', layerCount: 2 },
   { id: 'void', label: 'Void', layerCount: 0 },
 ];
 
@@ -200,6 +204,17 @@ function setMotion(motion: MotionLevel): void {
   updateState({ ...state, motion }, APPEARANCE_STORAGE_KEYS.motion, motion);
 }
 
+/** Apply a coordinated look in one update, preserving the motion preference. */
+function applyLook(look: Pick<AppearanceState, 'theme' | 'colorScheme' | 'atmosphere'>): void {
+  const next = { ...state, ...look };
+  const changed = !isSameState(next, state);
+  state = next;
+  writeStored(APPEARANCE_STORAGE_KEYS.theme, next.theme);
+  writeStored(APPEARANCE_STORAGE_KEYS.colorScheme, next.colorScheme);
+  writeStored(APPEARANCE_STORAGE_KEYS.atmosphere, next.atmosphere);
+  if (changed) refresh();
+}
+
 function cycleAtmosphere(): void {
   const index = ATMOSPHERES.findIndex(spec => spec.id === state.atmosphere);
   const next = ATMOSPHERES[(index + 1) % ATMOSPHERES.length];
@@ -227,6 +242,7 @@ export const appearanceStore = {
   setColorScheme,
   setAtmosphere,
   setMotion,
+  applyLook,
   cycleAtmosphere,
   cycleMotion,
   reset,

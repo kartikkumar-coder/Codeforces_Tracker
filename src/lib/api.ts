@@ -115,7 +115,7 @@ export interface SavedHandlesResponse {
  *
  * The vocabulary is frozen: `theme` is `light | dark`, `color_scheme` is one of
  * the scheme keys in `@/lib/colorSchemes`, `atmosphere` is one of
- * `meridian | strata | blueprint | nebula | contour | void` and `motion` is one
+ * the IDs in `ATMOSPHERES`, and `motion` is one
  * of `full | subtle | off`.
  */
 export interface AppearancePreferences {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@/test/setup';
-import { appearanceStore } from '@/lib/appearance';
+import { appearanceStore, ATMOSPHERES } from '@/lib/appearance';
 import { colorSchemeList } from '@/lib/colorSchemes';
 import { AppearancePanel } from '@/components/appearance/AppearancePanel';
 import { AppearanceTrigger } from '@/components/appearance/AppearanceTrigger';
@@ -46,7 +46,7 @@ describe('background choice', () => {
     const group = screen.getByRole('radiogroup', { name: 'Background' });
     const radios = within(group).getAllByRole('radio');
 
-    expect(radios).toHaveLength(6);
+    expect(radios).toHaveLength(ATMOSPHERES.length);
     expect(radios.find(radio => radio.getAttribute('value') === 'meridian')).toBeChecked();
   });
 
