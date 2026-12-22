@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { SciFiHeader } from '@/components/SciFiHeader';
 import { useTheme } from '@/hooks/useTheme';
+import { useMotionVisibility } from '@/hooks/useMotionPolicy';
 import { cfApi } from '@/lib/api';
 import { calculateProblemStats, SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/lib/navigation';
@@ -71,6 +72,7 @@ const queryClient = new QueryClient({
 });
 
 function AppContent() {
+  useMotionVisibility();
   const { atmosphere, effectiveMotion } = useTheme();
   const bootstrapAccount = useAccountStore((state) => state.bootstrapAccount);
   const accountId = useAccountStore((state) => state.account?.id ?? null);
@@ -644,7 +646,9 @@ function AppContent() {
                 stale={profileDataStale}
               />
             )}
-            {renderPage()}
+            <div key={activePage === 'solve' ? `solve-${solveTarget?.contestId}-${solveTarget?.index}` : activePage} className="motion-page">
+              {renderPage()}
+            </div>
             {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && (
               <ContestPractice
                 key={currentUser.handle}

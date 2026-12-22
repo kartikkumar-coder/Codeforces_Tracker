@@ -1,6 +1,6 @@
 import { forwardRef, useState, useRef, useEffect } from 'react';
 import { cn } from '@/lib/utils';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useMotionPolicy } from '@/hooks/useMotionPolicy';
 
 interface HolographicCardProps {
   children: React.ReactNode;
@@ -63,11 +63,11 @@ export const HolographicCard = forwardRef<HTMLDivElement, HolographicCardProps>(
     },
     ref
   ) => {
-    const prefersReducedMotion = useReducedMotion();
+    const { level } = useMotionPolicy();
+    const prefersReducedMotion = level === 'off';
     const [isHovered, setIsHovered] = useState(false);
     const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
     const cardRef = useRef<HTMLDivElement>(null);
-    const shineRef = useRef<number | null>(null);
 
     const variantClass = variantStyles[variant];
     const intensityConfig = intensityStyles[intensity];
@@ -103,21 +103,6 @@ export const HolographicCard = forwardRef<HTMLDivElement, HolographicCardProps>(
         }
       };
     }, [interactive, prefersReducedMotion]);
-
-    useEffect(() => {
-      if (prefersReducedMotion) return;
-      if (variant !== 'glow' && variant !== 'scanline') return;
-      
-      let pos = -100;
-      const animate = () => {
-        pos += 0.5;
-        if (pos > 200) pos = -100;
-        shineRef.current = pos;
-        requestAnimationFrame(animate);
-      };
-      const id = requestAnimationFrame(animate);
-      return () => cancelAnimationFrame(id);
-    }, [variant, prefersReducedMotion]);
 
     const handleClick = () => {
       if (onClick) {
@@ -220,7 +205,7 @@ export const HolographicCard = forwardRef<HTMLDivElement, HolographicCardProps>(
           <div
             className="absolute inset-0 pointer-events-none overflow-hidden"
             style={{
-              background: `linear-gradient(${shineRef.current || -100}deg, transparent 30%, rgba(255,255,255,0.08) 50%, transparent 70%)`,
+              background: 'linear-gradient(110deg, transparent 30%, rgba(255,255,255,0.08) 50%, transparent 70%)',
               transform: 'skewX(-15deg)',
             }}
             aria-hidden="true"

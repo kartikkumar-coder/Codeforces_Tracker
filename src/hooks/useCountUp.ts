@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
-import { useReducedMotion } from './useReducedMotion';
+import { useMotionPolicy } from './useMotionPolicy';
 
 interface UseCountUpOptions {
   duration?: number;
@@ -50,7 +50,8 @@ export function useCountUp(
   const easing = options.easing ?? easeOutCubic;
   const onComplete = options.onComplete;
 
-  const prefersReducedMotion = useReducedMotion();
+  const { level } = useMotionPolicy();
+  const prefersReducedMotion = level === 'off';
   const [count, setCount] = useState(() => formatNumber(0, decimals, prefix, suffix, separator));
   const [rawValue, setRawValue] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
@@ -163,6 +164,10 @@ const start = useCallback((force = false) => {
   // Handle reduced motion preference changes
   useEffect(() => {
     if (prefersReducedMotion && !hasCompletedRef.current) {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
       setRawValue(endValue);
       setCount(formatNumber(endValue, decimals, prefix, suffix, separator));
       setIsAnimating(false);

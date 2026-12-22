@@ -1,3 +1,4 @@
+import { useChartMotion } from '@/hooks/useChartMotion';
 import { useMemo } from 'react';
 import {
   Cell,
@@ -28,7 +29,7 @@ export interface DonutChartProps {
 }
 
 export function DonutChart({
-  data,
+  data: incomingData,
   chartId = 'submission-verdicts',
   title = 'Submission verdicts',
   description,
@@ -36,6 +37,7 @@ export function DonutChart({
   className,
   height = 280,
 }: DonutChartProps) {
+  const { data, animated, duration } = useChartMotion(incomingData);
   const slices = useMemo(() => data.filter((slice) => slice.value > 0), [data]);
   const total = useMemo(() => slices.reduce((sum, slice) => sum + slice.value, 0), [slices]);
   const state = slices.length === 0 || total === 0 ? 'empty' : 'ready';
@@ -60,7 +62,7 @@ export function DonutChart({
                   title={accessibleTitle}
                   desc={accessibleDescription}
                 >
-                  <Pie
+                  <Pie isAnimationActive={animated} animationDuration={duration}
                     data={slices}
                     cx="50%"
                     cy="50%"

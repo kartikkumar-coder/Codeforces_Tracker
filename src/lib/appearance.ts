@@ -12,6 +12,7 @@ import { applyColorScheme, colorSchemes, getColorScheme } from '@/lib/colorSchem
 import type { ColorSchemeName } from '@/lib/colorSchemes';
 import type { AppearanceSyncBridge } from '@/lib/appearanceSync';
 import { createAppearanceSync, startAppearanceSync } from '@/lib/appearanceSync';
+import { applyMotionTokens } from '@/lib/motion';
 
 export type Theme = 'light' | 'dark';
 
@@ -146,6 +147,7 @@ function applyAppearanceToDocument(next: AppearanceSnapshot): void {
   root.classList.add(next.theme);
   root.setAttribute('data-atmosphere', next.atmosphere);
   root.setAttribute('data-motion', next.effectiveMotion);
+  applyMotionTokens(root);
   applyColorScheme(getColorScheme(next.colorScheme));
 }
 

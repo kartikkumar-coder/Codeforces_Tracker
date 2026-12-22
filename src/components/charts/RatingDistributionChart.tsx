@@ -1,3 +1,4 @@
+import { useChartMotion } from '@/hooks/useChartMotion';
 import { useMemo } from 'react';
 import {
   Bar,
@@ -33,13 +34,14 @@ interface DistributionPoint {
 }
 
 export function RatingDistributionChart({
-  data,
+  data: incomingData,
   chartId = 'rating-distribution',
   title = 'Rating distribution',
   description,
   className,
   height = 280,
 }: RatingDistributionChartProps) {
+  const { data, animated, duration } = useChartMotion(incomingData);
   const points = useMemo<DistributionPoint[]>(
     () =>
       Object.entries(data)
@@ -128,7 +130,7 @@ export function RatingDistributionChart({
                 );
               }}
             />
-            <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={28}>
+            <Bar isAnimationActive={animated} animationDuration={duration} dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={28}>
               {points.map((point) => (
                 <Cell key={point.rating} fill={point.color} />
               ))}

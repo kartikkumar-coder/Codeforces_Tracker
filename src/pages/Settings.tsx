@@ -6,8 +6,6 @@ import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { RankBadge } from '@/components/RankBadge';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { AnimatePresence, motion } from 'framer-motion';
 import type { CFUser } from '@/types';
 import { downloadJSON } from '@/lib/utils';
 import { AppearanceStudio } from '@/components/appearance/AppearanceStudio';
@@ -22,7 +20,6 @@ interface SettingsProps {
 
 export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>('profile');
-  const reducedMotion = useReducedMotion();
   const account = useAccountStore((state) => state.account);
 
   const handleExportData = () => {
@@ -63,24 +60,8 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
         </Card>
 
         <div className='min-w-0 flex-1 space-y-6'>
-          <AnimatePresence mode='wait' initial={false}>
-            <motion.div
-              key={activeTab}
-              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 20, filter: 'blur(4px)' }}
-              animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -20, filter: 'blur(4px)' }}
-              transition={reducedMotion 
-                ? { duration: 0.01 } 
-                : { 
-                    type: 'spring', 
-                    stiffness: 280, 
-                    damping: 30, 
-                    duration: 0.35 
-                  }
-              }
-              className='w-full'
-            >
-              {activeTab === 'profile' && user && (
+            <div key={activeTab} className='motion-page w-full'>
+                {activeTab === 'profile' && user && (
                 <Card padding='lg'>
                   <CardHeader>
                     <CardTitle>Profile Information</CardTitle>
@@ -327,8 +308,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
               </CardContent>
             </Card>
               )}
-            </motion.div>
-          </AnimatePresence>
+            </div>
         </div>
       </div>
     </div>

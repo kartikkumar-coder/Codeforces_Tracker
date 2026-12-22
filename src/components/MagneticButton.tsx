@@ -1,6 +1,6 @@
 import { forwardRef, useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useMotionPolicy } from '@/hooks/useMotionPolicy';
 
 interface MagneticButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'brand' | 'holographic' | 'neon' | 'premium' | 'glass';
@@ -43,15 +43,13 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     },
     ref
   ) => {
-    const prefersReducedMotion = useReducedMotion();
+    const { level } = useMotionPolicy();
+    const motionEnabled = level !== 'off';
     const [ripples, setRipples] = useState<Array<{ x: number; y: number; id: number; scale: number }>>([]);
     const [mousePos, setMousePos] = useState({ x: 0, y: 0, inside: false });
     const rippleId = useRef(0);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const timeoutsRef = useRef<Set<number>>(new Set());
-        const animationRef = useRef<number | null>(null);
-        const glowPhase = useRef(0);
-
     const currentSize = sizeStyles[size];
 
     useEffect(() => {
@@ -61,20 +59,6 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
       };
     }, []);
 
-    useEffect(() => {
-      if (!glow) return;
-      let phase = 0;
-      const animate = () => {
-        phase += 0.02;
-        glowPhase.current = phase;
-        animationRef.current = requestAnimationFrame(animate);
-      };
-      animationRef.current = requestAnimationFrame(animate);
-      return () => {
-        if (animationRef.current) cancelAnimationFrame(animationRef.current);
-      };
-    }, [glow]);
-
     const setRef = useCallback((el: HTMLButtonElement | null) => {
       buttonRef.current = el;
       if (typeof ref === 'function') ref(el);
@@ -82,7 +66,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     }, [ref]);
 
     const handleMouseMove = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-      if (!magnetic || disabled || loading) return;
+      if (!magnetic || !motionEnabled || disabled || loading) return;
       const rect = buttonRef.current?.getBoundingClientRect();
       if (rect) {
         setMousePos({
@@ -91,7 +75,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
           inside: true,
         });
       }
-    }, [magnetic, disabled, loading]);
+    }, [magnetic, motionEnabled, disabled, loading]);
 
     const handleMouseLeave = useCallback(() => {
       if (!magnetic) return;
@@ -101,7 +85,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     const handleClick = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
       if (disabled || loading) return;
       
-      if (ripple) {
+      if (ripple && motionEnabled) {
         const rect = buttonRef.current?.getBoundingClientRect();
         if (rect) {
           const newRipple = {
@@ -121,42 +105,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
       }
       
       onClick?.(e);
-    }, [disabled, loading, ripple, onClick]);
-
-    // Magnetic physics animation
-    useEffect(() => {
-      if (!magnetic) return;
-      
-      const animate = () => {
-        const btn = buttonRef.current;
-        if (btn && btn.style.transform !== undefined) {
-          const targetX = mousePos.inside ? mousePos.x * magneticStrength : 0;
-          const targetY = mousePos.inside ? mousePos.y * magneticStrength : 0;
-          
-          // Spring physics
-          const currentTransform = btn.style.transform;
-          const match = currentTransform.match(/translate3d\(([^,]+),\s*([^,]+)/);
-          const currentX = match ? parseFloat(match[1]) : 0;
-          const currentY = match ? parseFloat(match[2]) : 0;
-          
-          const velocity = 0.15;
-          const newX = currentX + (targetX - currentX) * velocity;
-          const newY = currentY + (targetY - currentY) * velocity;
-          
-          if (Math.abs(newX) > 0.1 || Math.abs(newY) > 0.1 || mousePos.inside) {
-            btn.style.transform = `translate3d(${newX}px, ${newY}px, 0) scale(${mousePos.inside ? 1.02 : 1})`;
-          } else {
-            btn.style.transform = 'translate3d(0, 0, 0) scale(1)';
-          }
-        }
-        animationRef.current = requestAnimationFrame(animate);
-      };
-      
-      animationRef.current = requestAnimationFrame(animate);
-      return () => {
-        if (animationRef.current) cancelAnimationFrame(animationRef.current);
-      };
-    }, [magnetic, mousePos.inside, mousePos.x, mousePos.y, magneticStrength]);
+    }, [disabled, loading, ripple, motionEnabled, onClick]);
 
     const baseStyles = 'inline-flex items-center justify-center font-semibold rounded-2xl transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed relative overflow-hidden';
     
@@ -187,11 +136,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
     };
 
     const glowStyle = glow && !loading ? {
-      boxShadow: `
-        0 0 ${20 + Math.sin(glowPhase.current) * 10}px rgb(14 165 233 / ${0.3 + Math.sin(glowPhase.current * 2) * 0.1}),
-        0 0 ${40 + Math.sin(glowPhase.current) * 15}px rgb(163 113 247 / ${0.15 + Math.sin(glowPhase.current * 1.5) * 0.05}),
-        ${variants[variant].includes('shadow') ? '' : '0 4px 20px rgb(0 0 0 / 0.2)'}
-      `,
+      boxShadow: '0 0 20px rgb(14 165 233 / .3), 0 0 40px rgb(163 113 247 / .15)',
     } : {};
 
     return (
@@ -202,18 +147,19 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
         style={{
           isolation: 'isolate',
           ...glowStyle,
+          ...(magnetic && motionEnabled ? { transform: `translate3d(${mousePos.x * magneticStrength}px, ${mousePos.y * magneticStrength}px, 0)`, transition: 'transform 160ms ease-out' } : {}),
         } as React.CSSProperties}
         disabled={disabled || loading}
         onClick={handleClick}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        onMouseEnter={() => setMousePos(p => ({ ...p, inside: true }))}
+        onMouseEnter={() => { if (magnetic && motionEnabled) setMousePos(p => ({ ...p, inside: true })); }}
         aria-busy={loading}
         aria-disabled={disabled || loading}
         {...props}
       >
         {/* Magnetic field visualization */}
-        {magnetic && !prefersReducedMotion && mousePos.inside && (
+        {magnetic && motionEnabled && mousePos.inside && (
           <div
             className="absolute inset-0 pointer-events-none -z-10 opacity-0 transition-opacity duration-300"
             style={{
@@ -243,7 +189,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
         </div>
 
         {/* Shimmer effect */}
-        {shimmer && !loading && (
+        {shimmer && motionEnabled && !loading && (
           <div
             className="absolute inset-0 pointer-events-none -z-10"
             style={{
@@ -256,7 +202,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
         )}
 
         {/* Neon glow border */}
-        {variant === 'neon' && (
+        {variant === 'neon' && motionEnabled && (
           <div
             className="absolute inset-[-2px] rounded-[inherit] pointer-events-none -z-10 animate-pulse"
             style={{

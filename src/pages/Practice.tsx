@@ -61,6 +61,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
   const [target, setTarget] = useState(() => profileTarget(rating));
+  const [feedback, setFeedback] = useState<{ id: number; message: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [failedSyncKey, setFailedSyncKey] = useState<string | null>(null);
@@ -127,6 +128,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
     onSuccess: (items: PracticeQueueItem[]) => {
       queryClient.setQueryData<PracticeQueueSnapshot>(queueKey, { handle, items });
       setActionError(null);
+      setFeedback(previous => ({ id: (previous?.id ?? 0) + 1, message: 'Problem saved to your practice queue.' }));
     },
     onError: (error: unknown) => setActionError(toApiError(error).message),
   });
@@ -137,6 +139,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
     onSuccess: (items: PracticeQueueItem[]) => {
       queryClient.setQueryData<PracticeQueueSnapshot>(queueKey, { handle, items });
       setActionError(null);
+      setFeedback(previous => ({ id: (previous?.id ?? 0) + 1, message: 'Problem removed from your practice queue.' }));
     },
     onError: (error: unknown) => setActionError(toApiError(error).message),
   });
@@ -167,6 +170,8 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
       setQueueSyncError('A solved problem could not sync to your account queue. Retry to update it.');
     }).finally(() => setIsSyncingSolved(false));
   }, [accountId, failedSyncKey, handle, isSyncingSolved, queueItems, queueKey, queryClient, queueQuery.data, submissions, solvedKeys]);
+
+  const completedCount = queueItems.filter(item => item.solved || solvedKeys.has(problemKey(item.contestId, item.index))).length;
 
   const syncError = queueQuery.error ? toApiError(queueQuery.error).message : null;
   const targetLabel = Number.isFinite(rating) && rating > 0
@@ -310,6 +315,12 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
         )}
       </section>
 
+      {feedback && (
+        <p key={feedback.id} role="status" className="motion-feedback rounded-xl border border-[rgb(var(--success))]/30 bg-[rgb(var(--success))]/5 px-4 py-2 text-sm text-[rgb(var(--foreground))]">
+          {feedback.message}
+        </p>
+      )}
+
       <section className="practice-section" aria-labelledby="practice-queue-title">
         <div className="mb-4 flex items-end justify-between gap-3">
           <div>
@@ -322,6 +333,15 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
           </div>
           <ListChecks aria-hidden="true" className="size-5 text-[rgb(var(--primary))]" />
         </div>
+
+        {queueItems.length > 0 && (
+          <div className="mb-4">
+            <div className="mb-1.5 text-xs text-[rgb(var(--muted-foreground))]">{completedCount} of {queueItems.length} solved</div>
+            <div role="progressbar" aria-label="Practice queue completion" aria-valuemin={0} aria-valuemax={queueItems.length} aria-valuenow={completedCount} className="h-1.5 overflow-hidden rounded-full bg-[rgb(var(--muted))]">
+              <div className="practice-progress__fill h-full w-full rounded-full bg-[rgb(var(--success))]" style={{ transform: `scaleX(${completedCount / queueItems.length})` }} />
+            </div>
+          </div>
+        )}
 
         {!accountId ? (
           <div className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-6">
@@ -370,7 +390,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
             {queueItems.length > 0 && (
               <ul className="divide-y divide-[rgb(var(--card-border))]">
                 {queueItems.map((item) => {
-                  const solved = solvedKeys.has(problemKey(item.contestId, item.index));
+                  const solved = item.solved || solvedKeys.has(problemKey(item.contestId, item.index));
                   return (
                     <li key={problemKey(item.contestId, item.index)} className="practice-row flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                       <div className="min-w-0">

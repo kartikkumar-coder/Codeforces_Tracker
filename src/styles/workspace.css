@@ -32,9 +32,6 @@
   --chart-series-1: 98 76 203;
 }
 body { font-family: var(--font-sans); }
-.atmosphere[data-atmosphere='meridian'] { opacity: .5; }
-.atmosphere[data-atmosphere='meridian'] > .atmosphere__layer { animation: none; will-change: auto; }
-.atmosphere[data-atmosphere='meridian'] > .atmosphere__layer:not([data-layer='0']) { display: none; }
 .workspace-sidebar, .workspace-drawer {
   width: var(--workspace-sidebar-width);
   background: rgb(var(--workspace-sidebar));

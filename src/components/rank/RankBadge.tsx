@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 import { getRankInfo } from '@/types';
-import { useState, useEffect, useRef } from 'react';
+import { useMotionPolicy } from '@/hooks/useMotionPolicy';
 import { rankGlowVar, rankGradientVar, rankInkVar } from './rankTokens';
 
 interface RankBadgeProps {
@@ -57,26 +57,8 @@ export function RankBadge({
   const glowColor = rankGlowVar(rank.name);
   const currentSize = sizes[size];
 
-  const [shinePosition, setShinePosition] = useState(-150);
-  const animationRef = useRef<number>(0);
-
-  useEffect(() => {
-    if (!animated) return;
-
-    const animate = () => {
-      setShinePosition(prev => {
-        const next = prev + 2;
-        if (next > 150) return -150;
-        return next;
-      });
-      animationRef.current = requestAnimationFrame(animate);
-    };
-
-    animationRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-    };
-  }, [animated]);
+  const { level } = useMotionPolicy();
+  const showShine = animated && level !== 'off';
 
   return (
     <span
@@ -101,15 +83,8 @@ export function RankBadge({
         {showIcon && <span className={cn('flex-shrink-0', currentSize.icon)}>{rankIcons[rank.name]}</span>}
         {showText && <span className="whitespace-nowrap">{rank.abbreviation}</span>}
       </span>
-      {animated && (
-        <span
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: `linear-gradient(${shinePosition}deg, transparent 40%, rgba(255,255,255,0.5) 50%, transparent 60%)`,
-            transform: 'skewX(-20deg)',
-          }}
-          aria-hidden="true"
-        />
+      {showShine && (
+        <span className="rank-badge-shine" aria-hidden="true" />
       )}
     </span>
   );

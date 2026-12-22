@@ -104,13 +104,13 @@
 
 [data-atmosphere='meridian'] > .atmosphere__layer[data-layer='1'] {
   background: radial-gradient(38vmax 38vmax at 28% 34%, rgb(var(--primary) / 0.2), transparent 68%);
-  animation: atmo-drift-a 52s ease-in-out infinite alternate;
+  animation: atmo-drift-a 28s ease-in-out infinite alternate;
   will-change: transform;
 }
 
 [data-atmosphere='meridian'] > .atmosphere__layer[data-layer='2'] {
   background: radial-gradient(32vmax 32vmax at 74% 66%, rgb(var(--accent) / 0.16), transparent 70%);
-  animation: atmo-drift-b 64s ease-in-out infinite alternate;
+  animation: atmo-drift-b 36s ease-in-out infinite alternate;
   will-change: transform;
 }
 
@@ -189,13 +189,13 @@
 
 [data-atmosphere='nebula'] > .atmosphere__layer[data-layer='1'] {
   background: radial-gradient(45vmax 45vmax at 22% 28%, rgb(var(--accent) / 0.2), transparent 66%);
-  animation: atmo-orbit-a 58s ease-in-out infinite alternate;
+  animation: atmo-orbit-a 34s ease-in-out infinite alternate;
   will-change: transform;
 }
 
 [data-atmosphere='nebula'] > .atmosphere__layer[data-layer='2'] {
   background: radial-gradient(38vmax 38vmax at 80% 70%, rgb(var(--primary) / 0.22), transparent 68%);
-  animation: atmo-orbit-b 72s ease-in-out infinite alternate;
+  animation: atmo-orbit-b 42s ease-in-out infinite alternate;
   will-change: transform;
 }
 
@@ -206,7 +206,7 @@
     radial-gradient(1.4px 1.4px at 78% 58%, rgb(var(--foreground) / 0.28), transparent),
     radial-gradient(1px 1px at 34% 76%, rgb(var(--foreground) / 0.22), transparent);
   background-size: 420px 420px, 300px 300px, 520px 520px, 260px 260px;
-  animation: atmo-parallax 120s linear infinite;
+  animation: atmo-parallax 70s linear infinite;
   will-change: transform;
 }
 
@@ -224,7 +224,7 @@
   background-image:
     repeating-radial-gradient(ellipse 70vmax 26vmax at 68% 24%, rgb(var(--primary) / 0.11) 0 1px, transparent 1px 52px),
     repeating-radial-gradient(ellipse 56vmax 20vmax at 10% 76%, rgb(var(--accent) / 0.09) 0 1px, transparent 1px 66px);
-  animation: atmo-parallax 48s ease-in-out infinite alternate;
+  animation: atmo-parallax 32s ease-in-out infinite alternate;
   will-change: transform;
 }
 
@@ -240,7 +240,7 @@
 [data-atmosphere='aurora'] > .atmosphere__layer[data-layer='1'] {
   background: linear-gradient(160deg, transparent 31%, rgb(var(--accent) / .12) 43%, transparent 54%),
     linear-gradient(168deg, transparent 50%, rgb(var(--primary) / .17) 58%, transparent 70%);
-  animation: atmo-drift-a 65s ease-in-out infinite alternate;
+  animation: atmo-drift-a 38s ease-in-out infinite alternate;
 }
 
 /* Circuit — orthogonal traces and small junctions. */
@@ -252,6 +252,7 @@
 [data-atmosphere='circuit'] > .atmosphere__layer[data-layer='1'] {
   background-image: radial-gradient(circle at 48% 48%, rgb(var(--accent) / .45) 0 2px, transparent 3px);
   background-size: 96px 64px;
+  animation: atmo-parallax 38s ease-in-out infinite alternate;
 }
 
 /* Prism — angular, overlapping facets. */
@@ -261,6 +262,7 @@
 }
 [data-atmosphere='prism'] > .atmosphere__layer[data-layer='1'] {
   background: linear-gradient(125deg, rgb(var(--accent) / .12) 0 24%, transparent 24% 72%, rgb(var(--primary) / .14) 72% 83%, transparent 83%);
+  animation: atmo-drift-b 34s ease-in-out infinite alternate;
 }
 
 /* Paper — an understated dotted drafting surface. */
@@ -270,6 +272,7 @@
 }
 [data-atmosphere='paper'] > .atmosphere__layer[data-layer='1'] {
   background: radial-gradient(ellipse at 85% 0%, rgb(var(--primary) / .10), transparent 55%);
+  animation: atmo-drift-a 38s ease-in-out infinite alternate;
 }
 
 /* ----------------------------------------------------------- motion levels */
