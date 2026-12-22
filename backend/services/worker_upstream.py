@@ -44,6 +44,9 @@ _CODEFORCES_STATEMENT_URL = re.compile(
 _READER_STATEMENT_URL = re.compile(
     r"https://r\.jina\.ai/http://codeforces\.com/problemset/problem/[1-9][0-9]*/[A-Z][0-9]{0,2}"
 )
+_ARCHIVE_STATEMENT_URL = re.compile(
+    r"https://codewithsathya\.github\.io/codeforces-problems/content/[1-9][0-9]*:[A-Z][0-9]{0,2}\.html"
+)
 
 
 def is_public_statement_url(url: str) -> bool:
@@ -51,6 +54,7 @@ def is_public_statement_url(url: str) -> bool:
     return bool(
         _CODEFORCES_STATEMENT_URL.fullmatch(url)
         or _READER_STATEMENT_URL.fullmatch(url)
+        or _ARCHIVE_STATEMENT_URL.fullmatch(url)
     )
 
 
