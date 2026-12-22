@@ -201,6 +201,10 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
         "https://r.jina.ai/http://codeforces.com/problemset/problem/"
         f"{contest_id}/{index}"
     )
+    archive_url = (
+        "https://codewithsathya.github.io/codeforces-problems/content/"
+        f"{contest_id}:{index}.html"
+    )
     client = await cf_api_service._get_client()
     try:
         await cf_api_service.pacer.acquire()
@@ -244,12 +248,24 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
         httpx.RequestError,
         TimeoutError,
         ProblemStatementError,
-    ) as error:
-        if stale_response() is not None:
-            return stale_response() or {}
-        raise ProblemStatementError(
-            "Codeforces could not provide the statement right now.", 502
-        ) from error
+    ):
+        try:
+            await cf_api_service.pacer.acquire()
+            response = await client.get(archive_url)
+            response.raise_for_status()
+            statement_html, samples = _parse_statement(response.text, source_url)
+        except (
+            httpx.HTTPStatusError,
+            httpx.TimeoutException,
+            httpx.RequestError,
+            TimeoutError,
+            ProblemStatementError,
+        ) as error:
+            if stale_response() is not None:
+                return stale_response() or {}
+            raise ProblemStatementError(
+                "Codeforces could not provide the statement right now.", 502
+            ) from error
     payload = {
         "contest_id": contest_id,
         "index": index,
