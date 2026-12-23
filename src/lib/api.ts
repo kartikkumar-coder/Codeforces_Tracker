@@ -4,6 +4,7 @@ import type { AtmosphereId, MotionLevel, Theme } from '@/lib/appearance';
 import type { ColorSchemeName } from '@/lib/colorSchemes';
 import { isSameOriginRequest } from '@/lib/sameOrigin';
 import { notifyUnauthorized } from '@/lib/unauthorized';
+import type { NotificationInbox, NotificationPreferences, NotificationSettings } from '@/lib/notificationTypes';
 import { SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import type { AccountUser } from '@/types/account';
 
@@ -363,6 +364,38 @@ class CFApi {
     } catch (error) {
       throw toApiError(error);
     }
+  }
+
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    return (await this.client.get<NotificationSettings>('/notifications/preferences')).data;
+  }
+
+  async saveNotificationSettings(preferences: NotificationPreferences): Promise<NotificationSettings> {
+    return (await this.client.put<NotificationSettings>('/notifications/preferences', preferences)).data;
+  }
+
+  async getNotificationInbox(offset = 0): Promise<NotificationInbox> {
+    return (await this.client.get<NotificationInbox>('/notifications/inbox', { params: { offset } })).data;
+  }
+
+  async readNotifications(id?: string): Promise<void> {
+    await this.client.post('/notifications/read' + (id ? '/' + encodeURIComponent(id) : ''));
+  }
+
+  async testNotification(): Promise<void> {
+    await this.client.post('/notifications/test');
+  }
+
+  async requestNotificationEmail(): Promise<void> {
+    await this.client.post('/notifications/email/request');
+  }
+
+  async verifyNotificationEmail(token: string): Promise<void> {
+    await this.client.post('/notifications/email/verify', { token });
+  }
+
+  async retryNotificationEmail(): Promise<void> {
+    await this.client.post('/notifications/email/retry');
   }
 
   async registerAccount(email: string, password: string): Promise<AccountUser> {

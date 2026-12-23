@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, UserRound } from 'lucide-react';
+import { Bell, LogOut, UserRound } from 'lucide-react';
 import { MagneticButton } from '@/components/MagneticButton';
 import { useAccountStore } from '@/stores/accountStore';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
@@ -77,6 +77,11 @@ export function AccountControl() {
             <p className="text-xs text-[rgb(var(--muted-foreground))]">Signed in as</p>
             <p className="truncate text-sm font-medium text-[rgb(var(--foreground))]">{account.email}</p>
           </div>
+          <a href="/settings#notifications" role="menuitem"
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[rgb(var(--foreground))] hover:bg-[rgb(var(--muted))]"
+            onClick={() => setMenuOpen(false)}>
+            <Bell className="w-4 h-4" aria-hidden="true" /> Notification settings
+          </a>
           <button
             type="button"
             role="menuitem"

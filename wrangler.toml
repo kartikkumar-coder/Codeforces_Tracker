@@ -12,6 +12,12 @@ directory = "./dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api", "/api/*"]
 
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+NOTIFICATION_PUBLIC_URL = "https://cf-tracker.spike-python.workers.dev"
+
 # A Python entrypoint makes wrangler add only a PythonModule rule for **/*.py,
 # so a JavaScript module is excluded from the bundle unless an ESModule rule
 # declares it. The rule is matched against paths relative to base_dir, and

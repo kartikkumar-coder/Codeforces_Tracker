@@ -41,7 +41,7 @@ const Practice = lazy(() => import('@/pages/Practice').then(({ Practice: page })
 const Solve = lazy(() => import('@/pages/Solve').then(({ Solve: page }) => ({ default: page })));
 
 
-const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'solve', 'contests', 'heatmap', 'friends', 'settings']);
+const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'solve', 'contests', 'heatmap', 'friends']);
 const MAX_AUTO_RETRIES = 5;
 const OLDER_SUBMISSION_PAGE_SIZE = 1000;
 const SUBMISSION_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'heatmap']);
@@ -579,7 +579,6 @@ function AppContent() {
         if (!currentUser) return searchPage;
         return <Friends ownerHandle={friendProfileContext?.ownerHandle ?? currentUser.handle} onOpenProfile={handleOpenFriendProfile} />;
       case 'settings':
-        if (!currentUser) return searchPage;
         return <Settings user={currentUser} onLogout={handleLogout} onClearCache={handleClearCache} />;
       case 'search':
       default:

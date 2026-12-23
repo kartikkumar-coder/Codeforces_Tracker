@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -53,6 +53,8 @@ from backend.services.worker_upstream import (  # noqa: E402
     is_public_statement_url,
 )
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
+from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
+from backend.notification_job import run_notifications  # noqa: E402
 from main import app  # noqa: E402
 
 
@@ -304,4 +306,12 @@ async def reject_exact_api_root(
     return await call_next(request)
 
 
-Default = asgi.entrypoint(app)
+class Default(asgi.entrypoint(app)):
+    """Serve the ASGI app and run scheduled notification checks."""
+
+    async def scheduled(self, controller: object, env: object, ctx: object) -> None:
+        token = set_request_environment(cast(RequestScope, {"env": self.env}))
+        try:
+            await run_notifications()
+        finally:
+            reset_request_environment(token)

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Activity, BarChart3, CalendarDays, ChevronRight, ClipboardCheck, Code2, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Target, Trophy, Users, X } from 'lucide-react';
 import { AccountControl } from './account/AccountControl';
 import { AppearanceTrigger } from './appearance/AppearanceTrigger';
+import { NotificationCenter } from './notifications/NotificationCenter';
 import { Avatar } from './ui/Avatar';
 import type { CFUser } from '@/types';
 
@@ -172,6 +173,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
               <button type="submit" className="sr-only">Search</button>
             </form>
             <AppearanceTrigger />
+            <NotificationCenter />
             <AccountControl />
           </div>
         </div>
