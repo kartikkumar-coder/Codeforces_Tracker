@@ -174,6 +174,9 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "practice_activity",
         "user_preferences",
         "friends_legacy_archive",
+        "notification_preferences",
+        "notifications",
+        "notification_scan",
     }
 
     async with d1_environment(connection) as d1:

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, LogOut } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +11,7 @@ import { downloadJSON } from '@/lib/utils';
 import { AppearanceStudio } from '@/components/appearance/AppearanceStudio';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
 import { useAccountStore } from '@/stores/accountStore';
+import { NotificationSettings } from '@/components/notifications/NotificationSettings';
 
 interface SettingsProps {
   user: CFUser | null;
@@ -19,8 +20,17 @@ interface SettingsProps {
 }
 
 export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>(() =>
+    typeof window !== 'undefined' && /^#notification(?:s|-verify=)/.test(window.location.hash) ? 'notifications' : 'profile'
+  );
   const account = useAccountStore((state) => state.account);
+  useEffect(() => {
+    const selectNotificationTab = () => {
+      if (/^#notification(?:s|-verify=)/.test(window.location.hash)) setActiveTab('notifications');
+    };
+    window.addEventListener('hashchange', selectNotificationTab);
+    return () => window.removeEventListener('hashchange', selectNotificationTab);
+  }, []);
 
   const handleExportData = () => {
     if (user) {
@@ -61,6 +71,16 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
 
         <div className='min-w-0 flex-1 space-y-6'>
             <div key={activeTab} className='motion-page w-full'>
+                {activeTab === 'profile' && !user && (
+                  <Card padding='lg'>
+                    <CardHeader><CardTitle>Account profile</CardTitle></CardHeader>
+                    <CardContent className='space-y-3'>
+                      <p>{account ? 'Signed in as ' + account.email : 'Sign in to manage your account.'}</p>
+                      {!account && <Button type='button' variant='outline' onClick={openAuthDialog}>Sign in</Button>}
+                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>Search for a Codeforces handle to view its profile.</p>
+                    </CardContent>
+                  </Card>
+                )}
                 {activeTab === 'profile' && user && (
                 <Card padding='lg'>
                   <CardHeader>
@@ -165,31 +185,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
             </div>
           )}
 
-          {activeTab === 'notifications' && (
-            <Card padding='lg'>
-              <CardHeader>
-                <CardTitle>Notifications</CardTitle>
-                <CardDescription>Configure notification preferences</CardDescription>
-              </CardHeader>
-              <CardContent className='space-y-4'>
-                {[
-                  { id: 'contest_reminder', label: 'Contest Reminders', description: 'Get notified before contests start' },
-                  { id: 'rating_change', label: 'Rating Changes', description: 'Notify when rating updates' },
-                  { id: 'streak_reminder', label: 'Streak Reminders', description: 'Daily reminders to maintain streak' },
-                  { id: 'weekly_summary', label: 'Weekly Summary', description: 'Weekly activity summary email' },
-                  { id: 'new_features', label: 'New Features', description: 'Updates about new tracker features' },
-                ].map(item => (
-                  <div key={item.id} className='flex items-center justify-between gap-3 p-4 rounded-xl bg-[rgb(var(--secondary))]/50'>
-                    <div>
-                      <p className='font-medium text-[rgb(var(--foreground))]'>{item.label}</p>
-                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>{item.description}</p>
-                    </div>
-                    <Button variant='outline' size='sm'>Configure</Button>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          )}
+          {activeTab === 'notifications' && <NotificationSettings suggestedHandle={user?.handle ?? ''} />}
 
           {activeTab === 'privacy' && (
             <Card padding='lg'>

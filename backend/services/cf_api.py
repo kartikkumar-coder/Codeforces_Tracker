@@ -387,9 +387,13 @@ class CodeforcesAPIService:
             result = await self._request("user.status", params)
         return [CFSubmission.model_validate(s) for s in result]
 
-    async def get_contests(self, gym: bool = False) -> List[CFContest]:
+    async def get_contests(self, gym: bool = False, fresh: bool = False) -> List[CFContest]:
         """Get all contests."""
-        result = await self._request("contest.list", {"gym": str(gym).lower()})
+        params = {"gym": str(gym).lower()}
+        if fresh:
+            result = await self._request("contest.list", params, force_refresh=True)
+        else:
+            result = await self._request("contest.list", params)
         return [CFContest.model_validate(c) for c in result]
 
     async def get_problemset(self) -> Dict[str, Any]:

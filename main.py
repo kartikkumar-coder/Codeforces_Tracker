@@ -1,5 +1,8 @@
 """Codeforces Tracker Backend - Modular FastAPI Application."""
+import asyncio
+import sys
 import time
+from contextlib import suppress
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +17,9 @@ from backend.utils import setup_logging, get_logger
 from backend.services import auth_service, cache_service, cf_api_service, friends_service
 from backend.middleware import CurrentSession, require_admin, setup_middleware
 from backend.routes import auth_router, users_router, general_router
+from backend.routes.notifications import router as notifications_router
+from backend.services.notifications import notification_service
+from backend.notification_job import local_notification_loop
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
 
@@ -40,6 +46,7 @@ async def lifespan(app: FastAPI):
     await cache_service.init_db()
     await friends_service.init_db()
     await auth_service.init_db()
+    await notification_service.init_db()
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
     logger.info("Account database initialized")
@@ -48,10 +55,15 @@ async def lifespan(app: FastAPI):
     await cf_api_service._get_client()
     logger.info("HTTP client initialized")
 
+    task = None if sys.platform == "emscripten" else asyncio.create_task(local_notification_loop())
     yield
 
     # Shutdown
     logger.info("Shutting down...")
+    if task is not None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
     await cf_api_service.close()
     logger.info("HTTP client closed")
 
@@ -86,6 +98,7 @@ app.add_middleware(
 app.include_router(users_router, prefix="/api")
 app.include_router(general_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
+app.include_router(notifications_router, prefix="/api")
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent

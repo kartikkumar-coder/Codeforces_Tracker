@@ -40,6 +40,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0002_friends_user_id.sql",
     MIGRATIONS_DIR / "0003_practice_queue.sql",
     MIGRATIONS_DIR / "0004_practice_activity.sql",
+    MIGRATIONS_DIR / "0005_notifications.sql",
 )
 
 

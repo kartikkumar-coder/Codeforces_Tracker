@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, Mail, Send } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import { openAuthDialog } from '@/components/account/authDialogEvents';
+import { useAccountStore } from '@/stores/accountStore';
+import { cfApi } from '@/lib/api';
+import { toApiError } from '@/lib/apiError';
+import type { NotificationPreferences, NotificationSettings as SettingsData } from '@/lib/notificationTypes';
+import { browserAlertsEnabled, inboxKey, notificationSettingsKey, setBrowserAlerts } from '@/hooks/useNotifications';
+
+const options = [
+  { key: 'contest_reminder', label: 'Contest reminders', description: 'An in-app alert up to one hour before a Codeforces contest.' },
+  { key: 'rating_change', label: 'Rating changes', description: 'An alert when a recent contest updates your rating.' },
+  { key: 'streak_reminder', label: 'Streak reminders', description: 'A daily reminder when yesterday’s solving streak is at risk.' },
+  { key: 'weekly_summary', label: 'Weekly summary', description: 'A weekly summary of recent submissions and accepted problems.' },
+  { key: 'new_features', label: 'New features', description: 'Occasional announcements about tracker updates.' },
+] as const;
+
+function SettingsForm({ initial, accountId, suggestedHandle }: {
+  initial: SettingsData; accountId: string; suggestedHandle: string;
+}) {
+  const client = useQueryClient();
+  const [settings, setSettings] = useState(initial);
+  const [prefs, setPrefs] = useState<NotificationPreferences>({
+    ...initial.preferences, handle: initial.preferences.handle || suggestedHandle,
+  });
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [browserEnabled, setBrowserEnabled] = useState(browserAlertsEnabled);
+  const [token, setToken] = useState(() => {
+    const match = window.location.hash.match(/^#notification-verify=([A-Za-z0-9_-]+)$/);
+    return match?.[1] ?? '';
+  });
+  function reportError(err: unknown) { setError(toApiError(err).message); setMessage(null); }
+  function reportSuccess(text: string) { setError(null); setMessage(text); }
+  const save = useMutation({
+    mutationFn: () => cfApi.saveNotificationSettings(prefs),
+    onSuccess: data => {
+      setSettings(data);
+      setPrefs(data.preferences);
+      client.setQueryData(notificationSettingsKey(accountId), data);
+      reportSuccess('Notification preferences saved.');
+    },
+    onError: reportError,
+  });
+  const test = useMutation({
+    mutationFn: () => cfApi.testNotification(),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: inboxKey(accountId) });
+      reportSuccess('Test notification added to your inbox.');
+    },
+    onError: reportError,
+  });
+  const requestEmail = useMutation({
+    mutationFn: () => cfApi.requestNotificationEmail(),
+    onSuccess: () => reportSuccess('Verification email sent. Open its link while signed in.'),
+    onError: reportError,
+  });
+  const retryEmail = useMutation({
+    mutationFn: () => cfApi.retryNotificationEmail(),
+    onSuccess: () => {
+      setSettings(previous => ({ ...previous, email_failures: 0 }));
+      reportSuccess('Failed emails queued for the next scheduled check.');
+    },
+    onError: reportError,
+  });
+  const verify = useMutation({
+    mutationFn: () => cfApi.verifyNotificationEmail(token),
+    onSuccess: () => {
+      setToken('');
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      setSettings(previous => ({ ...previous, email_verified: true }));
+      void client.invalidateQueries({ queryKey: notificationSettingsKey(accountId) });
+      reportSuccess('Email verified. You can now enable weekly emails.');
+    },
+    onError: reportError,
+  });
+  const update = <K extends keyof NotificationPreferences>(key: K, value: NotificationPreferences[K]) => {
+    setPrefs(previous => ({ ...previous, [key]: value }));
+    setMessage(null);
+    setError(null);
+  };
+  const dirty = JSON.stringify(prefs) !== JSON.stringify(settings.preferences);
+  return (
+    <form className="notification-settings" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
+      <div className="notification-settings__field">
+        <label htmlFor="notification-handle">Codeforces handle</label>
+        <input id="notification-handle" value={prefs.handle} maxLength={24} placeholder="Enter your handle"
+          onChange={event => update('handle', event.target.value)} />
+        <p>Activity alerts follow this public Codeforces profile across your devices.</p>
+      </div>
+      <div className="notification-settings__options">
+        {options.map(option => (
+          <label key={option.key} className="notification-option">
+            <span><strong>{option.label}</strong><small>{option.description}</small></span>
+            <input type="checkbox" role="switch" checked={prefs[option.key]}
+              onChange={event => {
+                update(option.key, event.target.checked);
+                if (option.key === 'weekly_summary' && !event.target.checked) update('weekly_email', false);
+              }} />
+          </label>
+        ))}
+      </div>
+      <div className="notification-settings__field">
+        <label htmlFor="notification-hour">Reminder and summary time</label>
+        <select id="notification-hour" value={prefs.reminder_hour}
+          onChange={event => update('reminder_hour', Number(event.target.value))}>
+          {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00 UTC</option>)}
+        </select>
+        <p>Scheduled checks run every 15 minutes. Times use UTC.</p>
+      </div>
+      <section className="notification-settings__delivery">
+        <h3><Mail size={17} aria-hidden="true" /> Weekly email</h3>
+        {!settings.email_available ? <p>Email delivery is unavailable until the server’s email provider is configured.</p> :
+          !settings.email_verified ? (
+            <>
+              <p>Verify your account email to receive weekly summaries.</p>
+              <Button type="button" variant="outline" size="sm" disabled={requestEmail.isPending}
+                onClick={() => requestEmail.mutate()}>Send verification email</Button>
+              {token && <Button type="button" variant="outline" size="sm" disabled={verify.isPending}
+                onClick={() => verify.mutate()}>Confirm email verification</Button>}
+            </>
+          ) : (
+            <label className="notification-option">
+              <span><strong>Email weekly summaries</strong><small>Send summaries to your verified account email.</small></span>
+              <input type="checkbox" role="switch" disabled={!prefs.weekly_summary} checked={prefs.weekly_email}
+                onChange={event => update('weekly_email', event.target.checked)} />
+            </label>
+          )}
+        {settings.email_failures > 0 && <div role="alert">
+          <p>Some email deliveries failed. Check the server’s email configuration.</p>
+          <Button type="button" variant="outline" size="sm" disabled={retryEmail.isPending || !settings.email_available}
+            onClick={() => retryEmail.mutate()}>Retry failed emails</Button>
+        </div>}
+      </section>
+      <section className="notification-settings__delivery">
+        <h3><Bell size={17} aria-hidden="true" /> This browser</h3>
+        <label className="notification-option">
+          <span><strong>Browser alerts while the tracker is open</strong><small>Permission is managed by this browser.</small></span>
+          <input type="checkbox" role="switch" checked={browserEnabled} disabled={typeof Notification === 'undefined'}
+            onChange={async event => {
+              const checked = event.target.checked;
+              try {
+                const enabled = await setBrowserAlerts(checked);
+                setBrowserEnabled(enabled);
+                if (checked && !enabled) reportError(new Error('Browser notification permission was denied or is unavailable.'));
+                else reportSuccess(enabled ? 'Browser alerts enabled.' : 'Browser alerts disabled.');
+              } catch (err) { reportError(err); }
+            }} />
+        </label>
+      </section>
+      {error && <p role="alert" className="notification-message">{error}</p>}
+      {message && <p role="status" className="notification-message">{message}</p>}
+      <div className="notification-settings__actions">
+        <Button type="submit" disabled={!dirty || save.isPending}>{save.isPending ? 'Saving…' : 'Save preferences'}</Button>
+        <Button type="button" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+          <Send size={16} aria-hidden="true" /> Send test notification
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function NotificationSettings({ suggestedHandle }: { suggestedHandle: string }) {
+  const accountId = useAccountStore(state => state.account?.id ?? null);
+  const query = useQuery({
+    queryKey: notificationSettingsKey(accountId),
+    queryFn: () => cfApi.getNotificationSettings(),
+    enabled: accountId !== null,
+  });
+  return (
+    <Card padding="lg">
+      <CardHeader>
+        <CardTitle>Notifications</CardTitle>
+        <CardDescription>Choose which activity reaches your inbox and email.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!accountId ? <div className="notification-settings__delivery">
+          <p>Sign in to save notification preferences and receive account alerts.</p>
+          <Button type="button" variant="outline" onClick={openAuthDialog}>Sign in</Button>
+        </div> : query.isPending ? <p role="status">Loading notification preferences…</p> :
+          query.error ? <div role="alert">Could not load preferences. <Button type="button" onClick={() => void query.refetch()}>Retry</Button></div> :
+            query.data && <SettingsForm key={accountId} initial={query.data} accountId={accountId} suggestedHandle={suggestedHandle} />}
+      </CardContent>
+    </Card>
+  );
+}

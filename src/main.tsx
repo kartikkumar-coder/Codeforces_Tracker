@@ -5,6 +5,7 @@ import './styles/atmosphere.css'
 import './styles/workspace.css'
 import './styles/appearance-studio.css'
 import './styles/motion.css'
+import './styles/notifications.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

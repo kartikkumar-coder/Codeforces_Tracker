@@ -63,6 +63,9 @@ function respondWith(session: 'signed-in' | 'anonymous'): void {
     if (request.url === '/general/contests') {
       return { status: 200, data: { success: true, data: [] } };
     }
+    if (request.url === '/notifications/inbox') {
+      return { status: 200, data: { items: [], unread: 0 } };
+    }
     if (request.url.endsWith('/submissions') || request.url.endsWith('/rating')) {
       return { status: 200, data: { success: true, data: [] } };
     }
