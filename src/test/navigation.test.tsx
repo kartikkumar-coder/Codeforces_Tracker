@@ -221,6 +221,16 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it('opens Practice and the local solver without a tracked profile', async () => {
+    window.history.replaceState({}, '', '/practice');
+    renderApp();
+    expect(await screen.findByTestId('practice-page')).toHaveAttribute('data-handle', '');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:solve', { detail: { contestId: 1801, index: 'A' } })));
+    expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-problem', '1801A');
+    expect(window.location.pathname).toBe('/solve/1801/A');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
   it('keeps newer histories when both older profile histories resolve after a switch', async () => {
     window.history.replaceState({}, '', '/overview');
     restoreSavedHandle();

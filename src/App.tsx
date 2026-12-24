@@ -5,6 +5,7 @@ import { SciFiHeader } from '@/components/SciFiHeader';
 import { useTheme } from '@/hooks/useTheme';
 import { useMotionVisibility } from '@/hooks/useMotionPolicy';
 import { cfApi } from '@/lib/api';
+import { readPracticeTargets, writePracticeTargets } from '@/lib/practiceTargets';
 import { ResetPassword } from '@/pages/ResetPassword';
 import { calculateProblemStats, SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/lib/navigation';
@@ -42,7 +43,7 @@ const Practice = lazy(() => import('@/pages/Practice').then(({ Practice: page })
 const Solve = lazy(() => import('@/pages/Solve').then(({ Solve: page }) => ({ default: page })));
 
 
-const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'solve', 'contests', 'heatmap', 'friends']);
+const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends']);
 const MAX_AUTO_RETRIES = 5;
 const OLDER_SUBMISSION_PAGE_SIZE = 1000;
 const SUBMISSION_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'heatmap']);
@@ -51,7 +52,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   overview: { title: 'Standing', description: 'Where this account sits in the Codeforces ladder.' },
   solving: { title: 'Solving', description: 'What gets solved, how hard, and how it ends.' },
   consistency: { title: 'Consistency', description: 'How regularly the work happens.' },
-  practice: { title: 'Practice', description: 'Work on weaker topics with problems near your target rating.' },
+  practice: { title: 'Practice', description: 'Learn a technique and practice it with a guided sequence of problems.' },
   problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
   solve: { title: 'Solve', description: 'Practice locally or optionally submit through Codeforces.' },
   contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
@@ -90,7 +91,7 @@ function AppContent() {
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
   const [ratingStatus, setRatingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [submissionError, setSubmissionError] = useState(false);
-  const [practiceTargets, setPracticeTargets] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [practiceTargets, setPracticeTargets] = useState<ReadonlyMap<string, number>>(readPracticeTargets);
   const [contests, setContests] = useState<CFContest[]>([]);
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
@@ -104,6 +105,8 @@ function AppContent() {
   const initialPathRef = useRef(window.location.pathname);
   const retryInFlightRef = useRef(false);
   const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
+
+  useEffect(() => { writePracticeTargets(practiceTargets); }, [practiceTargets]);
 
   const navigate = useCallback((page: Page, replace = false) => {
     setCurrentPage(page);
@@ -605,18 +608,24 @@ function AppContent() {
         if (isDataLoading || stats === null) return familyLoadingState;
         return <Consistency stats={stats} submissions={submissions} ratingHistory={ratingHistory} />;
       case 'practice':
-        if (!currentUser) return searchPage;
         return (
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening Practice…</div>}>
             <Practice
-              key={currentUser.handle}
-              accountId={accountId}
-              handle={currentUser.handle}
-              rating={currentUser.rating}
-              selectedTarget={practiceTargets.get(currentUser.handle) ?? null}
-              onTargetChange={(target) => setPracticeTargets((current) => new Map(current).set(currentUser.handle, target))}
-              submissions={submissionsAvailable ? submissions : null}
+              key={currentUser?.handle ?? 'guest'}
+              accountId={currentUser ? accountId : null}
+              handle={currentUser?.handle ?? ''}
+              rating={currentUser?.rating ?? 0}
+              selectedTarget={practiceTargets.get(currentUser?.handle ?? '') ?? null}
+              onTargetChange={(target) => setPracticeTargets((current) => {
+                const next = new Map(current);
+                const handle = currentUser?.handle ?? '';
+                if (target === null) next.delete(handle);
+                else next.set(handle, target);
+                return next;
+              })}
+              submissions={currentUser && submissionsAvailable ? submissions : null}
               submissionsLoading={isSubmissionHistoryLoading}
+              onRetryHistory={() => void retrySubmissionHistory()}
               canLoadOlder={nextSubmissionOffset !== null}
             />
           </Suspense>
@@ -626,14 +635,13 @@ function AppContent() {
         if (submissionError) return submissionFailureState;
         return <Problems submissions={isDataLoading ? null : submissions} stats={isDataLoading ? null : stats} />;
       case 'solve':
-        if (!currentUser) return searchPage;
         if (!solveTarget) return <p className="rounded-2xl border border-[rgb(var(--card-border))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Choose a problem from Practice or Problems to open the solver.</p>;
         return (
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening the problem editor…</div>}>
             <Solve
               key={solveTarget.contestId + '-' + solveTarget.index}
               target={solveTarget}
-              handle={currentUser.handle}
+              handle={currentUser?.handle ?? ''}
               onBack={() => navigate('practice')}
               onRefreshSubmissions={handlePostSubmitRefresh}
             />

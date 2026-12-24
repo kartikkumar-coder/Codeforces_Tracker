@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Code2, ListChecks, RefreshCw, Target, Trash2 } from 'lucide-react';
 import { openAuthDialog } from '@/components/account/authDialogEvents';
+import { PracticeLearningPath } from '@/components/practice/PracticeLearningPath';
 import { Button } from '@/components/ui/Button';
 import { cfApi, type PracticeQueueItem } from '@/lib/api';
 import { toApiError } from '@/lib/apiError';
 import { loadPracticeQueue, practiceQueueQueryKey, readLegacyPracticeQueue } from '@/lib/practiceQueue';
-import { recommendPracticeProblems } from '@/lib/practiceRecommendations';
-import { requestSolveNavigation, solvePath } from '@/lib/navigation';
+import { requestNavigation, requestSolveNavigation, solvePath } from '@/lib/navigation';
 import type { CFProblem, CFSubmission } from '@/types';
 
 interface PracticeProps {
@@ -15,9 +15,10 @@ interface PracticeProps {
   handle: string;
   rating: number;
   selectedTarget: number | null;
-  onTargetChange: (target: number) => void;
+  onTargetChange: (target: number | null) => void;
   submissions: readonly CFSubmission[] | null;
   submissionsLoading?: boolean;
+  onRetryHistory?: () => void;
   canLoadOlder: boolean;
 }
 
@@ -56,11 +57,7 @@ function closestRating(target: number, options: readonly number[]): number {
   , options[0] ?? 800);
 }
 
-function legacyKey(item: Pick<PracticeQueueItem, 'contestId' | 'index'>): string {
-  return problemKey(item.contestId, item.index);
-}
-
-export function Practice({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, canLoadOlder }: PracticeProps) {
+export function Practice({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, canLoadOlder }: PracticeProps) {
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
   const [feedback, setFeedback] = useState<{ id: number; message: string } | null>(null);
@@ -94,10 +91,6 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
   const requestedTarget = selectedTarget ?? profileTarget(rating);
   const effectiveTarget = availableRatings.length ? closestRating(requestedTarget, availableRatings) : requestedTarget;
   const queueItems: PracticeQueueItem[] = queueQuery.data?.items ?? legacyItems;
-  const queuedKeys = useMemo(
-    () => new Set(queueItems.map(legacyKey)),
-    [queueItems]
-  );
   const solvedKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const submission of submissions ?? []) {
@@ -108,12 +101,6 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
     return keys;
   }, [submissions]);
 
-  const recommendations = useMemo(
-    () => submissions
-      ? recommendPracticeProblems(problems, submissions, queueItems, effectiveTarget)
-      : [],
-    [effectiveTarget, problems, queueItems, submissions]
-  );
 
   const addMutation = useMutation({
     mutationFn: (problem: Pick<CFProblem, 'contestId' | 'index' | 'name'>) => {
@@ -177,7 +164,7 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
   const completedCount = queueItems.filter(item => item.solved || solvedKeys.has(problemKey(item.contestId, item.index))).length;
 
   const syncError = queueQuery.error ? toApiError(queueQuery.error).message : null;
-  const targetLabel = Number.isFinite(rating) && rating > 0
+  const targetLabel = !handle ? 'Guest learning path · starting at 800' : Number.isFinite(rating) && rating > 0
     ? 'Profile rating: ' + rating.toLocaleString()
     : 'Unrated profile · starting at 800';
   return (
@@ -187,15 +174,17 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
           <div className="border-l-4 border-[rgb(var(--primary))] p-5 sm:p-7 lg:p-8">
             <div className="flex items-center gap-2 text-sm text-[rgb(var(--muted-foreground))]">
               <Target aria-hidden="true" className="size-4 text-[rgb(var(--primary))]" />
-              <span>{handle}</span>
+              <span>{handle || 'Guest learning path'}</span>
             </div>
             <h2 className="mt-3 max-w-2xl font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
-              A focused set for your next session
+              Learn and practice Codeforces
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgb(var(--muted-foreground))]">
-              Recommendations use the problems you have tried and the topics where you have the most room to grow.
+              Follow a lesson, work through its problems, and pick up where you left off.
             </p>
             <p className="mt-4 text-xs text-[rgb(var(--muted-foreground))]">{targetLabel}</p>
+            {!handle && <button type="button" onClick={() => requestNavigation('search')}
+              className="mt-3 text-sm text-[rgb(var(--primary))] underline">Connect a Codeforces profile for personalized progress</button>}
           </div>
           <div className="border-t border-[rgb(var(--card-border))] p-5 sm:p-7 lg:border-l lg:border-t-0 lg:p-6">
             <label htmlFor="practice-target" className="block text-sm font-semibold text-[rgb(var(--foreground))]">
@@ -215,116 +204,41 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
             <p className="mt-2 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
               Starts near the profile rating. Change it to make the set easier or harder.
             </p>
+            {selectedTarget !== null && <button type="button" onClick={() => onTargetChange(null)}
+              className="mt-2 text-xs text-[rgb(var(--primary))] underline">Use profile default</button>}
           </div>
         </div>
       </section>
 
-      <section className="practice-section" aria-labelledby="practice-recommendations-title">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="practice-recommendations-title" className="text-xl font-semibold text-[rgb(var(--foreground))]">
-              Recommended problems
-            </h2>
-            <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-              The shortlist favors weaker tags, then problems closest to your target.
-            </p>
-          </div>
-          {!problemsetQuery.isPending && !problemsetQuery.error && submissions !== null && (
-            <span className="text-sm text-[rgb(var(--muted-foreground))]">
-              {recommendations.length} {recommendations.length === 1 ? 'problem' : 'problems'}
-            </span>
-          )}
+      {problemsetQuery.error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--destructive))]/30 bg-[rgb(var(--destructive))]/5 p-4">
+          <p className="text-sm text-[rgb(var(--destructive-text))]">{toApiError(problemsetQuery.error).message}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void problemsetQuery.refetch()}>
+            <RefreshCw aria-hidden="true" className="size-4" /> Retry problems
+          </Button>
         </div>
+      )}
 
-        {problemsetQuery.isPending && (
-          <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
-            Loading Codeforces problems…
-          </div>
-        )}
-        {problemsetQuery.error && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--destructive))]/30 bg-[rgb(var(--destructive))]/5 p-4">
-            <p className="text-sm text-[rgb(var(--destructive-text))]">
-              {toApiError(problemsetQuery.error).message}
-            </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void problemsetQuery.refetch()}>
-              <RefreshCw aria-hidden="true" className="size-4" />
-              Retry
-            </Button>
-          </div>
-        )}
-        {submissions === null && submissionsLoading && (
-          <p role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
-            Loading submission history for recommendations…
-          </p>
-        )}
-        {submissions === null && !submissionsLoading && (
-          <p role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
-            Submission history is unavailable, so tailored recommendations cannot be calculated yet.
-          </p>
-        )}
-        {submissions !== null && !problemsetQuery.isPending && !problemsetQuery.error && recommendations.length === 0 && (
-          <p className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
-            No new problems match this set. Try another rating target or load more submission history.
-          </p>
-        )}
-
-        {recommendations.length > 0 && (
-          <ol className="divide-y divide-[rgb(var(--card-border))] overflow-hidden rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
-            {recommendations.map(({ problem, reason }, index) => {
-              const contestId = problem.contestId;
-              if (contestId === undefined) return null;
-              const saved = queuedKeys.has(problemKey(contestId, problem.index));
-              return (
-                <li key={problemKey(contestId, problem.index)} className="practice-row flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                  <div className="flex min-w-0 items-start gap-4">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full border border-[rgb(var(--primary))]/30 bg-[rgb(var(--primary))]/10 text-sm font-semibold text-[rgb(var(--primary))]">
-                      {index + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <a
-                        href={solvePath(contestId, problem.index)}
-                        onClick={(event) => openSolver(event, contestId, problem.index)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex max-w-full items-center gap-2 font-semibold text-[rgb(var(--foreground))] underline decoration-[rgb(var(--card-border))] underline-offset-4 hover:decoration-[rgb(var(--primary))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]"
-                      >
-                        <span className="break-words">{problem.index}. {problem.name}</span>
-                        <Code2 aria-hidden="true" className="size-4 shrink-0 text-[rgb(var(--primary))]" />
-                      </a>
-                      <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-                        Rating {problem.rating?.toLocaleString()} · {problem.tags.slice(0, 3).join(', ') || 'mixed topics'}
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-[rgb(var(--primary))]">{reason}</p>
-                    </div>
-                  </div>
-                  {accountId ? (
-                    <Button
-                      type="button"
-                      variant={saved ? 'ghost' : 'outline'}
-                      size="sm"
-                      className="min-h-11 shrink-0"
-                      disabled={saved || addMutation.isPending}
-                      onClick={() => addMutation.mutate(problem)}
-                    >
-                      {saved ? <CheckCircle2 aria-hidden="true" className="size-4" /> : <ListChecks aria-hidden="true" className="size-4" />}
-                      {saved ? 'In your queue' : 'Save to practice'}
-                    </Button>
-                  ) : (
-                    <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0" onClick={() => openAuthDialog()}>
-                      Sign in to save
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {canLoadOlder && (
-          <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">
-            These suggestions use the loaded submission window. Load older submissions to improve solved-problem coverage.
-          </p>
-        )}
-      </section>
+      <PracticeLearningPath
+        accountId={accountId}
+        handle={handle}
+        hasProfile={Boolean(handle)}
+        target={effectiveTarget}
+        customTarget={selectedTarget !== null}
+        onUseTarget={() => onTargetChange(effectiveTarget)}
+        problems={problems}
+        problemsLoading={problemsetQuery.isPending}
+        problemsFailed={!!problemsetQuery.error}
+        submissions={submissions}
+        submissionsLoading={submissionsLoading}
+        onRetryHistory={onRetryHistory}
+        queued={queueItems}
+        onSave={(problem) => addMutation.mutate(problem)}
+        saving={addMutation.isPending}
+      />
+      {canLoadOlder && <p className="text-xs text-[rgb(var(--muted-foreground))]">
+        Loading older submissions can improve the topic progress shown here.
+      </p>}
 
       {feedback && (
         <p key={feedback.id} role="status" className="motion-feedback rounded-xl border border-[rgb(var(--success))]/30 bg-[rgb(var(--success))]/5 px-4 py-2 text-sm text-[rgb(var(--foreground))]">

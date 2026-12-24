@@ -64,6 +64,15 @@ afterEach(() => {
 });
 
 describe('in-site problem solver', () => {
+  it('allows guest editing while requiring a profile for official submission', async () => {
+    renderWithProviders(<Solve target={TARGET} handle="" onBack={vi.fn()} onRefreshSubmissions={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'print(3)' } });
+    expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Submit to Codeforces' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Connect a profile to submit' })).toBeInTheDocument();
+  });
+
   it('shows the statement and stores independent drafts for each language', async () => {
     renderSolve();
     expect(await screen.findByRole('heading', { name: 'First Problem' })).toBeInTheDocument();

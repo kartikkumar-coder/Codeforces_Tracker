@@ -56,9 +56,14 @@ function fixture(req, res, next) {
         rating: 1500, max_rank: 'specialist', max_rating: 1500 } : {}), last_online_time_seconds: 1700000000,
         registration_time_seconds: 1600000000, friend_of_count: 0, avatar: '' };
     }
+  } else if (/^\/api\/general\/problems\/\d+\/[A-Z][0-9]*\/statement$/.test(path)) {
+    const [, , , , contestId, index] = path.split('/');
+    data = { contest_id: Number(contestId), index, name: 'Fixture problem',
+      statement_html: '<p>Read two integers.</p>', samples: [{ input: '1 2\n', output: '3\n' }],
+      source_url: 'https://codeforces.com/problemset/problem/' + contestId + '/' + index };
   } else if (path === '/api/general/problems') {
-    data = { problems: [1200, 1400, 3400].map((rating, i) => ({
-      contestId: 2000 + i, index: 'A', name: 'Problem ' + i, type: 'PROGRAMMING', rating, tags: ['math'],
+    data = { problems: [800, 1000, 1200, 1400, 3400].map((rating, i) => ({
+      contestId: 2000 + i, index: 'A', name: 'Problem ' + i, type: 'PROGRAMMING', rating, tags: ['implementation', 'math'],
     })), problemStatistics: [] };
   } else data = [];
   res.end(JSON.stringify({ success: true, data }));
@@ -129,6 +134,17 @@ try {
   await send('Network.setBlockedURLs', { urls: ['https://*'] });
   await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 640, deviceScaleFactor: 1, mobile: false });
   await navigate('/');
+  await until(() => evaluate('Array.from(document.querySelectorAll("button")).some(b => b.textContent.includes("Explore the learning path without a profile"))'), 'guest entry');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Explore the learning path without a profile")).click()');
+  await until(() => evaluate('location.pathname === "/practice" && !!document.querySelector("#learning-topic")'), 'guest learning path');
+  await until(() => evaluate('Array.from(document.querySelectorAll("a")).some(a => a.getAttribute("href")?.startsWith("/solve/"))'), 'guest problems');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Mark practiced in this browser")).click()');
+  await until(() => evaluate('document.body.innerText.includes("1 of 3 distinct problems practiced")'), 'guest progress');
+  await evaluate('Array.from(document.querySelectorAll("a")).find(a => a.getAttribute("href")?.startsWith("/solve/")).click()');
+  await until(() => evaluate('location.pathname.startsWith("/solve/") && document.body.innerText.includes("Fixture problem")'), 'guest solver');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Back to Practice")).click()');
+  await until(() => evaluate('location.pathname === "/practice" && document.body.innerText.includes("1 of 3 distinct problems practiced")'), 'restored guest progress');
+  console.log('PASS guest learning, practice record, solver and resume');
   await evaluate('localStorage.setItem("cf-last-handle","empty"); localStorage.setItem("motion","subtle")');
   await navigate('/overview');
   await until(() => evaluate('document.body.innerText.includes("No rated contests yet.")'), 'empty rating');

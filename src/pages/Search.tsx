@@ -199,6 +199,10 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
               </Button>
             </div>
           </form>
+          <button type="button" onClick={() => onNavigate('practice')}
+            className="mt-5 text-sm font-semibold text-[rgb(var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+            Explore the learning path without a profile
+          </button>
 
           {searchError && (
             <p
