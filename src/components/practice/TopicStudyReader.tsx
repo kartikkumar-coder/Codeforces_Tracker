@@ -1,5 +1,9 @@
+import { useState } from 'react';
 import { DEEP_STUDY, MASTERY_STUDY } from '@/lib/practiceMasteryStudy';
 import { MASTERY_LEVELS, type MasteryLevel } from '@/lib/practiceMastery';
+import { STUDY_REASONING } from '@/lib/practiceStudy/reasoning';
+import { STUDY_LABS } from '@/lib/practiceStudy/labs';
+import { STUDY_REFERENCES } from '@/lib/practiceStudy/references';
 
 interface TopicStudyReaderProps {
   topicId: string;
@@ -10,8 +14,22 @@ interface TopicStudyReaderProps {
 }
 
 export default function TopicStudyReader({ topicId, level, studied, onStudied, onPractice }: TopicStudyReaderProps) {
+  const [copyStatus, setCopyStatus] = useState('');
   const chapter = MASTERY_STUDY[topicId]?.[level];
   const deepDives = level === 'advanced' ? DEEP_STUDY[topicId] : [];
+  const reasoning = STUDY_REASONING[topicId];
+  const check = reasoning?.checks[level];
+  const lab = level === 'advanced' ? STUDY_LABS[topicId] : undefined;
+  const reference = level === 'advanced' ? STUDY_REFERENCES[topicId] : undefined;
+  const copyReference = async () => {
+    if (!reference) return;
+    try {
+      await navigator.clipboard.writeText(reference);
+      setCopyStatus('Reference copied.');
+    } catch {
+      setCopyStatus('Could not copy. Select the code to copy it manually.');
+    }
+  };
   if (!chapter) return <p role="status">Study material is unavailable for this topic.</p>;
 
   return (
@@ -22,6 +40,10 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
         </h5>
         <h6 className="mt-1 text-xl font-semibold leading-7">{chapter.title}</h6>
       </div>
+      {reasoning && <aside className="space-y-2 border-l-2 border-[rgb(var(--primary))] pl-4" aria-label="Choosing the technique">
+        <p><strong>When to use it.</strong> {reasoning.decision}</p>
+        <p><strong>Boundary to check.</strong> {reasoning.limit}</p>
+      </aside>}
       <div className="max-w-3xl space-y-2">
         {chapter.theory.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
       </div>
@@ -69,6 +91,53 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           </ol>
           <p className="text-[rgb(var(--muted-foreground))]">{dive.takeaway}</p>
         </div>)}
+      </section>}
+      {check && <section className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-4">
+        <h6 className="font-semibold">Check your reasoning</h6>
+        <p>{check.prompt}</p>
+        <p className="text-[rgb(var(--muted-foreground))]">Work out your answer before opening the explanation.</p>
+        <details>
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">Show a hint</summary>
+          <p className="mt-1">{check.hint}</p>
+        </details>
+        <details>
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">Show reasoning</summary>
+          <p className="mt-1">{check.explanation}</p>
+        </details>
+      </section>}
+      {lab && <section className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-4">
+        <h6 className="font-semibold">Practice lab</h6>
+        <p className="font-medium">{lab.title}</p>
+        <p>{lab.task}</p>
+        <p className="text-[rgb(var(--muted-foreground))]"><strong>Constraints.</strong> {lab.limits}</p>
+        <p><strong>Example.</strong> {lab.example}</p>
+        <details>
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">Show a lab hint</summary>
+          <p className="mt-1">{lab.hint}</p>
+        </details>
+        <details>
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">Review the solution</summary>
+          <div className="mt-2 space-y-2">
+            <p><strong>Approach.</strong> {lab.solution}</p>
+            <p><strong>Why it works.</strong> {lab.justification}</p>
+            <p><strong>Test cases.</strong> {lab.test}</p>
+          </div>
+        </details>
+        {reference && <details>
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">View GNU C++17 reference</summary>
+          <p className="mt-2 text-[rgb(var(--muted-foreground))]">
+            This function reference implements the lab. Add input parsing and a main function for a submission.
+          </p>
+          <button type="button" onClick={() => void copyReference()}
+            className="mt-2 min-h-11 rounded-lg px-2 font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+            Copy C++ reference
+          </button>
+          <span role="status" className="ml-2 text-[rgb(var(--muted-foreground))]">{copyStatus}</span>
+          <pre tabIndex={0} aria-label="GNU C++17 lab reference"
+            className="mt-2 overflow-x-auto rounded-lg bg-[rgb(var(--background))] p-3 text-xs leading-5 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+            <code>{reference}</code>
+          </pre>
+        </details>}
       </section>}
       <section className="border-t border-[rgb(var(--card-border))] pt-4">
         <h6 className="font-semibold">Apply this chapter</h6>
