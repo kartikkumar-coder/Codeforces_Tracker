@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { PracticeTopic } from '@/lib/practiceCurriculum';
+import { MASTERY_LEVELS, masteryBand, masteryRange, type MasteryLevel } from '@/lib/practiceMastery';
 import { getTopicProblemBank, type PracticeRecord, type TopicBankProblem, type TopicProblemStatus } from '@/lib/practiceLearning';
 import { requestSolveNavigation, solvePath } from '@/lib/navigation';
 import type { CFProblem, CFSubmission } from '@/types';
@@ -13,6 +14,7 @@ const statusLabels: Record<TopicProblemStatus, string> = {
 
 interface TopicProblemBankProps {
   topic: PracticeTopic;
+  level: MasteryLevel;
   target: number;
   problems: readonly CFProblem[];
   submissions: readonly CFSubmission[] | null;
@@ -25,10 +27,9 @@ interface TopicProblemBankProps {
 }
 
 export function TopicProblemBank({
-  topic, target, problems, submissions, queued, records, canSave, saving, onSave, onRecord,
+  topic, level, target, problems, submissions, queued, records, canSave, saving, onSave, onRecord,
 }: TopicProblemBankProps) {
   const [search, setSearch] = useState('');
-  const [difficulty, setDifficulty] = useState('all');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -39,14 +40,11 @@ export function TopicProblemBank({
     return bank.filter(({ problem, status: state }) => {
       const id = String(problem.contestId) + problem.index;
       if (query && !id.toLowerCase().includes(query) && !problem.name.toLowerCase().includes(query)) return false;
-      const distance = problem.rating - target;
-      if (difficulty === 'easier' && distance >= -200) return false;
-      if (difficulty === 'near' && Math.abs(distance) > 200) return false;
-      if (difficulty === 'harder' && distance <= 200) return false;
+      if (masteryBand(topic, problem.rating) !== level) return false;
       const complete = state === 'solved' || state === 'practiced';
       return status === 'all' || (status === 'complete' ? complete : !complete);
     });
-  }, [bank, search, difficulty, status, target]);
+  }, [bank, search, level, status, topic]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const start = currentPage * PAGE_SIZE;
@@ -69,27 +67,17 @@ export function TopicProblemBank({
           {topic.title} problem bank
         </h4>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-          Browse rated problems for this topic. Problems near your target appear first, with completed problems later.
+          {MASTERY_LEVELS.find(item => item.id === level)?.label} · Rating {masteryRange(topic, level)}. Uncompleted problems near your target appear first.
         </p>
         {submissions === null && <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
           Codeforces history is unavailable, so completion may be incomplete.
         </p>}
       </div>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_minmax(0,11rem)]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)]">
         <label className="text-sm font-medium text-[rgb(var(--foreground))]">
           Search problems
           <input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }}
             placeholder="Name or problem ID" className="mt-1 min-h-11 w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base" />
-        </label>
-        <label className="text-sm font-medium text-[rgb(var(--foreground))]">
-          Difficulty
-          <select value={difficulty} onChange={event => { setDifficulty(event.target.value); setPage(0); }}
-            className="mt-1 min-h-11 w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base">
-            <option value="all">All ratings</option>
-            <option value="easier">Easier</option>
-            <option value="near">Near target</option>
-            <option value="harder">Harder</option>
-          </select>
         </label>
         <label className="text-sm font-medium text-[rgb(var(--foreground))]">
           Progress

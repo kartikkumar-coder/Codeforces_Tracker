@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { BookOpen, CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { TopicProblemBank } from '@/components/practice/TopicProblemBank';
+import { TopicMasteryPanel } from '@/components/practice/TopicMasteryPanel';
+import { MASTERY_LEVELS, masteryBand, masteryTarget, studyKey, type MasteryLevel } from '@/lib/practiceMastery';
 import { PRACTICE_CHECKS, PRACTICE_TOPICS } from '@/lib/practiceCurriculum';
 import { PRACTICE_GUIDES } from '@/lib/practiceGuides';
 import {
-  chooseNextTopic, getLearningProblems, getTopicProgress, learningStorageKey, mergeLearningPreferences,
-  readLearningPreferences, topicTarget, TOPIC_SOLVES_REQUIRED, writeLearningPreferences,
+  chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, mergeLearningPreferences,
+  readLearningPreferences, topicTarget, writeLearningPreferences,
   type LearningPreferences, type TopicProgress,
 } from '@/lib/practiceLearning';
 import { requestSolveNavigation, solvePath } from '@/lib/navigation';
@@ -49,24 +51,35 @@ function LearningPath({
 }: PracticeLearningPathProps & { storageKey: string }) {
   const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
   const [guestImported, setGuestImported] = useState(false);
+  const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
   const guestPreferences = useMemo(() => hasProfile ? readLearningPreferences(learningStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestProgress = guestPreferences && (guestPreferences.selectedTopic !== null
-    || guestPreferences.read.length > 0 || guestPreferences.skipped.length > 0 || guestPreferences.practiced.length > 0);
+    || guestPreferences.read.length > 0 || guestPreferences.skipped.length > 0 || guestPreferences.practiced.length > 0
+    || (guestPreferences.studied?.length ?? 0) > 0);
   const practiceHeading = useRef<HTMLHeadingElement>(null);
-  const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget), [submissions, target, preferences.practiced, customTarget]);
+  const masteries = useMemo(() => new Map(PRACTICE_TOPICS.map(topic => [topic.id,
+    getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
+  const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget)
+    .map(item => ({ ...item, complete: masteries.get(item.topic.id)?.completedLevels === 4 })),
+  [submissions, target, preferences.practiced, customTarget, masteries]);
   const recommended = useMemo(() => chooseNextTopic(progress, preferences.skipped), [progress, preferences.skipped]);
   const selected = progress.find(item => item.topic.id === preferences.selectedTopic) ?? recommended ?? progress[0];
   const topic = selected.topic;
+  const mastery = masteries.get(topic.id)!;
+  const level = levelChoice?.topicId === topic.id ? levelChoice.level : mastery.nextLevel;
+  const effectiveTarget = topicTarget(topic, target, customTarget);
+  const levelTarget = masteryTarget(topic, level, effectiveTarget);
+  const levelProblems = useMemo(() => problems.filter(problem => problem.rating !== undefined
+    && masteryBand(topic, problem.rating) === level), [problems, topic, level]);
   const suggestions = useMemo(
-    () => getLearningProblems(topic, target, problems, submissions ?? [], queued, preferences.practiced, customTarget),
-    [topic, target, problems, submissions, queued, preferences.practiced, customTarget]
+    () => getLearningProblems(topic, levelTarget, levelProblems, submissions ?? [], queued, preferences.practiced, true, true),
+    [topic, levelTarget, levelProblems, submissions, queued, preferences.practiced]
   );
   const completed = progress.filter(item => item.complete).length;
   const skipped = preferences.skipped.includes(topic.id);
   const read = preferences.read.includes(topic.id);
   const check = PRACTICE_CHECKS[topic.id];
   const guide = PRACTICE_GUIDES[topic.id];
-  const effectiveTarget = topicTarget(topic, target, customTarget);
 
   useEffect(() => { writeLearningPreferences(storageKey, preferences); }, [storageKey, preferences]);
   useEffect(() => {
@@ -77,7 +90,15 @@ function LearningPath({
     return () => window.removeEventListener('storage', sync);
   }, [storageKey]);
 
-  const selectTopic = (id: string | null) => setPreferences(current => ({ ...current, selectedTopic: id }));
+  const selectTopic = (id: string | null) => {
+    setLevelChoice(null);
+    setPreferences(current => ({ ...current, selectedTopic: id }));
+  };
+  const studyMark = studyKey(topic.id, level);
+  const toggleStudied = () => setPreferences(current => {
+    const studied = current.studied ?? [];
+    return { ...current, studied: studied.includes(studyMark) ? studied.filter(key => key !== studyMark) : [...studied, studyMark] };
+  });
   const toggleRead = () => setPreferences(current => ({
     ...current,
     read: current.read.includes(topic.id) ? current.read.filter(id => id !== topic.id) : [...current.read, topic.id],
@@ -116,8 +137,8 @@ function LearningPath({
           </p>
         </div>
         <div className="min-w-40 text-sm text-[rgb(var(--muted-foreground))]">
-          {completed} of {progress.length} topics practiced
-          <div role="progressbar" aria-label="Topics practiced" aria-valuemin={0}
+          {completed} of {progress.length} topics mastered
+          <div role="progressbar" aria-label="Topics mastered" aria-valuemin={0}
             aria-valuemax={progress.length} aria-valuenow={completed}
             className="mt-2 h-2 overflow-hidden rounded-full bg-[rgb(var(--muted))]">
             <div className="h-full rounded-full bg-[rgb(var(--success))]" style={{ width: `${completed / progress.length * 100}%` }} />
@@ -146,7 +167,7 @@ function LearningPath({
               className="mt-1 min-h-11 w-full rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
               {stages.map(stage => <optgroup key={stage} label={stage}>
                 {progress.filter(item => item.topic.stage === stage).map(item =>
-                  <option key={item.topic.id} value={item.topic.id}>{item.topic.title}{item.complete ? ' · practiced' : ''}</option>)}
+                  <option key={item.topic.id} value={item.topic.id}>{item.topic.title}{item.complete ? ' · mastered' : ''}</option>)}
               </optgroup>)}
             </select>
           </div>
@@ -155,9 +176,9 @@ function LearningPath({
           {!hasProfile ? 'Connect a profile to use Codeforces history for recommendations. Browser practice records count now.'
             : submissionsLoading ? 'Loading Codeforces history. Suggestions may change when it arrives.'
             : submissions === null ? 'Codeforces history is unavailable. Browser practice records still count.'
-            : !recommended ? 'Every topic is practiced or skipped. Revisit a topic or add a skipped topic back.'
+            : !recommended ? 'Every topic is mastered or skipped. Revisit a topic or add a skipped topic back.'
             : recommended?.topic.id === topic.id ? 'Recommended next based on prerequisites and your loaded submissions.'
-              : selected.complete ? 'You have enough recorded practice for this topic.'
+              : selected.complete ? 'You have mastered this topic. Revisit any level to maintain your skills.'
                 : 'You can study any topic at your own pace.'}
         </p>
         {hasProfile && submissions === null && !submissionsLoading && onRetryHistory &&
@@ -165,6 +186,11 @@ function LearningPath({
         {preferences.selectedTopic && recommended && <button type="button" onClick={() => selectTopic(null)}
           className="mt-2 text-sm text-[rgb(var(--primary))] underline">Return to recommended topic</button>}
 
+        <div className="mt-6">
+          <TopicMasteryPanel topic={topic} mastery={mastery} level={level}
+            studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
+            onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} />
+        </div>
         <div className="mt-6 border-t border-[rgb(var(--card-border))] pt-5">
           <h4 className="flex items-center gap-2 text-lg font-semibold text-[rgb(var(--foreground))]">
             <BookOpen aria-hidden="true" className="size-5 text-[rgb(var(--primary))]" /> Learn the technique
@@ -211,19 +237,18 @@ function LearningPath({
           <div>
             <h3 ref={practiceHeading} tabIndex={-1} id="practice-topic-problems" className="text-xl font-semibold text-[rgb(var(--foreground))]">Practice this topic</h3>
             <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-              {`${Math.min(selected.practiced, TOPIC_SOLVES_REQUIRED)} of ${TOPIC_SOLVES_REQUIRED} distinct problems practiced at this level.`}
-              {submissions !== null && ` ${selected.solved} accepted on Codeforces.`}
-              {' '}Target {effectiveTarget.toLocaleString()}.
+              {MASTERY_LEVELS.find(item => item.id === level)?.label} practice · {mastery.bands[level]} distinct problems completed in this level.
+              {' '}Suggested target {levelTarget.toLocaleString()}.
               {effectiveTarget > target && ' This topic starts above your selected target.'}
               {effectiveTarget < target && ' The default level is capped for this topic.'}
             </p>
             {effectiveTarget < target && <button type="button" onClick={onUseTarget}
-              className="mt-2 text-sm text-[rgb(var(--primary))] underline">Use rating {target.toLocaleString()} for this path</button>}
+              className="mt-2 text-sm text-[rgb(var(--primary))] underline">Use rating {target.toLocaleString()} within this level</button>}
           </div>
         </div>
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
-          No unsolved problems match this topic near the target. Change the target or choose another topic.
+          No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
         </p>}
         {!problemsLoading && !problemsFailed && suggestions.map(({ problem, step, prior }) => (
           <article key={problem.contestId + '/' + problem.index} className="rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4 sm:p-5">
@@ -253,9 +278,10 @@ function LearningPath({
           </article>
         ))}
         {!problemsLoading && !problemsFailed && <TopicProblemBank
-          key={topic.id + ':' + effectiveTarget}
+          key={topic.id + ':' + level + ':' + levelTarget}
           topic={topic}
-          target={effectiveTarget}
+          level={level}
+          target={levelTarget}
           problems={problems}
           submissions={submissions}
           queued={queued}
@@ -292,7 +318,7 @@ function LearningPath({
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-[rgb(var(--foreground))] hover:bg-[rgb(var(--muted))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
                   {item.complete && <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[rgb(var(--success))]" />}
                   <span className="flex-1">{item.topic.title}</span>
-                  <span className="text-xs text-[rgb(var(--muted-foreground))]">{preferences.skipped.includes(item.topic.id) ? 'Skipped' : `${Math.min(item.practiced, TOPIC_SOLVES_REQUIRED)}/${TOPIC_SOLVES_REQUIRED}`}</span>
+                  <span className="text-xs text-[rgb(var(--muted-foreground))]">{preferences.skipped.includes(item.topic.id) ? 'Skipped' : `${masteries.get(item.topic.id)?.rank} · ${masteries.get(item.topic.id)?.total} completed`}</span>
                 </button>
               </li>)}
             </ul>

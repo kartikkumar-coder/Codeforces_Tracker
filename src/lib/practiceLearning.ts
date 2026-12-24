@@ -1,5 +1,6 @@
 import { PRACTICE_TOPIC_CEILINGS, PRACTICE_TOPICS, type PracticeTopic } from '@/lib/practiceCurriculum';
 import { isCuratedTopicProblem } from '@/lib/practiceTopicProblems';
+import { emptyMasteryBands, MASTERY_LEVELS, masteryBand, studyKey, summarizeMastery, type TopicMastery } from '@/lib/practiceMastery';
 import type { CFProblem, CFSubmission } from '@/types';
 
 export const TOPIC_SOLVES_REQUIRED = 3;
@@ -23,6 +24,7 @@ export interface LearningPreferences {
   read: string[];
   skipped: string[];
   practiced: PracticeRecord[];
+  studied?: string[];
 }
 
 export interface PracticeRecord {
@@ -63,6 +65,8 @@ export function readLearningPreferences(key: string): LearningPreferences {
       read: ids(data.read),
       skipped: ids(data.skipped),
       practiced,
+      studied: Array.isArray(data.studied) ? [...new Set(data.studied.filter((key): key is string =>
+        typeof key === 'string' && [...known].some(id => MASTERY_LEVELS.some(level => key === studyKey(id, level.id))))) ] : [],
     };
   } catch {
     return EMPTY_LEARNING_PREFERENCES;
@@ -88,6 +92,7 @@ export function mergeLearningPreferences(profile: LearningPreferences, guest: Le
     read: [...new Set([...profile.read, ...guest.read])],
     skipped: [...new Set([...profile.skipped, ...guest.skipped])],
     practiced: [...records.values()],
+    studied: [...new Set([...(profile.studied ?? []), ...(guest.studied ?? [])])],
   };
 }
 
@@ -105,6 +110,35 @@ function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId = prob
   if (topic.id === 'graphs' && ['trees', 'shortest paths', 'dsu', 'flows', '2-sat'].some(tag => tags.has(tag))) return false;
   if (topic.id === 'data-structures' && ['segment tree', 'fenwick tree', 'dsu'].some(tag => tags.has(tag))) return false;
   return true;
+}
+
+/** Mastery is independent of the target slider and counts each problem once. */
+export function getTopicMastery(
+  topic: PracticeTopic, submissions: readonly CFSubmission[], records: readonly PracticeRecord[] = [],
+): TopicMastery {
+  const completed = new Map<string, { rating: number; accepted: boolean }>();
+  for (const record of records) {
+    const key = identity(record.contestId, record.index);
+    if (record.topicId === topic.id && key && Number.isFinite(record.rating) && record.rating >= topic.minimumRating) {
+      completed.set(key, { rating: record.rating, accepted: false });
+    }
+  }
+  for (const submission of submissions) {
+    const problem = submission.problem;
+    const contestId = submission.contestId ?? problem.contestId;
+    const key = identity(contestId, problem.index);
+    if (submission.verdict !== 'OK' || !key || problem.type !== 'PROGRAMMING'
+      || problem.rating === undefined || !Number.isFinite(problem.rating) || problem.rating < topic.minimumRating
+      || !matchesTopic(problem, topic, contestId)) continue;
+    completed.set(key, { rating: problem.rating, accepted: true });
+  }
+  const bands = emptyMasteryBands();
+  let accepted = 0;
+  for (const item of completed.values()) {
+    bands[masteryBand(topic, item.rating)]++;
+    if (item.accepted) accepted++;
+  }
+  return summarizeMastery(bands, accepted, completed.size - accepted);
 }
 
 export function topicTarget(topic: PracticeTopic, target: number, customTarget = false): number {
@@ -152,6 +186,7 @@ export function getLearningProblems(
   queued: readonly Pick<CFProblem, 'contestId' | 'index'>[],
   records: readonly PracticeRecord[] = [],
   customTarget = false,
+  fullBand = false,
 ): LearningProblem[] {
   const solved = new Set<string>();
   const attempted = new Set<string>();
@@ -167,10 +202,10 @@ export function getLearningProblems(
   }
   const candidates = new Map<string, LearningProblem['problem']>();
   const center = topicTarget(topic, target, customTarget);
-  const floor = Math.max(topic.minimumRating, center - 200);
+  const floor = fullBand ? topic.minimumRating : Math.max(topic.minimumRating, center - 200);
   for (const problem of problems) {
     if (problem.type !== 'PROGRAMMING' || problem.contestId === undefined || problem.rating === undefined || !Number.isFinite(problem.rating)
-      || problem.rating < floor || problem.rating > center + 300
+      || problem.rating < floor || (!fullBand && problem.rating > center + 300)
       || !matchesTopic(problem, topic)) continue;
     const key = identity(problem.contestId, problem.index);
     if (key && !solved.has(key)) candidates.set(key, { ...problem, contestId: problem.contestId, rating: problem.rating });

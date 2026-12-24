@@ -29,6 +29,36 @@ afterEach(() => {
 });
 
 describe('Practice page', () => {
+  it('separates study and problems by mastery level and remembers study marks per topic', async () => {
+    const storage = new Map<string, string>();
+    vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+    const problems = [800, 1000, 1200, 1500].map((rating, i) => ({
+      contestId: 3000 + i, index: 'A', name: 'Level ' + rating, type: 'PROGRAMMING', rating, tags: ['implementation'],
+    }));
+    vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems, problemStatistics: [] });
+    const props = { accountId: null, handle: '', rating: 800, submissions: null, canLoadOlder: false };
+    const { unmount } = render(<PracticeHarness {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    expect(screen.getByRole('heading', { name: 'Foundation study material' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark this study material complete' }));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    expect(screen.getByRole('heading', { name: 'Advanced study material' })).toBeInTheDocument();
+    const bank = screen.getByRole('heading', { name: 'Implementation problem bank' }).closest('section')!;
+    expect(within(bank).getByRole('link', { name: /Level 1500/ })).toBeInTheDocument();
+    expect(within(bank).queryByRole('link', { name: /Level 800/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark this study material complete' }));
+    expect(screen.getByText('2 of 4 study units completed')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'dp' } });
+    expect(screen.getByText('0 of 4 study units completed')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'implementation' } });
+    unmount();
+    render(<PracticeHarness {...props} />);
+    expect(await screen.findByText('2 of 4 study units completed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Studied · undo' }));
+    expect(screen.getByText('1 of 4 study units completed')).toBeInTheDocument();
+  });
+
   it('teaches a topic and keeps reversible browser practice records across visits', async () => {
     const storage = new Map<string, string>();
     vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
@@ -40,15 +70,17 @@ describe('Practice page', () => {
     expect(screen.getByText('Worked example')).toBeInTheDocument();
     expect(screen.getByText('Algorithm outline and complexity')).toBeInTheDocument();
     expect(screen.getByText('Check your understanding')).toBeInTheDocument();
+    await screen.findByRole('button', { name: /Proficient.*Rating/ });
+    fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
     await screen.findByRole('link', { name: /^A[.] Easy problem/ });
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark practiced in this browser' })[0]);
-    expect(screen.getByText(/1 of 3 distinct problems practiced/)).toBeInTheDocument();
+    expect(screen.getByText(/1 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
     unmount();
     render(<PracticeHarness {...props} />);
-    expect(await screen.findByText(/1 of 3 distinct problems practiced/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Your browser practice records'));
     fireEvent.click(screen.getByRole('button', { name: 'Undo record' }));
-    expect(screen.getByText(/0 of 3 distinct problems practiced/)).toBeInTheDocument();
+    expect(screen.getByText(/0 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'dp' } });
     expect(screen.getByRole('heading', { name: 'Dynamic programming' })).toBeInTheDocument();
     expect(screen.getByText(/This topic starts above your selected target/)).toBeInTheDocument();
@@ -114,6 +146,8 @@ describe('Practice page', () => {
     );
 
     const target = screen.getByLabelText('Target problem rating');
+    await screen.findByRole('button', { name: /Proficient.*Rating/ });
+    fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
     await screen.findByRole('link', { name: /^A[.] Easy problem/ });
     fireEvent.change(target, { target: { value: '1400' } });
     expect(target).toHaveValue('1400');

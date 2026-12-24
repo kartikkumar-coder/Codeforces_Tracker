@@ -1,0 +1,81 @@
+import { MASTERY_LEVELS, masteryRange, type MasteryLevel, type TopicMastery } from '@/lib/practiceMastery';
+import { MASTERY_STUDY } from '@/lib/practiceMasteryStudy';
+import type { PracticeTopic } from '@/lib/practiceCurriculum';
+
+interface TopicMasteryPanelProps {
+  topic: PracticeTopic;
+  mastery: TopicMastery;
+  level: MasteryLevel;
+  studiedLevels: readonly MasteryLevel[];
+  onLevel: (level: MasteryLevel) => void;
+  onStudied: () => void;
+}
+
+export function TopicMasteryPanel({ topic, mastery, level, studiedLevels, onLevel, onStudied }: TopicMasteryPanelProps) {
+  const study = MASTERY_STUDY[topic.id]?.[level];
+  const studied = studiedLevels.includes(level);
+  return (
+    <section aria-labelledby="topic-mastery-title" className="space-y-4 rounded-xl border border-[rgb(var(--card-border))] p-4 sm:p-5">
+      <div>
+        <h4 id="topic-mastery-title" className="text-lg font-semibold text-[rgb(var(--foreground))]">Topic mastery · {mastery.rank}</h4>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
+          {mastery.total} distinct problems completed · {mastery.accepted} accepted on Codeforces · {mastery.selfReported} self reported
+        </p>
+        <div role="progressbar" aria-label="Mastery levels completed" aria-valuemin={0} aria-valuemax={4}
+          aria-valuenow={mastery.completedLevels} className="mt-2 h-2 overflow-hidden rounded-full bg-[rgb(var(--muted))]">
+          <div className="h-full rounded-full bg-[rgb(var(--success))]" style={{ width: mastery.completedLevels * 25 + '%' }} />
+        </div>
+        <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]">
+          {mastery.completedLevels === 4 ? 'All mastery milestones completed. Revisit any level to maintain your skills.'
+            : 'Next milestone: ' + MASTERY_LEVELS[mastery.completedLevels].rank + ' · ' + mastery.nextTotal + ' distinct problems total'
+              + (mastery.nextBandRemaining > 0 ? ', including ' + mastery.nextBandRemaining + ' more at or above '
+                + MASTERY_LEVELS[mastery.completedLevels].label + ' difficulty.' : '.')}
+        </p>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{studiedLevels.length} of 4 study units completed</p>
+        <details className="mt-2 text-sm text-[rgb(var(--muted-foreground))]">
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">How mastery is calculated</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {MASTERY_LEVELS.map(item => <li key={item.id}>
+              {item.rank}: {item.total} distinct problems total{item.inBand > 0
+                ? `, including ${item.inBand} at ${item.label} difficulty or higher` : ''}.
+            </li>)}
+          </ul>
+          <p className="mt-2">Study completion is tracked separately. Each problem counts once per topic.</p>
+        </details>
+      </div>
+      <div role="group" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Study and problem levels">
+        {MASTERY_LEVELS.map((item, index) => (
+          <button key={item.id} type="button" aria-pressed={level === item.id} onClick={() => onLevel(item.id)}
+            className={`rounded-lg border p-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))] ${level === item.id
+              ? 'border-[rgb(var(--primary))] bg-[rgb(var(--primary))]/10'
+              : 'border-[rgb(var(--card-border))] hover:bg-[rgb(var(--muted))]'}`}>
+            <span className="block font-semibold text-[rgb(var(--foreground))]">{item.label}</span>
+            <span className="mt-1 block text-[rgb(var(--muted-foreground))]">Rating {masteryRange(topic, item.id)}</span>
+            <span className="mt-1 block text-[rgb(var(--muted-foreground))]">
+              {mastery.bands[item.id]} completed{index < mastery.completedLevels ? ' · Milestone earned' : ''}
+              {studiedLevels.includes(item.id) ? ' · Studied' : ''}
+            </span>
+          </button>
+        ))}
+      </div>
+      {study && <div className="rounded-lg bg-[rgb(var(--muted))]/40 p-4">
+        <h5 className="font-semibold text-[rgb(var(--foreground))]">
+          {MASTERY_LEVELS.find(item => item.id === level)?.label} study material
+        </h5>
+        <p className="mt-2 text-sm leading-6 text-[rgb(var(--foreground))]">{study.explanation}</p>
+        <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]"><strong>Try it.</strong> {study.exercise}</p>
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-[rgb(var(--primary))]">Check the answer</summary>
+          <p className="mt-1 text-[rgb(var(--muted-foreground))]">{study.answer}</p>
+        </details>
+        <button type="button" onClick={onStudied} aria-pressed={studied}
+          className="mt-3 min-h-11 rounded-lg px-2 text-sm font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+          {studied ? 'Studied · undo' : 'Mark this study material complete'}
+        </button>
+      </div>}
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">
+        Study marks are saved in this browser. Mastery uses distinct accepted or self reported problems, independent of the target slider.
+      </p>
+    </section>
+  );
+}

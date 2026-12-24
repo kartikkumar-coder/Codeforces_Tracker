@@ -49,17 +49,15 @@ describe('topic problem bank', () => {
   });
 
   it('browses, filters, searches and records more than one page', () => {
-    const problems = Array.from({ length: 45 }, (_, i) => problem(20000 + i, 1300 + (i % 5) * 100));
+    const problems = [...Array.from({ length: 45 }, (_, i) => problem(20000 + i, 1300 + (i % 2) * 100)), problem(30000, 1500)];
     const record = vi.fn();
     const save = vi.fn();
-    render(<TopicProblemBank topic={dp} target={1400} problems={problems} submissions={[accepted(problems[0])]}
+    const { rerender } = render(<TopicProblemBank topic={dp} level="foundation" target={1400} problems={problems} submissions={[accepted(problems[0])]}
       queued={[]} records={[]} canSave saving={false} onSave={save} onRecord={record} />);
     expect(screen.getByText('Showing 1–20 of 45')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getByText('Showing 21–40 of 45')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: 'harder' } });
-    expect(screen.getByText('Showing 1–9 of 9')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: 'all' } });
+    expect(screen.queryByRole('link', { name: /30000A/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Progress'), { target: { value: 'complete' } });
     expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Progress'), { target: { value: 'remaining' } });
@@ -71,5 +69,10 @@ describe('topic problem bank', () => {
     expect(record).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByLabelText('Search problems'), { target: { value: 'no such problem' } });
     expect(screen.getByText('No matching problems')).toBeInTheDocument();
+    rerender(<TopicProblemBank topic={dp} level="developing" target={1500} problems={problems} submissions={[]}
+      queued={[]} records={[]} canSave saving={false} onSave={save} onRecord={record} />);
+    fireEvent.change(screen.getByLabelText('Search problems'), { target: { value: '' } });
+    expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /30000A/ })).toBeInTheDocument();
   });
 });
