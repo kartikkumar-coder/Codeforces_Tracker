@@ -6,9 +6,11 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export function recoveryConfiguration(source) {
+export function recoveryConfiguration(source, provider = 'resend') {
+  if (!['resend', 'brevo'].includes(provider)) throw new Error('Provider must be resend or brevo.');
   const values = parseEnv(source);
-  const required = ['RESEND_API_KEY', 'NOTIFICATION_FROM_EMAIL', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
+  const keyName = provider === 'brevo' ? 'BREVO_API_KEY' : 'RESEND_API_KEY';
+  const required = [keyName, 'NOTIFICATION_FROM_EMAIL', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
   const missing = required.filter(name => !values[name]?.trim());
   if (missing.length) throw new Error('Missing settings: ' + missing.join(', '));
   const sender = values.NOTIFICATION_FROM_EMAIL.trim();
@@ -17,7 +19,7 @@ export function recoveryConfiguration(source) {
     throw new Error('NOTIFICATION_FROM_EMAIL must contain a valid sender address.');
   }
   return {
-    secrets: { RESEND_API_KEY: values.RESEND_API_KEY.trim(), NOTIFICATION_FROM_EMAIL: sender },
+    secrets: { [keyName]: values[keyName].trim(), NOTIFICATION_FROM_EMAIL: sender, EMAIL_PROVIDER: provider },
     cloudflare: { CLOUDFLARE_API_TOKEN: values.CLOUDFLARE_API_TOKEN.trim(), CLOUDFLARE_ACCOUNT_ID: values.CLOUDFLARE_ACCOUNT_ID.trim() },
   };
 }
@@ -33,14 +35,18 @@ export function installRecoveryConfiguration(config, run = spawnSync) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const mode = process.argv[2] ?? '--check';
-    if (!['--check', '--apply'].includes(mode) || process.argv.length > 3) throw new Error('Use --check or --apply.');
-    const config = recoveryConfiguration(readFileSync(path.join(root, '.env.cloudflare'), 'utf8'));
+    const args = process.argv.slice(2);
+    const mode = args.shift() ?? '--check';
+    let provider = 'resend';
+    if (args.length === 2 && args[0] === '--provider') provider = args[1];
+    else if (args.length) throw new Error('Use --check or --apply, optionally followed by --provider resend|brevo.');
+    if (!['--check', '--apply'].includes(mode)) throw new Error('Use --check or --apply.');
+    const config = recoveryConfiguration(readFileSync(path.join(root, '.env.cloudflare'), 'utf8'), provider);
     if (mode === '--apply') {
       installRecoveryConfiguration(config);
       console.log('Recovery email secrets installed on the Worker.');
     } else {
-      console.log('Required settings are present. Sender ownership must be verified with Resend.');
+      console.log('Required settings are present. Verify the sender with ' + provider + ' before applying.');
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Recovery configuration failed.');

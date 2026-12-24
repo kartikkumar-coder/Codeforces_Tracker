@@ -1,8 +1,11 @@
-"""Resend delivery for opted-in, verified account email addresses."""
+"""Transactional email delivery for account recovery and notifications."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
+import uuid
 
 import httpx
 
@@ -26,8 +29,36 @@ def _setting(name: str) -> str:
 
 
 def email_configured() -> bool:
-    return bool(_setting("RESEND_API_KEY") and _setting("NOTIFICATION_FROM_EMAIL")
+    provider = _provider()
+    key_name = {"resend": "RESEND_API_KEY", "brevo": "BREVO_API_KEY"}.get(provider)
+    sender = _setting("NOTIFICATION_FROM_EMAIL")
+    return bool(key_name and _setting(key_name) and sender
+                and (provider != "brevo" or _sender_parts(sender))
                 and _setting("NOTIFICATION_PUBLIC_URL").startswith("https://"))
+
+
+def _provider() -> str:
+    return (_setting("EMAIL_PROVIDER") or "resend").strip().lower()
+
+
+def _sender_parts(sender: str) -> tuple[str, str] | None:
+    match = re.fullmatch(r"(?:(?P<name>[^<>\r\n]+?)\s*<(?P<address>[^<>\s]+)>|(?P<bare>[^<>\s]+))", sender.strip())
+    if not match:
+        return None
+    address = match.group("address") or match.group("bare")
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
+        return None
+    return (match.group("name") or "CF Tracker").strip(), address
+
+
+def _brevo_duplicate(status: int, body: str) -> bool:
+    if status != 400:
+        return False
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(data, dict) and data.get("code") == "duplicate_parameter"
 
 
 def public_url() -> str:
@@ -38,19 +69,30 @@ async def send_email(recipient: str, subject: str, text: str, key: str) -> None:
     """Send with a stable idempotency key. Raise on any delivery failure."""
     if not email_configured():
         raise RuntimeError("Email delivery is not configured.")
-    headers = {
-        "Authorization": "Bearer " + _setting("RESEND_API_KEY"),
-        "Content-Type": "application/json",
-        "Idempotency-Key": key,
-    }
-    payload = {
-        "from": _setting("NOTIFICATION_FROM_EMAIL"),
-        "to": [recipient],
-        "subject": subject,
-        "text": text,
-    }
+    provider = _provider()
+    if provider == "brevo":
+        sender = _sender_parts(_setting("NOTIFICATION_FROM_EMAIL"))
+        if sender is None:
+            raise RuntimeError("Email delivery is not configured.")
+        url = "https://api.brevo.com/v3/smtp/email"
+        headers = {"api-key": _setting("BREVO_API_KEY"), "Content-Type": "application/json"}
+        payload: dict[str, object] = {
+            "sender": {"name": sender[0], "email": sender[1]},
+            "to": [{"email": recipient}],
+            "subject": subject,
+            "textContent": text,
+            "headers": {"idempotencyKey": str(uuid.uuid5(uuid.NAMESPACE_URL, key))},
+        }
+    else:
+        url = "https://api.resend.com/emails"
+        headers = {
+            "Authorization": "Bearer " + _setting("RESEND_API_KEY"),
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+        }
+        payload = {"from": _setting("NOTIFICATION_FROM_EMAIL"), "to": [recipient],
+                   "subject": subject, "text": text}
     if sys.platform == "emscripten":
-        import json
         from js import Object, fetch  # type: ignore[import-not-found]
         from pyodide.ffi import to_js  # type: ignore[import-not-found]
 
@@ -58,13 +100,19 @@ async def send_email(recipient: str, subject: str, text: str, key: str) -> None:
             {"method": "POST", "headers": headers, "body": json.dumps(payload)},
             dict_converter=Object.fromEntries,
         )
-        response = await fetch("https://api.resend.com/emails", options)
+        response = await fetch(url, options)
         if not response.ok:
+            if provider == "brevo" and int(response.status) == 400 and _brevo_duplicate(
+                int(response.status), str(await response.text())
+            ):
+                return
             raise EmailDeliveryError(int(response.status))
     else:
         async with httpx.AsyncClient(timeout=20) as client:
             response_http = await client.post(
-                "https://api.resend.com/emails", headers=headers, json=payload
+                url, headers=headers, json=payload
             )
             if not response_http.is_success:
+                if provider == "brevo" and _brevo_duplicate(response_http.status_code, response_http.text):
+                    return
                 raise EmailDeliveryError(response_http.status_code)
