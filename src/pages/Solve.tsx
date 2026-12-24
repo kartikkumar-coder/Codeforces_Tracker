@@ -382,8 +382,8 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                             {result.verdict === 'ran' ? 'output captured' : result.verdict} · {result.durationMs} ms
                           </span>
                         </div>
-                        <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
-                        {result.stderr && <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning))]">{result.stderr}</pre>}
+                        <pre tabIndex={0} aria-label="Program output" className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
+                        {result.stderr && <pre tabIndex={0} aria-label="Standard error" className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning-text))]">{result.stderr}</pre>}
                       </div>
                     ))}
                   </div>}

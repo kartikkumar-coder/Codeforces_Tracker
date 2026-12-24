@@ -1,6 +1,8 @@
 import { Calendar, Flag, Trophy, TrendingDown, TrendingUp } from 'lucide-react';
+import { computeRatingInsights } from '@/components/overview/ratingInsights';
 import { MetricTile } from '@/components/stats/MetricTile';
 import type { MetricSpec } from '@/components/stats/types';
+import { computeContestDeltas } from '@/lib/ratingDeltas';
 import type { CFRatingChange } from '@/types';
 
 export interface ContestStatCardsProps {
@@ -14,16 +16,11 @@ function deltaTone(value: number): 'positive' | 'negative' | 'neutral' {
 }
 
 function buildContestMetrics(ratingHistory: readonly CFRatingChange[]): readonly MetricSpec[] {
-  const ratingChanges = ratingHistory
-    .slice(1)
-    .map((entry, index) => entry.newRating - ratingHistory[index].newRating);
-  const changeCount = ratingChanges.length;
-  const avgRatingChange =
-    changeCount > 0 ? ratingChanges.reduce((total, change) => total + change, 0) / changeCount : 0;
-  const bestGain = changeCount > 0 ? Math.max(...ratingChanges) : 0;
-  const worstDrop = changeCount > 0 ? Math.min(...ratingChanges) : 0;
-  const contestsWithGain = ratingChanges.filter((change) => change > 0).length;
-  const winRate = changeCount > 0 ? (contestsWithGain / changeCount) * 100 : 0;
+  const ratingChanges = computeContestDeltas(ratingHistory)
+    .filter((delta) => delta.source !== 'unknown')
+    .map((delta) => delta.change);
+  const insights = computeRatingInsights(ratingHistory);
+  const { changeCount, avgRatingChange, bestGain, worstDrop, contestsWithGain, winRate } = insights;
   const firstContestYear =
     ratingHistory.length > 0
       ? new Date(ratingHistory[0].ratingUpdateTimeSeconds * 1000).getUTCFullYear()
@@ -45,7 +42,7 @@ function buildContestMetrics(ratingHistory: readonly CFRatingChange[]): readonly
       label: 'Average rating change',
       value: avgRatingChange,
       unit: 'rating per contest',
-      baseline: `mean over ${changeCount.toLocaleString()} rated contests`,
+      baseline: `mean over ${changeCount.toLocaleString()} contests with a known change`,
       encoding: 'delta',
       delta: { value: avgRatingChange, tone: deltaTone(avgRatingChange) },
       icon: TrendingUp,
@@ -75,8 +72,9 @@ function buildContestMetrics(ratingHistory: readonly CFRatingChange[]): readonly
       label: 'Win rate',
       value: winRate,
       unit: '%',
-      baseline: `${contestsWithGain} of ${changeCount} contests gained rating`,
+      baseline: `${contestsWithGain} of ${changeCount} known changes gained rating`,
       encoding: 'meter',
+      format: (value) => value.toFixed(1),
       meter: {
         value: winRate,
         max: 100,

@@ -897,6 +897,7 @@ export function workspaceColorVariables(scheme: ColorScheme, theme: 'light' | 'd
   variables['--foreground'] = dark ? '237 239 249' : '30 34 53';
   variables['--muted-foreground'] = dark ? '161 170 193' : '91 100 122';
   variables['--primary'] = hexToRgb(scheme.colors.primary[dark ? 400 : 600]);
+  variables['--primary-text'] = hexToRgb(scheme.colors.primary[dark ? 300 : 800]);
   variables['--accent'] = hexToRgb(scheme.colors.accent[dark ? 400 : 600]);
   variables['--primary-action'] = hexToRgb(scheme.colors.primary[700]);
   return variables;

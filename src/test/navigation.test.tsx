@@ -32,21 +32,28 @@ vi.mock('@/pages/Overview', () => ({
   Overview: ({
     user,
     ratingHistory,
+    ratingStatus,
+    onRetryRatingHistory,
   }: {
     user: CFUser | null;
     ratingHistory: CFRatingChange[];
+    ratingStatus?: 'loading' | 'ready' | 'error';
+    onRetryRatingHistory?: () => void;
   }) => (
     <div
       data-testid="overview-page"
       data-handle={user?.handle ?? ''}
       data-rating-handle={ratingHistory[0]?.handle ?? ''}
-    />
+      data-rating-status={ratingStatus ?? ''}
+    >
+      {ratingStatus === 'error' && <button type="button" onClick={onRetryRatingHistory}>Retry rating history</button>}
+    </div>
   ),
 }));
 
 vi.mock('@/pages/Solving', () => ({
   Solving: ({ submissions }: { submissions: readonly CFSubmission[] }) => (
-    <div data-testid="solving-page" data-submission-handle={submissions[0]?.author.members[0]?.handle ?? ''}>
+    <div data-testid="solving-page" data-submission-handle={submissions[0]?.author.members[0]?.handle ?? ''} data-submission-id={submissions[0]?.id ?? ''}>
       Solving family page
     </div>
   ),
@@ -70,8 +77,20 @@ vi.mock('@/pages/Problems', () => ({
 }));
 
 vi.mock('@/pages/Solve', () => ({
-  Solve: ({ target }: { target: { contestId: number; index: string } }) => (
-    <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`} />
+  Solve: ({ target, onRefreshSubmissions }: { target: { contestId: number; index: string }; onRefreshSubmissions?: () => void }) => (
+    <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`}>
+      <button type="button" onClick={onRefreshSubmissions}>Refresh submissions</button>
+    </div>
+  ),
+}));
+
+vi.mock('@/pages/Practice', () => ({
+  Practice: ({ handle, selectedTarget, onTargetChange }: {
+    handle: string; selectedTarget: number | null; onTargetChange: (target: number) => void;
+  }) => (
+    <div data-testid="practice-page" data-handle={handle} data-target={selectedTarget ?? ''}>
+      <button type="button" onClick={() => onTargetChange(1800)}>Choose 1800</button>
+    </div>
   ),
 }));
 
@@ -202,6 +221,160 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it('keeps newer histories when both older profile histories resolve after a switch', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    let finishOldRating!: (history: CFRatingChange[]) => void;
+    let finishOldSubmissions!: (submissions: CFSubmission[]) => void;
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserRatingHistory).mockImplementation(handle => handle === 'tourist'
+      ? new Promise(resolve => { finishOldRating = resolve; })
+      : Promise.resolve([makeRatingChange(handle)]));
+    vi.mocked(cfApi.getUserSubmissions).mockImplementation(handle => handle === 'tourist'
+      ? new Promise(resolve => { finishOldSubmissions = resolve; })
+      : Promise.resolve([makeSubmission(handle)]));
+
+    renderApp();
+    expect(await screen.findByTestId('overview-page')).toHaveAttribute('data-handle', 'tourist');
+    await waitFor(() => {
+      expect(finishOldRating).toBeTypeOf('function');
+      expect(finishOldSubmissions).toBeTypeOf('function');
+    });
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'search' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Search independent-user' }));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-rating-handle', INDEPENDENT_HANDLE));
+
+    await act(async () => {
+      finishOldRating([makeRatingChange('tourist')]);
+      finishOldSubmissions([makeSubmission('tourist')]);
+    });
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
+
+    expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-handle', INDEPENDENT_HANDLE);
+  });
+
+  it('preserves the selected Practice target across navigation and scopes it to the profile', async () => {
+    window.history.replaceState({}, '', '/practice');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    renderApp();
+
+    expect(await screen.findByTestId('practice-page')).toHaveAttribute('data-target', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose 1800' }));
+    expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'overview' })));
+    await screen.findByTestId('overview-page');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'practice' })));
+    expect(await screen.findByTestId('practice-page')).toHaveAttribute('data-target', '1800');
+
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'search' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Search independent-user' }));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'practice' })));
+    const practice = await screen.findByTestId('practice-page');
+    expect(practice).toHaveAttribute('data-handle', INDEPENDENT_HANDLE);
+    expect(practice).toHaveAttribute('data-target', '');
+  });
+
+  it('retries rating history without refetching or dropping the visible profile', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    let finishRetry!: (history: CFRatingChange[]) => void;
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserRatingHistory)
+      .mockRejectedValueOnce(new Error('Rating history unavailable'))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
+
+    renderApp();
+    const overview = await screen.findByTestId('overview-page');
+    expect(await screen.findByRole('button', { name: 'Retry rating history' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry rating history' }));
+    await waitFor(() => expect(finishRetry).toBeTypeOf('function'));
+    expect(cfApi.getUserInfo).toHaveBeenCalledTimes(1);
+    expect(overview).toHaveAttribute('data-handle', 'tourist');
+
+    await act(async () => finishRetry([makeRatingChange('tourist')]));
+    await waitFor(() => expect(overview).toHaveAttribute('data-rating-status', 'ready'));
+    expect(overview).toHaveAttribute('data-rating-handle', 'tourist');
+    expect(cfApi.getUserInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries failed submission history without refetching the visible profile', async () => {
+    window.history.replaceState({}, '', '/solving');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserSubmissions)
+      .mockRejectedValueOnce(new Error('Submission history unavailable'))
+      .mockResolvedValueOnce([makeSubmission('tourist')]);
+
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry loading history' }));
+    const solving = await screen.findByTestId('solving-page');
+
+    expect(solving).toHaveAttribute('data-submission-handle', 'tourist');
+    expect(cfApi.getUserInfo).toHaveBeenCalledTimes(1);
+    expect(cfApi.getUserSubmissions).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a delayed post-submit refresh from a profile that was replaced', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A');
+    restoreSavedHandle();
+    let finishRefresh!: (submissions: CFSubmission[]) => void;
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserSubmissions).mockImplementation((handle, _count, _from, fresh) => fresh
+      ? new Promise(resolve => { finishRefresh = resolve; })
+      : Promise.resolve([makeSubmission(handle)]));
+
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh submissions' }));
+    await waitFor(() => expect(finishRefresh).toBeTypeOf('function'));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'search' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Search independent-user' }));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE));
+
+    await act(async () => finishRefresh([makeSubmission('tourist')]));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
+
+    expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-handle', INDEPENDENT_HANDLE);
+  });
+
+  it('keeps the newest submission refresh when responses for the same profile arrive out of order', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A');
+    restoreSavedHandle();
+    const refreshes: Array<(data: CFSubmission[]) => void> = [];
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserSubmissions).mockImplementation((handle, _count, _from, fresh) => fresh
+      ? new Promise(resolve => { refreshes.push(resolve); })
+      : Promise.resolve([makeSubmission(handle)]));
+
+    renderApp();
+    const refresh = await screen.findByRole('button', { name: 'Refresh submissions' });
+    fireEvent.click(refresh);
+    fireEvent.click(refresh);
+    await waitFor(() => expect(refreshes).toHaveLength(2));
+    await act(async () => refreshes[1]([{ ...makeSubmission('tourist'), id: 3 }]));
+    await act(async () => refreshes[0]([{ ...makeSubmission('tourist'), id: 2 }]));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
+    expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-id', '3');
+  });
+
+  it('does not let an initial delayed history overwrite a newer post-submit refresh', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A');
+    restoreSavedHandle();
+    let finishInitial!: (data: CFSubmission[]) => void;
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.getUserSubmissions).mockImplementation((handle, _count, _from, fresh) => fresh
+      ? Promise.resolve([{ ...makeSubmission(handle), id: 3 }])
+      : new Promise(resolve => { finishInitial = resolve; }));
+
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh submissions' }));
+    await act(async () => finishInitial([makeSubmission('tourist')]));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
+    expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-id', '3');
+  });
+
   it.each(['resolves', 'rejects'] as const)(
     'keeps the newer profile when the old lookup %s late',
     async (result) => {

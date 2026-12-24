@@ -55,6 +55,14 @@ afterEach(() => {
 });
 
 describe('SearchPage', () => {
+  it('previews an unrated profile without presenting a zero rating', async () => {
+    vi.mocked(cfApi.getUserInfo).mockResolvedValue({ ...makeUser('unrated'), rank: 'unrated', rating: 0, maxRank: 'unrated', maxRating: 0 });
+    render(<SearchPage onUserFound={vi.fn()} onNavigate={vi.fn()} />);
+    fireEvent.change(getInput(), { target: { value: 'unrated' } });
+    await advanceDebounce();
+    expect(screen.getByRole('button', { name: /unrated/i })).toHaveTextContent('Unrated');
+  });
+
   it('previews a typed handle without navigating away', async () => {
     const onUserFound = vi.fn();
     const onNavigate = vi.fn();
@@ -79,7 +87,7 @@ describe('SearchPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     });
 
-    expect(onUserFound).toHaveBeenCalledWith('tourist');
+    expect(onUserFound).toHaveBeenCalledWith('tourist', expect.objectContaining({ handle: 'tourist' }));
     expect(onNavigate).toHaveBeenCalledWith('overview');
   });
 
@@ -136,7 +144,7 @@ describe('SearchPage', () => {
     });
 
     expect(cfApi.getUserInfo).toHaveBeenLastCalledWith('Benq');
-    expect(onUserFound).toHaveBeenCalledWith('Benq');
+    expect(onUserFound).toHaveBeenCalledWith('Benq', expect.objectContaining({ handle: 'Benq' }));
   });
 
   it('keeps lookup errors visible when focus moves away from the handle', async () => {

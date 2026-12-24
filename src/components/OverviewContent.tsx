@@ -16,6 +16,8 @@ interface OverviewContentProps {
   user: CFUser;
   stats: CFProblemStats | null;
   ratingHistory: CFRatingChange[];
+  ratingStatus?: 'loading' | 'ready' | 'error';
+  onRetryRatingHistory?: () => void;
   onViewProblems: () => void;
   onViewContests: () => void;
 }
@@ -28,6 +30,8 @@ export function OverviewContent({
   user,
   stats,
   ratingHistory,
+  ratingStatus = 'ready',
+  onRetryRatingHistory,
   onViewProblems,
   onViewContests,
 }: OverviewContentProps) {
@@ -63,7 +67,7 @@ export function OverviewContent({
             <div className="min-w-0">
               <p className="text-sm font-medium text-[rgb(var(--muted-foreground))]">Codeforces profile</p>
               <h1 className="break-words text-3xl font-semibold tracking-tight sm:text-4xl">{user.handle}</h1>
-              <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{user.rank ?? 'Unrated'} · Rating {(user.rating ?? 0).toLocaleString()}</p>
+              <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{user.rank.toLowerCase() !== 'unrated' ? `${user.rank} · Rating ${user.rating.toLocaleString()}` : 'Unrated'}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -73,23 +77,28 @@ export function OverviewContent({
           </div>
         </header>
         <div className="standing-charts grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
-          <RatingTrajectoryCard ratingHistory={ratingArr} />
-          <div className="min-w-0"><RankLadder currentRating={user.rating ?? 0} maxRating={user.maxRating ?? 0} /></div>
+          {ratingStatus === 'ready' ? <RatingTrajectoryCard ratingHistory={ratingArr} /> : (
+            <div role={ratingStatus === 'error' ? 'alert' : 'status'} className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-6 text-sm text-[rgb(var(--muted-foreground))]">
+              {ratingStatus === 'error' ? 'Rating history could not be loaded.' : 'Loading rating history…'}
+              {ratingStatus === 'error' && onRetryRatingHistory && <button type="button" className="ml-3 font-semibold text-[rgb(var(--primary-text))] underline" onClick={onRetryRatingHistory}>Retry</button>}
+            </div>
+          )}
+          <div className="min-w-0">{user.rank.toLowerCase() !== 'unrated' ? <RankLadder currentRating={user.rating} maxRating={user.maxRating} /> : <p className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-6 text-sm text-[rgb(var(--muted-foreground))]">Rank progress appears after your first rated contest.</p>}</div>
         </div>
       </section>
 
-      <IdentityStrip user={user} metrics={standing} />
+      <IdentityStrip user={user} metrics={ratingStatus === 'ready' ? standing : standing.filter((metric) => metric.id === 'max-rating')} />
 
-      <RatingInsightsGrid metrics={standing} />
+      {ratingStatus === 'ready' && <RatingInsightsGrid metrics={standing} />}
 
-      <RecentContestsCard ratingHistory={ratingArr} onViewContests={onViewContests} />
+      {ratingStatus === 'ready' && <RecentContestsCard ratingHistory={ratingArr} onViewContests={onViewContests} />}
 
       {stats && (
         <FamilyIndex
           solveRate={solveRatePercent}
           currentStreak={stats.streakData?.currentStreak ?? 0}
           maxStreak={stats.streakData?.maxStreak ?? 0}
-          ratedContests={insights.changeCount}
+          ratedContests={ratingStatus === 'ready' ? insights.totalContests : null}
         />
       )}
     </div>

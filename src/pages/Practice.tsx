@@ -14,7 +14,10 @@ interface PracticeProps {
   accountId: string | null;
   handle: string;
   rating: number;
+  selectedTarget: number | null;
+  onTargetChange: (target: number) => void;
   submissions: readonly CFSubmission[] | null;
+  submissionsLoading?: boolean;
   canLoadOlder: boolean;
 }
 
@@ -44,7 +47,7 @@ function ratingOptions(problems: readonly CFProblem[]): number[] {
   const values = [...new Set(problems.flatMap((problem) =>
     problem.rating !== undefined && Number.isFinite(problem.rating) ? [problem.rating] : []
   ))].sort((a, b) => a - b);
-  return values.length > 0 ? values : [800];
+  return values;
 }
 
 function closestRating(target: number, options: readonly number[]): number {
@@ -57,10 +60,9 @@ function legacyKey(item: Pick<PracticeQueueItem, 'contestId' | 'index'>): string
   return problemKey(item.contestId, item.index);
 }
 
-export function Practice({ accountId, handle, rating, submissions, canLoadOlder }: PracticeProps) {
+export function Practice({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, canLoadOlder }: PracticeProps) {
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
-  const [target, setTarget] = useState(() => profileTarget(rating));
   const [feedback, setFeedback] = useState<{ id: number; message: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
@@ -89,7 +91,8 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
 
   const problems = problemsetQuery.data?.problems ?? EMPTY_PROBLEMS;
   const availableRatings = useMemo(() => ratingOptions(problems), [problems]);
-  const effectiveTarget = closestRating(target, availableRatings);
+  const requestedTarget = selectedTarget ?? profileTarget(rating);
+  const effectiveTarget = availableRatings.length ? closestRating(requestedTarget, availableRatings) : requestedTarget;
   const queueItems: PracticeQueueItem[] = queueQuery.data?.items ?? legacyItems;
   const queuedKeys = useMemo(
     () => new Set(queueItems.map(legacyKey)),
@@ -202,9 +205,10 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
               id="practice-target"
               className="mt-2 min-h-11 w-full rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base text-[rgb(var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--primary))]"
               value={effectiveTarget}
-              onChange={(event) => setTarget(Number(event.target.value))}
+              disabled={problemsetQuery.isPending || !!problemsetQuery.error || availableRatings.length === 0}
+              onChange={(event) => onTargetChange(Number(event.target.value))}
             >
-              {availableRatings.map((value) => (
+              {(availableRatings.length ? availableRatings : [requestedTarget]).map((value) => (
                 <option key={value} value={value}>{value.toLocaleString()}</option>
               ))}
             </select>
@@ -225,9 +229,11 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
               The shortlist favors weaker tags, then problems closest to your target.
             </p>
           </div>
-          <span className="text-sm text-[rgb(var(--muted-foreground))]">
-            {recommendations.length} {recommendations.length === 1 ? 'problem' : 'problems'}
-          </span>
+          {!problemsetQuery.isPending && !problemsetQuery.error && submissions !== null && (
+            <span className="text-sm text-[rgb(var(--muted-foreground))]">
+              {recommendations.length} {recommendations.length === 1 ? 'problem' : 'problems'}
+            </span>
+          )}
         </div>
 
         {problemsetQuery.isPending && (
@@ -246,7 +252,12 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
             </Button>
           </div>
         )}
-        {submissions === null && (
+        {submissions === null && submissionsLoading && (
+          <p role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
+            Loading submission history for recommendations…
+          </p>
+        )}
+        {submissions === null && !submissionsLoading && (
           <p role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
             Submission history is unavailable, so tailored recommendations cannot be calculated yet.
           </p>
@@ -382,7 +393,7 @@ export function Practice({ accountId, handle, rating, submissions, canLoadOlder 
                 }}>Retry sync</button>
               </div>
             )}
-            {!queueQuery.isPending && queueItems.length === 0 && (
+            {!queueQuery.isPending && !queueQuery.error && queueItems.length === 0 && (
               <p className="p-5 text-sm text-[rgb(var(--muted-foreground))]">
                 Your queue is empty. Save a recommendation or a missed contest problem to start.
               </p>

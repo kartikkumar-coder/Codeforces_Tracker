@@ -34,6 +34,22 @@ export interface RatingChartProps {
 
 const SERIES_COLOR = 'rgb(var(--chart-series-1))';
 
+function RatingAxisTick({ x, y, payload, labels, lastIndex }: {
+  x?: number; y?: number; payload?: { value: string };
+  labels: ReadonlyMap<string, string>; lastIndex: number;
+}) {
+  if (x === undefined || y === undefined || !payload) return null;
+  const index = Number(payload.value);
+  // Anchor the endpoint labels inside the plot instead of centering them on its edges.
+  const anchor = index === 0 ? 'start' : index === lastIndex ? 'end' : 'middle';
+  return (
+    <text x={x} y={y + 15} textAnchor={anchor} fill="rgb(var(--muted-foreground))"
+      fontFamily="JetBrains Mono, monospace" fontSize={12}>
+      {labels.get(payload.value) ?? payload.value}
+    </text>
+  );
+}
+
 function MilestoneShape({
   cx,
   cy,
@@ -114,14 +130,10 @@ export function RatingChart({
                 type="category"
                 axisLine={false}
                 tickLine={false}
-                tick={{
-                  fontSize: 12,
-                  fill: 'rgb(var(--muted-foreground))',
-                  fontFamily: 'JetBrains Mono',
-                }}
+                tick={<RatingAxisTick labels={axisLabels} lastIndex={points.length - 1} />}
                 tickFormatter={(key: string) => axisLabels.get(String(key)) ?? String(key)}
                 interval="preserveStartEnd"
-                minTickGap={24}
+                minTickGap={36}
                 height="auto"
               />
               <YAxis
@@ -193,7 +205,8 @@ export function RatingChart({
                       ? 'down'
                       : 'circle';
                 const delta = formatDelta(point.change);
-                const labelsThisMilestone = Math.abs(point.change) >= 50 && !isPeak;
+                // Dense histories use markers and the tooltip; printed deltas overlap at small widths.
+                const labelsThisMilestone = points.length <= 40 && Math.abs(point.change) >= 50 && !isPeak;
                 const labelAbove = index % 2 === 0;
                 const markerColor = isPeak ? 'rgb(var(--chart-rank-lgm))' : delta.color;
                 return (

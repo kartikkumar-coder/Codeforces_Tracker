@@ -148,5 +148,5 @@ export function ProblemStatement({ html, className }: ProblemStatementProps) {
     renderStatementNode(node, 'statement-' + index)
   ));
 
-  return <article className={className}>{children}</article>;
+  return <article className={className} tabIndex={0} aria-label="Problem statement">{children}</article>;
 }

@@ -303,7 +303,7 @@ body { font-family: var(--font-sans); }
 @media (min-width: 1280px) {
   .solve-workspace .solve-panes > .surface-card { position: sticky; top: 88px; }
 }
-:where(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 3px; }
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid rgb(var(--primary-text, var(--primary))); outline-offset: 3px; }
 @media (min-width: 1024px) {
   .workspace-topbar--inside { margin-left: var(--workspace-sidebar-width); }
   .workspace-content--inside { margin-left: var(--workspace-sidebar-width); width: calc(100% - var(--workspace-sidebar-width)); }

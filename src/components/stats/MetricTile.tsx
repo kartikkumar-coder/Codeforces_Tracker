@@ -2,7 +2,6 @@ import { DeltaChip } from '@/components/stats/DeltaChip';
 import { ProportionMeter } from '@/components/stats/ProportionMeter';
 import { SparkBars } from '@/components/stats/SparkBars';
 import type { MetricSpec } from '@/components/stats/types';
-import { useCountUp } from '@/hooks/useCountUp';
 
 export interface MetricTileProps {
   readonly spec: MetricSpec;
@@ -10,8 +9,6 @@ export interface MetricTileProps {
 }
 
 const MISSING_TEXT = '—';
-
-const STAGGER_MS = 60;
 
 function visibleText(text: string): string {
   return text.trim().length > 0 ? text : MISSING_TEXT;
@@ -97,12 +94,10 @@ function EncodingSlot({ spec }: { readonly spec: MetricSpec }) {
  * A metric tile: a label, a value with its unit, the comparison the value is
  * read against, and exactly one visual encoding of the magnitude.
  */
-export function MetricTile({ spec, index = 0 }: MetricTileProps) {
+export function MetricTile({ spec }: MetricTileProps) {
   const target = finiteOr(spec.value, 0);
-  // The hook's count is already rounded and formatted, so an integer metric
-  // never shows a fractional value while it animates to the final number.
-  const { count } = useCountUp(target, { delay: index * STAGGER_MS });
-  const formattedValue = spec.format ? spec.format(spec.value) : count;
+  // Related metrics and their meters must describe the same snapshot immediately.
+  const formattedValue = spec.format ? spec.format(target) : target.toLocaleString();
   const unit = visibleText(spec.unit);
   const Icon = spec.icon;
 

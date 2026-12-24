@@ -93,7 +93,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                   <div className='min-w-0'>
                     <h3 className='wrap-anywhere text-xl sm:text-2xl font-bold text-[rgb(var(--foreground))]'>{user.handle}</h3>
                     <div className='mt-2 flex flex-wrap items-center gap-2 sm:gap-4'>
-                      <RankBadge rating={user.rating} size='lg' />
+                      {user.rank.toLowerCase() !== 'unrated' && <RankBadge rating={user.rating} size='lg' />}
                       <Badge variant='outline' className='text-sm'>
                         {user.rank.charAt(0).toUpperCase() + user.rank.slice(1)}
                       </Badge>
@@ -106,36 +106,36 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
 
                 <div className='grid gap-4 sm:grid-cols-2'>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>First Name</label>
-                    <Input value={user.firstName || 'Not set'} disabled />
+                    <label htmlFor='profile-first-name' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>First Name</label>
+                    <Input id='profile-first-name' value={user.firstName || 'Not set'} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Last Name</label>
-                    <Input value={user.lastName || 'Not set'} disabled />
+                    <label htmlFor='profile-last-name' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Last Name</label>
+                    <Input id='profile-last-name' value={user.lastName || 'Not set'} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Country</label>
-                    <Input value={user.country || 'Not set'} disabled />
+                    <label htmlFor='profile-country' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Country</label>
+                    <Input id='profile-country' value={user.country || 'Not set'} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>City</label>
-                    <Input value={user.city || 'Not set'} disabled />
+                    <label htmlFor='profile-city' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>City</label>
+                    <Input id='profile-city' value={user.city || 'Not set'} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Organization</label>
-                    <Input value={user.organization || 'Not set'} disabled />
+                    <label htmlFor='profile-organization' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Organization</label>
+                    <Input id='profile-organization' value={user.organization || 'Not set'} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Contribution</label>
-                    <Input value={user.contribution.toLocaleString()} disabled />
+                    <label htmlFor='profile-contribution' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Contribution</label>
+                    <Input id='profile-contribution' value={user.contribution.toLocaleString()} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Codeforces friend count</label>
-                    <Input value={user.friendOfCount.toLocaleString()} disabled />
+                    <label htmlFor='profile-friends' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Codeforces friend count</label>
+                    <Input id='profile-friends' value={user.friendOfCount.toLocaleString()} disabled />
                   </div>
                   <div>
-                    <label className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Max Rating</label>
-                    <Input value={user.maxRating.toLocaleString()} disabled />
+                    <label htmlFor='profile-max-rating' className='text-sm font-medium text-[rgb(var(--muted-foreground))]'>Max Rating</label>
+                    <Input id='profile-max-rating' value={user.maxRank.toLowerCase() !== 'unrated' ? user.maxRating.toLocaleString() : 'Unrated'} disabled />
                   </div>
                 </div>
 

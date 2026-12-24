@@ -107,7 +107,7 @@ export function DonutChart({
             </div>
           </div>
           <div className="relative w-full @md:w-1/2">
-            <div className="max-h-[300px] overflow-y-auto pr-2 space-y-1">
+            <div className="max-h-[300px] overflow-y-auto pr-2 space-y-1" tabIndex={0} role="region" aria-label={`${title} legend`}>
               {slices.map((slice) => (
                 <div
                   key={slice.name}

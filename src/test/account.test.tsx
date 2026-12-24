@@ -86,6 +86,33 @@ beforeEach(() => {
 });
 
 describe('the account surface', () => {
+  it('renders the profile and submissions while rating history is still loading', async () => {
+    vi.mocked(localStorage.getItem).mockImplementation(key => key === 'cf-last-handle' ? 'tourist' : null);
+    let resolveRating!: (response: MockResponse) => void;
+    const rating = new Promise<MockResponse>(resolve => { resolveRating = resolve; });
+    const fallback = mock().state.handle;
+    mock().state.handle = request => request.url === '/user/tourist/rating' ? rating : fallback(request);
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'tourist' })).toBeInTheDocument();
+    expect(screen.getByText('Loading rating history…')).toBeInTheDocument();
+    expect(screen.queryByText('No rated contests yet.')).toBeNull();
+    await act(async () => resolveRating({ status: 200, data: { success: true, data: [] } }));
+    expect(await screen.findByText('No rated contests yet.')).toBeInTheDocument();
+  });
+
+  it('shows an error instead of zero statistics when submission history fails', async () => {
+    vi.mocked(localStorage.getItem).mockImplementation(key => key === 'cf-last-handle' ? 'tourist' : null);
+    const fallback = mock().state.handle;
+    mock().state.handle = request => request.url === '/user/tourist/submissions'
+      ? { status: 503, data: { detail: 'Unavailable' } } : fallback(request);
+    render(<App />);
+    const solving = await screen.findByRole('button', { name: 'Solving' });
+    fireEvent.click(solving);
+    expect(await screen.findByText('Submission history could not be loaded. Statistics are unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('Problems solved')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry loading history' })).toBeInTheDocument();
+  });
+
   it('shows the account control when GET /api/auth/me returns a user', async () => {
     respondWith('signed-in');
 

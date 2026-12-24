@@ -6,11 +6,13 @@ interface OverviewProps {
   user: CFUser | null;
   stats: CFProblemStats | null;
   ratingHistory: CFRatingChange[];
+  ratingStatus?: 'loading' | 'ready' | 'error';
+  onRetryRatingHistory?: () => void;
   onViewProblems: () => void;
   onViewContests: () => void;
 }
 
-export function Overview({ user, stats, ratingHistory, onViewProblems, onViewContests }: OverviewProps) {
+export function Overview({ user, stats, ratingHistory, ratingStatus = 'ready', onRetryRatingHistory, onViewProblems, onViewContests }: OverviewProps) {
   if (!user) {
     return (
       <div className="space-y-6 animate-in stagger-1">
@@ -41,6 +43,8 @@ export function Overview({ user, stats, ratingHistory, onViewProblems, onViewCon
       user={user}
       stats={stats}
       ratingHistory={ratingHistory}
+      ratingStatus={ratingStatus}
+      {...(onRetryRatingHistory ? { onRetryRatingHistory } : {})}
       onViewProblems={onViewProblems}
       onViewContests={onViewContests}
     />

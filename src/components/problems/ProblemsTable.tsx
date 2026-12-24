@@ -3,12 +3,13 @@ import { Badge } from '@/components/ui/Badge';
 import { Progress } from '@/components/ui/Progress';
 import { cn } from '@/lib/utils';
 import { requestSolveNavigation, solvePath } from '@/lib/navigation';
-import { getRatingColor, getVerdictColor, getVerdictColorAlpha } from '@/lib/palette';
-import type { ProblemRow, ProblemSortKey } from './types';
+import { getRatingColor, getVerdictColorAlpha } from '@/lib/palette';
+import type { ProblemRow, ProblemSortKey, ProblemSortConfig } from './types';
 
 export interface ProblemsTableProps {
   readonly rows: readonly ProblemRow[];
   readonly onSort: (key: ProblemSortKey) => void;
+  readonly sortConfig?: ProblemSortConfig;
 }
 
 function acRateVariant(acRate: number): 'success' | 'warning' | 'danger' {
@@ -23,25 +24,24 @@ function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: numbe
   requestSolveNavigation(contestId, index);
 }
 
-export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
+export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) {
+  const sortHeader = (key: ProblemSortKey, label: string) => (
+    <th scope="col" aria-sort={sortConfig?.key === key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="text-left pb-3 pr-4 font-medium">
+      <button type="button" className="inline-flex items-center gap-1 rounded-sm hover:text-[rgb(var(--foreground))]" onClick={() => onSort(key)}>
+        {label} <ArrowUpDown className="size-4" aria-hidden="true" />
+      </button>
+    </th>
+  );
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable problem table">
       <table className="w-full text-sm">
         <caption className="pb-3 text-left text-xs text-[rgb(var(--muted-foreground))] lg:sr-only">Scroll sideways to see all columns.</caption>
         <thead>
           <tr className="border-b border-[rgb(var(--card-border))] text-[rgb(var(--muted-foreground))]">
-            <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => onSort('name')}>
-              Problem <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-            </th>
-            <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => onSort('rating')}>
-              Rating <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-            </th>
-            <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => onSort('submissions')}>
-              Attempts <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-            </th>
-            <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => onSort('acRate')}>
-              AC Rate <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-            </th>
+            {sortHeader('name', 'Problem')}
+            {sortHeader('rating', 'Rating')}
+            {sortHeader('submissions', 'Attempts')}
+            {sortHeader('acRate', 'AC Rate')}
             <th className="text-left pb-3 pr-4 font-medium">Tags</th>
             <th className="text-left pb-3 pr-4 font-medium">Status</th>
           </tr>
@@ -54,7 +54,7 @@ export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
             >
               <td className="py-3 pr-4">
                 <div className="flex items-center gap-3">
-                  <span className="font-mono text-primary-400 text-sm">
+                  <span className="font-mono text-[rgb(var(--primary-text))] text-sm">
                     {problem.contestId}
                     {problem.index}
                   </span>
@@ -74,7 +74,7 @@ export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
                   <Badge
                     variant="outline"
                     className="font-mono"
-                    style={{ borderColor: getRatingColor(problem.rating), color: getRatingColor(problem.rating) }}
+                    style={{ borderColor: getRatingColor(problem.rating), color: 'rgb(var(--foreground))' }}
                   >
                     {problem.rating}
                   </Badge>
@@ -88,7 +88,7 @@ export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
                   <span
                     className={cn(
                       'font-mono tabular-nums',
-                      acRate === 100 ? 'text-success' : acRate > 0 ? 'text-warning' : 'text-destructive'
+                      acRate === 100 ? 'text-[rgb(var(--success-text))]' : acRate > 0 ? 'text-[rgb(var(--warning-text))]' : 'text-[rgb(var(--destructive-text))]'
                     )}
                   >
                     {acRate.toFixed(1)}%
@@ -134,7 +134,7 @@ export function ProblemsTable({ rows, onSort }: ProblemsTableProps) {
                   style={{
                     backgroundColor: getVerdictColorAlpha(latestVerdict, 0.12),
                     borderColor: getVerdictColorAlpha(latestVerdict, 0.25),
-                    color: getVerdictColor(latestVerdict),
+                    color: 'rgb(var(--foreground))',
                   }}
                 >
                   {latestVerdict.replace(/_/g, ' ')}
