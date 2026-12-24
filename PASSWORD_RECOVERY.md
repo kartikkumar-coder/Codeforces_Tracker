@@ -7,15 +7,24 @@ The link is single-use and requesting a newer link invalidates the previous one.
 
 ## Email configuration
 
-Recovery uses the same Resend sender as weekly notifications. Configure a verified
-sending domain and a sending-only API key in the Cloudflare Worker:
+Recovery uses the same Resend sender as weekly notifications. Add a sending-only
+`RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL` to the gitignored local
+`.env.cloudflare` file. Use a sender on a domain verified with Resend, for
+example `CF Tracker <notifications@example.com>`. Keep the key out of chat and
+shell history.
+
+Check the settings, then install both secrets on the existing Worker:
 
 ```powershell
-npx.cmd wrangler secret put RESEND_API_KEY
-npx.cmd wrangler secret put NOTIFICATION_FROM_EMAIL
+node scripts/configure-recovery-email.mjs --check
+node scripts/configure-recovery-email.mjs --apply
 ```
 
-The sender can be a value such as `CF Tracker <notifications@example.com>`.
+The apply command sends only these two secrets to Wrangler through standard input
+and immediately deploys a new Worker version. The check validates local settings
+only and cannot verify domain ownership or provider delivery. Test delivery with
+an account you control after installation.
+
 `NOTIFICATION_PUBLIC_URL` in `wrangler.toml` must be the tracker’s public HTTPS
 origin. The link is generated from this configured origin. Apply migration
 `0006_password_reset.sql` before deploying. The deployment workflow applies it
@@ -40,6 +49,7 @@ Run the focused tests with
 ```powershell
 .\venv\Scripts\python.exe -m pytest backend/tests/test_password_reset.py -q
 npm.cmd run test:run -- src/test/auth-dialog.test.tsx src/test/reset-password.test.tsx --maxWorkers=1 --minWorkers=1
+node --test scripts/configure-recovery-email.test.mjs
 ```
 
 For a live delivery check, request a link for an account you control, open it,
