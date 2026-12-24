@@ -9,6 +9,14 @@ import httpx
 from backend.storage import get_request_environment
 
 
+class EmailDeliveryError(Exception):
+    """A provider rejection, safe to log without message contents."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Email provider returned HTTP {status}.")
+        self.status = status
+
+
 def _setting(name: str) -> str:
     env = get_request_environment()
     if env is not None:
@@ -52,10 +60,11 @@ async def send_email(recipient: str, subject: str, text: str, key: str) -> None:
         )
         response = await fetch("https://api.resend.com/emails", options)
         if not response.ok:
-            raise RuntimeError(f"Email provider returned HTTP {response.status}.")
+            raise EmailDeliveryError(int(response.status))
     else:
         async with httpx.AsyncClient(timeout=20) as client:
             response_http = await client.post(
                 "https://api.resend.com/emails", headers=headers, json=payload
             )
-            response_http.raise_for_status()
+            if not response_http.is_success:
+                raise EmailDeliveryError(response_http.status_code)

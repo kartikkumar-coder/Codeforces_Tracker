@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -23,15 +23,16 @@ function languageExtension(language: SolutionLanguage) {
 }
 
 const editorTheme = EditorView.theme({
-  '&': { minHeight: '28rem', height: '100%', backgroundColor: '#191c2b', color: '#e4e7f3' },
+  '&': { minHeight: '28rem', height: '100%', backgroundColor: '#191c2b !important', color: '#e4e7f3' },
   '.cm-scroller': { fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: '13px', lineHeight: '1.7' },
   '.cm-content': { minHeight: '28rem', padding: '1rem 0' },
-  '.cm-gutters': { backgroundColor: '#202334', color: '#8e98b1', border: 'none' },
-  '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: '#292d43' },
+  '.cm-gutters': { backgroundColor: '#191c2b !important', color: '#aeb8cc !important', border: 'none' },
+  '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: '#202334 !important' },
   '&.cm-focused': { outline: '2px solid rgb(var(--primary) / 0.55)', outlineOffset: '-2px' },
 });
 
 export function SolutionEditor({ language, value, onChange }: SolutionEditorProps) {
+  const helpId = useId();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -53,7 +54,7 @@ export function SolutionEditor({ language, value, onChange }: SolutionEditorProp
           oneDark,
           editorTheme,
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ 'aria-label': 'Solution code editor', spellcheck: 'false' }),
+          EditorView.contentAttributes.of({ 'aria-label': 'Solution code editor', 'aria-describedby': helpId, spellcheck: 'false' }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
           }),
@@ -66,7 +67,7 @@ export function SolutionEditor({ language, value, onChange }: SolutionEditorProp
       view.destroy();
       viewRef.current = null;
     };
-  }, [language]);
+  }, [language, helpId]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -74,5 +75,8 @@ export function SolutionEditor({ language, value, onChange }: SolutionEditorProp
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
   }, [value]);
 
-  return <div ref={hostRef} className="solution-editor min-h-[28rem] overflow-hidden rounded-xl border border-[#34394f] bg-[#191c2b]" />;
+  return <div>
+    <div ref={hostRef} className="solution-editor min-h-[28rem] overflow-hidden rounded-xl border border-[#34394f] bg-[#191c2b]" />
+    <p id={helpId} className="mt-2 text-xs text-[rgb(var(--muted-foreground))]">Press Esc, then Tab to move focus out of the editor.</p>
+  </div>;
 }

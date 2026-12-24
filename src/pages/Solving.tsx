@@ -19,6 +19,12 @@ export function Solving({ stats, submissions }: SolvingProps) {
   const solving = useMemo(() => buildSolvingMetrics({ stats, submissions }), [stats, submissions]);
   const solveRatePercent = solving.metrics.find((metric) => metric.id === 'solve-rate')?.value ?? 0;
 
+  if (stats.attemptedCount === 0) {
+    return <p role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">
+      No attempted problems in the loaded submission history yet.
+    </p>;
+  }
+
   return (
     <div className="relative z-10 space-y-8">
       <SolveRatePanel metrics={solving.metrics} />

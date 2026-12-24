@@ -22,6 +22,14 @@ const points = [
 ];
 
 describe('RatingChart', () => {
+  it('anchors endpoint dates inside the chart bounds', () => {
+    const { container } = render(<RatingChart data={points} />);
+    const ticks = Array.from(container.querySelectorAll('text[font-family="JetBrains Mono, monospace"]'));
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks[0]).toHaveAttribute('text-anchor', 'start');
+    expect(ticks.at(-1)).toHaveAttribute('text-anchor', 'end');
+  });
+
   it('renders a real chart surface', () => {
     const { container } = render(<RatingChart data={points} />);
     expect(container.querySelector('.recharts-surface')).not.toBeNull();
@@ -71,6 +79,27 @@ describe('RatingChart', () => {
       expect(Number.isFinite(value)).toBe(true);
       expect(value).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('keeps a single-point chart endpoint anchored inside the plot', () => {
+    const { container } = render(
+      <RatingChart data={[{ label: 'First contest', rating: 1500, change: 500, date: 1700000000 }]} />
+    );
+    const tick = container.querySelector('text[font-family="JetBrains Mono, monospace"]');
+    expect(tick).toHaveAttribute('text-anchor', 'start');
+    expect(tick).not.toHaveAttribute('text-anchor', 'middle');
+  });
+
+  it('limits printed milestone labels for dense histories', () => {
+    const denseHistory = Array.from({ length: 120 }, (_, index) => ({
+      label: `Round ${index + 1}`,
+      rating: 1200 + ((index * 71) % 900),
+      change: index % 2 === 0 ? 120 : -110,
+      date: 1700000000 + index * 86400,
+    }));
+    const { container } = render(<RatingChart data={denseHistory} />);
+    expect(container.querySelectorAll('.recharts-reference-dot')).toHaveLength(8);
+    expect(container.querySelectorAll('.recharts-label')).toHaveLength(0);
   });
 
   it('shows the empty state without data', () => {

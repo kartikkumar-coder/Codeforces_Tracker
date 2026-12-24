@@ -177,6 +177,8 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "notification_preferences",
         "notifications",
         "notification_scan",
+        "password_reset_tokens",
+        "password_reset_limits",
     }
 
     async with d1_environment(connection) as d1:

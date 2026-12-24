@@ -3,6 +3,13 @@ import { render, waitFor } from '@testing-library/react';
 import { ProblemStatement } from '@/components/problems/ProblemStatement';
 
 describe('ProblemStatement', () => {
+  it('makes the scrolling statement reachable by keyboard', () => {
+    const { getByRole } = render(<ProblemStatement html="<p>Statement</p>" className="overflow-auto" />);
+    const statement = getByRole('article', { name: 'Problem statement' });
+    statement.focus();
+    expect(statement).toHaveFocus();
+  });
+
   it('renders Codeforces inline and display math delimiters with KaTeX', async () => {
     const { container } = render(
       <ProblemStatement html="<div class='problem-statement'><p>There are $$$n$$$ items and $$$i$$$ is an index.</p><p>$$$x + 1 = 2$$$</p><p>$$$$$$\sum_{i=1}^{n} i$$$$$$</p></div>" />,

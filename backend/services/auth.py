@@ -14,6 +14,15 @@ from backend.security.password_hash import PBKDF2_ITERATIONS, hash_password, ver
 from backend.storage import Database, InvalidDatabaseArgumentError, InvalidRowError
 from backend.storage import D1Database, SqliteDatabase, row_as_int
 
+PASSWORD_RESET_SCHEMA: Final = (
+    """CREATE TABLE IF NOT EXISTS password_reset_tokens (
+       user_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+       expires_at REAL NOT NULL, requested_at REAL NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS password_reset_limits (
+       bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, hits INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_password_reset_limits_window ON password_reset_limits(window_start)",
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -49,7 +58,8 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)
 """
 
 ACCOUNT_SCHEMA_STATEMENTS: Final = (
-    USERS_SCHEMA_SQL, SESSIONS_SCHEMA_SQL, SESSIONS_INDEX_SQL, SESSIONS_USER_INDEX_SQL
+    USERS_SCHEMA_SQL, SESSIONS_SCHEMA_SQL, SESSIONS_INDEX_SQL, SESSIONS_USER_INDEX_SQL,
+    *PASSWORD_RESET_SCHEMA,
 )
 
 MIN_PASSWORD_LENGTH: Final = 8
@@ -259,19 +269,28 @@ class AuthService:
         if stored is None or not password_matches:
             raise InvalidCredentialsError
 
-        return await self.create_session(stored[0])
+        return await self.create_session(stored[0], expected_hash=stored_hash)
 
-    async def create_session(self, account: Account) -> Session:
+    async def create_session(self, account: Account, expected_hash: str | None = None) -> Session:
         """Issue one opaque session token for an already-verified account."""
         now = self._clock()
         expires_at = now + self._session_ttl_seconds()
         session_id = secrets.token_hex(ACCOUNT_ID_BYTES)
         token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
-        await self.database.execute(
-            "INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (session_id, account.id, _hash_session_token(token), now, expires_at),
-        )
+        values = (session_id, account.id, _hash_session_token(token), now, expires_at)
+        if expected_hash is None:
+            await self.database.execute(
+                "INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                values,
+            )
+        else:
+            result = await self.database.execute(
+                "INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at) "
+                "SELECT ?, ?, ?, ?, ? FROM users WHERE id=? AND password_hash=?",
+                (*values, account.id, expected_hash),
+            )
+            if not result.rowcount:
+                raise InvalidCredentialsError
         await self.database.execute(
             "UPDATE users SET last_login_at = ? WHERE id = ?", (now, account.id)
         )

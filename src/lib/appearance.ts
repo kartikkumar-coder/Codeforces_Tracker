@@ -124,7 +124,7 @@ function readInitialState(): AppearanceState {
     theme: storedTheme !== null && isTheme(storedTheme) ? storedTheme : defaultTheme(),
     colorScheme: storedColorScheme !== null && isColorSchemeName(storedColorScheme) ? storedColorScheme : 'default',
     atmosphere: storedAtmosphere !== null && isAtmosphereId(storedAtmosphere) ? storedAtmosphere : 'meridian',
-    motion: storedMotion !== null && isMotionLevel(storedMotion) ? storedMotion : 'full',
+    motion: storedMotion !== null && isMotionLevel(storedMotion) ? storedMotion : 'subtle',
   };
 }
 

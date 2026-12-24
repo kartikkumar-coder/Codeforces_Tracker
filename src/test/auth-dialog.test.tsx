@@ -43,6 +43,26 @@ beforeEach(() => {
 });
 
 describe('the sign-in and sign-up view', () => {
+  it('opens sign-in from the recovery return link and removes the flag', async () => {
+    window.history.replaceState(null, '', '/?signin=1');
+    render(<AuthDialog />);
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(window.location.search).toBe('');
+  });
+
+  it('requests a recovery link without exposing account existence', async () => {
+    openDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'missing@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/If an account exists/);
+    expect(mock().state.requests.find(request => request.url === '/auth/forgot-password')?.body)
+      .toEqual({ email: 'missing@example.com' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  });
+
   it('signs in with the email and password and stores the returned account', async () => {
     openDialog();
 

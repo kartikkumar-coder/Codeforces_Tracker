@@ -200,6 +200,12 @@ describe('overview metric builders', () => {
     expect(solveRate?.value).toBe((stats.solvedCount / stats.attemptedCount) * 100);
   });
 
+  it('formats the solve rate to the same precision as its progress label', () => {
+    const solving = buildSolvingMetrics({ stats: { ...stats, solvedCount: 3068, attemptedCount: 3175 }, submissions: [] });
+    const rate = solving.metrics.find(metric => metric.id === 'solve-rate');
+    expect(rate?.format?.(rate.value)).toBe('96.6');
+  });
+
   it('reports a zero solve rate without attempted problems', () => {
     const solving = buildSolvingMetrics({
       stats: { ...stats, solvedCount: 0, attemptedCount: 0 },

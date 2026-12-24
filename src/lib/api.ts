@@ -54,10 +54,10 @@ interface CFUserWire {
   city?: string;
   organization?: string;
   contribution: number;
-  rank: string;
-  rating: number;
-  max_rank: string;
-  max_rating: number;
+  rank?: string | null;
+  rating?: number | null;
+  max_rank?: string | null;
+  max_rating?: number | null;
   last_online_time_seconds: number;
   registration_time_seconds: number;
   friend_of_count: number;
@@ -324,10 +324,10 @@ class CFApi {
       city: user.city,
       organization: user.organization,
       contribution: user.contribution,
-      rank: user.rank,
-      rating: user.rating,
-      maxRank: user.max_rank,
-      maxRating: user.max_rating,
+      rank: user.rank ?? 'unrated',
+      rating: user.rating ?? 0,
+      maxRank: user.max_rank ?? 'unrated',
+      maxRating: user.max_rating ?? 0,
       lastOnlineTimeSeconds: user.last_online_time_seconds,
       registrationTimeSeconds: user.registration_time_seconds,
       friendOfCount: user.friend_of_count,
@@ -422,6 +422,14 @@ class CFApi {
     } catch (error) {
       throw toApiError(error);
     }
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.client.post('/auth/forgot-password', { email });
+  }
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    await this.client.post('/auth/reset-password', { token, password });
   }
 
   private toAccountError(error: unknown, conflictMessage: string): ApiError {

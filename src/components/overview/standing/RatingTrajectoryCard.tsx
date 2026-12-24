@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { RatingChart } from '@/components/charts/RatingChart';
+import { ratingHistoryToPoints } from '@/components/charts/ratingChartModel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import type { CFRatingChange } from '@/types';
 
@@ -20,12 +21,7 @@ export function RatingTrajectoryCard({
 }: RatingTrajectoryCardProps) {
   const data = useMemo(
     () =>
-      ratingHistory.map((entry, index) => ({
-        label: entry.contestName,
-        rating: entry.newRating,
-        change: index > 0 ? entry.newRating - ratingHistory[index - 1].newRating : 0,
-        date: entry.ratingUpdateTimeSeconds,
-      })),
+      ratingHistoryToPoints(ratingHistory),
     [ratingHistory]
   );
 

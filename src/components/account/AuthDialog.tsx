@@ -6,8 +6,9 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { useAccountStore } from '@/stores/accountStore';
 import { onOpenAuthDialog } from '@/components/account/authDialogEvents';
+import { cfApi } from '@/lib/api';
 
-type AuthMode = 'signin' | 'signup';
+type AuthMode = 'signin' | 'signup' | 'forgot';
 
 function describeAuthError(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) return error.message;
@@ -15,19 +16,29 @@ function describeAuthError(error: unknown): string {
 }
 
 export function AuthDialog() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const registerAccount = useAccountStore((state) => state.registerAccount);
   const loginAccount = useAccountStore((state) => state.loginAccount);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('signin') === '1') {
+      params.delete('signin');
+      const query = params.toString();
+      window.history.replaceState(window.history.state, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+    }
     return onOpenAuthDialog(() => {
       setOpen(true);
+      setMode('signin');
+      setPassword('');
+      setSent(false);
       setError(null);
     });
   }, []);
@@ -45,6 +56,7 @@ export function AuthDialog() {
   if (!open) return null;
 
   const isSignUp = mode === 'signup';
+  const isForgot = mode === 'forgot';
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -52,7 +64,11 @@ export function AuthDialog() {
     setSubmitting(true);
     setError(null);
     try {
-      if (isSignUp) {
+      if (isForgot) {
+        await cfApi.requestPasswordReset(email.trim());
+        setSent(true);
+        return;
+      } else if (isSignUp) {
         await registerAccount(email.trim(), password);
       } else {
         await loginAccount(email.trim(), password);
@@ -69,6 +85,8 @@ export function AuthDialog() {
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setError(null);
+    setPassword('');
+    setSent(false);
   };
 
   return createPortal(
@@ -88,10 +106,10 @@ export function AuthDialog() {
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <h2 id="auth-dialog-title" className="text-lg font-semibold text-[rgb(var(--foreground))]">
-              {isSignUp ? 'Create your account' : 'Sign in'}
+              {isForgot ? 'Reset your password' : isSignUp ? 'Create your account' : 'Sign in'}
             </h2>
             <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-              {isSignUp
+              {isForgot ? 'Enter your account email to request a reset link.' : isSignUp
                 ? 'An account keeps your saved handles and preferences on every device.'
                 : 'Sign in to pick up your saved handles and preferences.'}
             </p>
@@ -106,7 +124,7 @@ export function AuthDialog() {
           </button>
         </div>
 
-        <div className="mb-4 flex gap-2" role="tablist" aria-label="Account action">
+        {!isForgot && <div className="mb-4 flex gap-2" role="tablist" aria-label="Account action">
           <button
             type="button"
             role="tab"
@@ -133,9 +151,11 @@ export function AuthDialog() {
           >
             Sign up
           </button>
-        </div>
+        </div>}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {sent && isForgot ? <p role="status" className="mb-4 text-sm">
+          If an account exists for that email, a reset link has been sent. Check your inbox and spam folder.
+        </p> : <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             ref={emailRef}
             id="account-email"
@@ -148,7 +168,7 @@ export function AuthDialog() {
             placeholder="you@example.com"
           />
 
-          <Input
+          {!isForgot && <Input
             id="account-password"
             label="Password"
             type="password"
@@ -158,7 +178,7 @@ export function AuthDialog() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="At least 8 characters"
-          />
+          />}
 
           {error && (
             <p role="alert" className="text-sm text-[rgb(var(--destructive))]">
@@ -174,9 +194,13 @@ export function AuthDialog() {
             ) : (
               <KeyRound className="w-4 h-4 mr-2" aria-hidden="true" />
             )}
-            {isSignUp ? 'Create account' : 'Sign in'}
+            {isForgot ? 'Send reset link' : isSignUp ? 'Create account' : 'Sign in'}
           </Button>
-        </form>
+        </form>}
+        {mode === 'signin' && <button type="button" onClick={() => switchMode('forgot')}
+          className="mt-4 text-sm text-[rgb(var(--primary))] underline">Forgot password?</button>}
+        {isForgot && <button type="button" onClick={() => switchMode('signin')}
+          className="mt-4 text-sm text-[rgb(var(--primary))] underline">Back to sign in</button>}
       </Card>
     </div>,
     document.body
