@@ -425,7 +425,21 @@ class CFApi {
   }
 
   async requestPasswordReset(email: string): Promise<void> {
-    await this.client.post('/auth/forgot-password', { email });
+    try {
+      await this.client.post('/auth/forgot-password', { email });
+    } catch (error) {
+      const apiError = toApiError(error);
+      if (apiError.status === 503 && apiError.detail === 'password recovery email is temporarily unavailable.') {
+        throw new ApiError({
+          kind: 'server',
+          status: 503,
+          detail: apiError.detail,
+          message: 'Password reset emails are currently unavailable. Please try again later or contact the site administrator.',
+          cause: error,
+        });
+      }
+      throw apiError;
+    }
   }
 
   async resetPassword(token: string, password: string): Promise<void> {
