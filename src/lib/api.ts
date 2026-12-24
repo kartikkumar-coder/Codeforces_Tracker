@@ -424,6 +424,14 @@ class CFApi {
     }
   }
 
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.client.post('/auth/forgot-password', { email });
+  }
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    await this.client.post('/auth/reset-password', { token, password });
+  }
+
   private toAccountError(error: unknown, conflictMessage: string): ApiError {
     const apiError = toApiError(error);
     if (apiError.status === 409) {

@@ -5,6 +5,7 @@ import { SciFiHeader } from '@/components/SciFiHeader';
 import { useTheme } from '@/hooks/useTheme';
 import { useMotionVisibility } from '@/hooks/useMotionPolicy';
 import { cfApi } from '@/lib/api';
+import { ResetPassword } from '@/pages/ResetPassword';
 import { calculateProblemStats, SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/lib/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
@@ -689,6 +690,7 @@ function AppContent() {
 }
 
 export default function App() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/reset-password') return <ResetPassword />;
   return (
     <QueryClientProvider client={queryClient}>
       <KeyboardShortcutsProvider>

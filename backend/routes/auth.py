@@ -1,11 +1,15 @@
 """Account routes: the session and the data the signed-in account owns."""
 from __future__ import annotations
 
+import asyncio
+import logging
+import sys
+import time
 from datetime import datetime, timezone
 from typing import Final
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from backend.config import get_settings
 from backend.middleware import CurrentSession, require_user
@@ -36,6 +40,8 @@ from backend.services.account_data import (
 )
 from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
+from backend.services import password_reset
+from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
 from backend.services.friends import (
     FriendAlreadyExistsError,
     FriendListFullError,
@@ -44,6 +50,7 @@ from backend.services.friends import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 def _apply_cache_headers(response: Response) -> None:
@@ -68,6 +75,73 @@ class Credentials(BaseModel):
 
     email: str
     password: str
+
+
+class ResetRequest(BaseModel):
+    """An account email to receive a recovery link."""
+
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+class ResetConfirmation(BaseModel):
+    """A single-use recovery token and replacement password."""
+
+    token: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    password: str = Field(min_length=8, max_length=256)
+
+
+def _reset_address(request: Request) -> str:
+    """Trust the edge address only inside the Worker runtime."""
+    if sys.platform == "emscripten":
+        return request.headers.get("cf-connecting-ip") or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
+@router.post("/forgot-password")
+async def forgot_password(payload: ResetRequest, request: Request, response: Response) -> dict[str, bool]:
+    """Send a recovery link without disclosing whether an account exists."""
+    response.headers["Cache-Control"] = "no-store"
+    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "request"):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
+    if not email_configured():
+        raise HTTPException(503, "Password recovery email is temporarily unavailable.")
+    started = time.monotonic()
+    allowed = await password_reset.allow_attempt(
+        auth_service, payload.email.lower(), "recipient", limit=5, window_seconds=3600,
+    )
+    issued = await password_reset.issue_token(auth_service, payload.email) if allowed else None
+    if issued:
+        email, token = issued
+        try:
+            await send_email(
+                email, "Reset your CF Tracker password",
+                "Use this link to reset your password within 30 minutes. "
+                "If you did not request this, you can ignore this email.\n\n"
+                + public_url() + "/reset-password#token=" + token,
+                "password-reset/" + password_reset.token_hash(token),
+            )
+        except Exception as exc:
+            await password_reset.revoke_token(auth_service, token)
+            if isinstance(exc, EmailDeliveryError):
+                logger.warning("Password recovery email provider returned HTTP %s", exc.status)
+            else:
+                logger.warning("Password recovery email delivery failed (%s)", type(exc).__name__)
+    # Reduce timing differences between unknown accounts and normal delivery.
+    await asyncio.sleep(max(0, 1.0 - (time.monotonic() - started)))
+    return {"success": True}
+
+
+@router.post("/reset-password")
+async def confirm_password_reset(
+    payload: ResetConfirmation, request: Request, response: Response,
+) -> dict[str, bool]:
+    """Consume a recovery link and revoke all existing account sessions."""
+    response.headers["Cache-Control"] = "no-store"
+    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "confirm"):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
+    if not await password_reset.reset_password(auth_service, payload.token, payload.password):
+        raise HTTPException(400, "This reset link is invalid or has expired. Request a new one.")
+    return {"success": True}
 
 
 class AccountWire(BaseModel):
@@ -144,7 +218,7 @@ async def register(payload: Credentials, response: Response) -> AccountResponse:
         account = await auth_service.register(payload.email, payload.password)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    session = await auth_service.create_session(account)
+    session = await auth_service.login(account.email, payload.password)
     _set_session_cookie(response, session)
     return AccountResponse(user=_account_wire(session.account))
 
