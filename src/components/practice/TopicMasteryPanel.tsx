@@ -1,6 +1,9 @@
+import { lazy, Suspense } from 'react';
+import { AsyncErrorBoundary } from '@/components/errors/AsyncErrorBoundary';
 import { MASTERY_LEVELS, masteryRange, type MasteryLevel, type TopicMastery } from '@/lib/practiceMastery';
-import { MASTERY_STUDY } from '@/lib/practiceMasteryStudy';
 import type { PracticeTopic } from '@/lib/practiceCurriculum';
+
+const TopicStudyReader = lazy(() => import('@/components/practice/TopicStudyReader'));
 
 interface TopicMasteryPanelProps {
   topic: PracticeTopic;
@@ -9,10 +12,10 @@ interface TopicMasteryPanelProps {
   studiedLevels: readonly MasteryLevel[];
   onLevel: (level: MasteryLevel) => void;
   onStudied: () => void;
+  onPractice: () => void;
 }
 
-export function TopicMasteryPanel({ topic, mastery, level, studiedLevels, onLevel, onStudied }: TopicMasteryPanelProps) {
-  const study = MASTERY_STUDY[topic.id]?.[level];
+export function TopicMasteryPanel({ topic, mastery, level, studiedLevels, onLevel, onStudied, onPractice }: TopicMasteryPanelProps) {
   const studied = studiedLevels.includes(level);
   return (
     <section aria-labelledby="topic-mastery-title" className="space-y-4 rounded-xl border border-[rgb(var(--card-border))] p-4 sm:p-5">
@@ -58,21 +61,22 @@ export function TopicMasteryPanel({ topic, mastery, level, studiedLevels, onLeve
           </button>
         ))}
       </div>
-      {study && <div className="rounded-lg bg-[rgb(var(--muted))]/40 p-4">
-        <h5 className="font-semibold text-[rgb(var(--foreground))]">
-          {MASTERY_LEVELS.find(item => item.id === level)?.label} study material
-        </h5>
-        <p className="mt-2 text-sm leading-6 text-[rgb(var(--foreground))]">{study.explanation}</p>
-        <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]"><strong>Try it.</strong> {study.exercise}</p>
-        <details className="mt-2 text-sm">
-          <summary className="cursor-pointer text-[rgb(var(--primary))]">Check the answer</summary>
-          <p className="mt-1 text-[rgb(var(--muted-foreground))]">{study.answer}</p>
-        </details>
-        <button type="button" onClick={onStudied} aria-pressed={studied}
-          className="mt-3 min-h-11 rounded-lg px-2 text-sm font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
-          {studied ? 'Studied · undo' : 'Mark this study material complete'}
-        </button>
-      </div>}
+      <button type="button" onClick={onPractice}
+        className="min-h-11 rounded-lg px-2 text-sm font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+        Jump to practice problems
+      </button>
+      <div className="rounded-lg bg-[rgb(var(--muted))]/40 p-4 sm:p-5">
+        <AsyncErrorBoundary fallback={<div role="alert" className="text-sm">
+          <p>The study guide could not be loaded.</p>
+          <button type="button" className="mt-2 text-[rgb(var(--primary))] underline" onClick={() => window.location.reload()}>
+            Reload study guide
+          </button>
+        </div>}>
+          <Suspense fallback={<p role="status">Loading study guide…</p>}>
+            <TopicStudyReader topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
+          </Suspense>
+        </AsyncErrorBoundary>
+      </div>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">
         Study marks are saved in this browser. Mastery uses distinct accepted or self reported problems, independent of the target slider.
       </p>

@@ -40,10 +40,14 @@ describe('Practice page', () => {
     const props = { accountId: null, handle: '', rating: 800, submissions: null, canLoadOlder: false };
     const { unmount } = render(<PracticeHarness {...props} />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    expect(screen.getByRole('heading', { name: 'Foundation study material' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mark this study material complete' }));
+    expect(await screen.findByRole('heading', { name: 'Foundation study material' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark this study material complete' }));
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
-    expect(screen.getByRole('heading', { name: 'Advanced study material' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Advanced study material' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Advanced study' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Implementation problem bank' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Implementation pseudocode')).toBeInTheDocument();
+    expect(screen.getByText('Derive a safe event order')).toBeInTheDocument();
     const bank = screen.getByRole('heading', { name: 'Implementation problem bank' }).closest('section')!;
     expect(within(bank).getByRole('link', { name: /Level 1500/ })).toBeInTheDocument();
     expect(within(bank).queryByRole('link', { name: /Level 800/ })).not.toBeInTheDocument();
@@ -55,7 +59,7 @@ describe('Practice page', () => {
     unmount();
     render(<PracticeHarness {...props} />);
     expect(await screen.findByText('2 of 4 study units completed')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Studied · undo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Studied · undo' }));
     expect(screen.getByText('1 of 4 study units completed')).toBeInTheDocument();
   });
 
@@ -67,7 +71,7 @@ describe('Practice page', () => {
     const props = { accountId: null, handle: '', rating: 1200, submissions: null, canLoadOlder: false };
     const { unmount } = render(<PracticeHarness {...props} />);
     expect(await screen.findByRole('heading', { name: 'Implementation' })).toBeInTheDocument();
-    expect(screen.getByText('Worked example')).toBeInTheDocument();
+    expect(screen.getAllByText('Worked example').length).toBeGreaterThan(0);
     expect(screen.getByText('Algorithm outline and complexity')).toBeInTheDocument();
     expect(screen.getByText('Check your understanding')).toBeInTheDocument();
     await screen.findByRole('button', { name: /Proficient.*Rating/ });

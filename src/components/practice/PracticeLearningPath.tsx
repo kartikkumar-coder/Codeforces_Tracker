@@ -189,12 +189,12 @@ function LearningPath({
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
-            onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} />
+            onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
-        <div className="mt-6 border-t border-[rgb(var(--card-border))] pt-5">
-          <h4 className="flex items-center gap-2 text-lg font-semibold text-[rgb(var(--foreground))]">
-            <BookOpen aria-hidden="true" className="size-5 text-[rgb(var(--primary))]" /> Learn the technique
-          </h4>
+        <details className="mt-6 border-t border-[rgb(var(--card-border))] pt-5">
+          <summary className="cursor-pointer text-lg font-semibold text-[rgb(var(--foreground))]">
+            <BookOpen aria-hidden="true" className="mr-2 inline size-5 text-[rgb(var(--primary))]" /> Topic quick reference
+          </summary>
           <p className="mt-2 text-sm leading-6 text-[rgb(var(--muted-foreground))]"><strong className="text-[rgb(var(--foreground))]">When to use it.</strong> {topic.recognition}</p>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-6 text-[rgb(var(--foreground))]">
             {topic.steps.map(step => <li key={step}>{step}</li>)}
@@ -218,7 +218,8 @@ function LearningPath({
               </details>
             </details>}
           </div>
-          <div className="mt-4 flex flex-wrap gap-3">
+        </details>
+        <div className="mt-4 flex flex-wrap gap-3">
             <Button type="button" onClick={() => { if (!read) toggleRead(); goToPractice(); }}>
               <Play aria-hidden="true" className="size-4" /> {read ? 'Go to practice' : 'Mark read and practice'}
             </Button>
@@ -227,9 +228,8 @@ function LearningPath({
             </button>
             {(selected.complete || skipped) && recommended && <button type="button" onClick={() => selectTopic(null)}
               className="rounded-lg px-3 py-2 text-sm text-[rgb(var(--primary))] underline">Next recommended topic</button>}
-          </div>
-          <p className="mt-2 text-xs text-[rgb(var(--muted-foreground))]">Lesson reading and topic choices are saved in this browser.</p>
         </div>
+        <p className="mt-2 text-xs text-[rgb(var(--muted-foreground))]">Lesson reading and topic choices are saved in this browser.</p>
       </div>
 
       <section aria-labelledby="practice-topic-problems" className="space-y-3">
