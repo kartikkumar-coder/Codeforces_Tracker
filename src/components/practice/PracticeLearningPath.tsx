@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { BookOpen, CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { TopicProblemBank } from '@/components/practice/TopicProblemBank';
 import { PRACTICE_CHECKS, PRACTICE_TOPICS } from '@/lib/practiceCurriculum';
 import { PRACTICE_GUIDES } from '@/lib/practiceGuides';
 import {
@@ -251,6 +252,19 @@ function LearningPath({
             </button>
           </article>
         ))}
+        {!problemsLoading && !problemsFailed && <TopicProblemBank
+          key={topic.id + ':' + effectiveTarget}
+          topic={topic}
+          target={effectiveTarget}
+          problems={problems}
+          submissions={submissions}
+          queued={queued}
+          records={preferences.practiced}
+          canSave={accountId !== null}
+          saving={saving}
+          onSave={onSave}
+          onRecord={recordPractice}
+        />}
         {preferences.practiced.some(record => record.topicId === topic.id) && <details className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
           <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Your browser practice records</summary>
           <p className="mt-2 text-[rgb(var(--muted-foreground))]">These are self reported. Codeforces acceptance is tracked separately.</p>

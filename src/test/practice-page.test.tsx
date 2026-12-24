@@ -40,7 +40,7 @@ describe('Practice page', () => {
     expect(screen.getByText('Worked example')).toBeInTheDocument();
     expect(screen.getByText('Algorithm outline and complexity')).toBeInTheDocument();
     expect(screen.getByText('Check your understanding')).toBeInTheDocument();
-    await screen.findByRole('link', { name: /A\. Easy problem/ });
+    await screen.findByRole('link', { name: /^A[.] Easy problem/ });
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark practiced in this browser' })[0]);
     expect(screen.getByText(/1 of 3 distinct problems practiced/)).toBeInTheDocument();
     unmount();
@@ -114,11 +114,11 @@ describe('Practice page', () => {
     );
 
     const target = screen.getByLabelText('Target problem rating');
-    await screen.findByRole('link', { name: /A\. Easy problem/ });
+    await screen.findByRole('link', { name: /^A[.] Easy problem/ });
     fireEvent.change(target, { target: { value: '1400' } });
     expect(target).toHaveValue('1400');
 
-    const problemLink = await screen.findByRole('link', { name: /B\. Hard problem/ });
+    const problemLink = await screen.findByRole('link', { name: /^B[.] Hard problem/ });
     const recommendation = problemLink.closest('article');
     if (!recommendation) throw new Error('Expected a recommendation row for the second problem');
     fireEvent.click(within(recommendation).getByRole('button', { name: 'Save to practice' }));
@@ -131,7 +131,8 @@ describe('Practice page', () => {
         savedAt: expect.any(Number),
       });
     });
-    expect(await screen.findByText('2001B. Hard problem')).toBeInTheDocument();
+    const queueSection = screen.getByRole('heading', { name: 'Your practice queue' }).closest('section')!;
+    expect(await within(queueSection).findByText('2001B. Hard problem')).toBeInTheDocument();
     expect(screen.queryByText(/load older submissions to improve/i)).not.toBeInTheDocument();
   });
 });

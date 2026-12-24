@@ -1,4 +1,5 @@
 import { PRACTICE_TOPIC_CEILINGS, PRACTICE_TOPICS, type PracticeTopic } from '@/lib/practiceCurriculum';
+import { isCuratedTopicProblem } from '@/lib/practiceTopicProblems';
 import type { CFProblem, CFSubmission } from '@/types';
 
 export const TOPIC_SOLVES_REQUIRED = 3;
@@ -95,7 +96,8 @@ function identity(contestId: number | null | undefined, index: string): string {
     ? '' : String(contestId) + '/' + index;
 }
 
-function matchesTopic(problem: CFProblem, topic: PracticeTopic): boolean {
+function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId = problem.contestId): boolean {
+  if (isCuratedTopicProblem(topic.id, contestId, problem.index)) return true;
   const tags = new Set(problem.tags ?? []);
   if (!topic.tags.some(tag => tags.has(tag))) return false;
   // Broad tags also occur on more advanced problems. Keep introductory graph
@@ -119,7 +121,7 @@ export function getTopicProgress(submissions: readonly CFSubmission[], target: n
     for (const submission of submissions) {
       const problem = submission.problem;
       const key = identity(submission.contestId ?? problem.contestId, problem.index);
-      if (!key || problem.type !== 'PROGRAMMING' || !matchesTopic(problem, topic) || problem.rating === undefined
+      if (!key || problem.type !== 'PROGRAMMING' || !matchesTopic(problem, topic, submission.contestId ?? problem.contestId) || problem.rating === undefined
         || !Number.isFinite(problem.rating) || problem.rating < floor) continue;
       attempted.add(key);
       if (submission.verdict === 'OK') solved.add(key);
@@ -203,4 +205,57 @@ export function getLearningProblems(
     result.push({ problem, step, prior: saved.has(key) ? 'saved' : attempted.has(key) ? 'attempted' : 'new' });
   }
   return result;
+}
+
+export type TopicProblemStatus = 'solved' | 'practiced' | 'saved' | 'attempted' | 'unmarked';
+
+export interface TopicBankProblem {
+  problem: LearningProblem['problem'];
+  status: TopicProblemStatus;
+}
+
+/** Return the full rated topic set, ordered around the learner's target. */
+export function getTopicProblemBank(
+  topic: PracticeTopic,
+  target: number,
+  problems: readonly CFProblem[],
+  submissions: readonly CFSubmission[],
+  queued: readonly Pick<CFProblem, 'contestId' | 'index'>[],
+  records: readonly PracticeRecord[] = [],
+): TopicBankProblem[] {
+  const statuses = new Map<string, TopicProblemStatus>();
+  for (const submission of submissions) {
+    const key = identity(submission.contestId ?? submission.problem.contestId, submission.problem.index);
+    if (key && (submission.verdict === 'OK' || !statuses.has(key))) {
+      statuses.set(key, submission.verdict === 'OK' ? 'solved' : 'attempted');
+    }
+  }
+  for (const item of queued) {
+    const key = identity(item.contestId, item.index);
+    if (key && statuses.get(key) !== 'solved') statuses.set(key, 'saved');
+  }
+  for (const record of records) {
+    if (record.topicId !== topic.id) continue;
+    const key = identity(record.contestId, record.index);
+    if (key && statuses.get(key) !== 'solved') statuses.set(key, 'practiced');
+  }
+  const unique = new Map<string, TopicBankProblem>();
+  for (const problem of problems) {
+    if (problem.type !== 'PROGRAMMING' || problem.contestId === undefined || problem.rating === undefined
+      || !Number.isFinite(problem.rating) || problem.rating < topic.minimumRating || !matchesTopic(problem, topic)) continue;
+    const key = identity(problem.contestId, problem.index);
+    if (key) unique.set(key, {
+      problem: { ...problem, contestId: problem.contestId, rating: problem.rating },
+      status: statuses.get(key) ?? 'unmarked',
+    });
+  }
+  const center = topicTarget(topic, target, true);
+  const completed = (status: TopicProblemStatus) => Number(status === 'solved' || status === 'practiced');
+  return [...unique.values()].sort((a, b) =>
+    completed(a.status) - completed(b.status)
+    || Math.abs(a.problem.rating - center) - Math.abs(b.problem.rating - center)
+    || a.problem.rating - b.problem.rating
+    || b.problem.contestId - a.problem.contestId
+    || a.problem.index.localeCompare(b.problem.index, undefined, { numeric: true })
+  );
 }
