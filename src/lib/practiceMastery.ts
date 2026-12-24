@@ -49,6 +49,15 @@ export function masteryTarget(topic: PracticeTopic, level: MasteryLevel, target:
   return Math.max(low, Math.min(Number.isFinite(target) ? target : low, ceiling));
 }
 
+/** Ratings in the selected level, plus any current preference between 100-point steps. */
+export function masteryRatingOptions(topic: PracticeTopic, level: MasteryLevel, current: number): number[] {
+  const values = new Set<number>([masteryTarget(topic, level, current)]);
+  for (let rating = 800; rating <= 3500; rating += 100) {
+    if (rating >= topic.minimumRating && masteryBand(topic, rating) === level) values.add(rating);
+  }
+  return [...values].filter(Number.isFinite).sort((a, b) => a - b);
+}
+
 export interface TopicMastery {
   total: number;
   accepted: number;

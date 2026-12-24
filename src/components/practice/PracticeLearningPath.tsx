@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { BookOpen, CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { TopicProblemBank } from '@/components/practice/TopicProblemBank';
 import { TopicMasteryPanel } from '@/components/practice/TopicMasteryPanel';
-import { MASTERY_LEVELS, masteryBand, masteryTarget, studyKey, type MasteryLevel } from '@/lib/practiceMastery';
-import { PRACTICE_CHECKS, PRACTICE_TOPICS } from '@/lib/practiceCurriculum';
-import { PRACTICE_GUIDES } from '@/lib/practiceGuides';
+import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/lib/practiceMastery';
+import { PRACTICE_TOPICS, type PracticeTopic } from '@/lib/practiceCurriculum';
 import {
   chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, mergeLearningPreferences,
   readLearningPreferences, topicTarget, writeLearningPreferences,
@@ -20,7 +19,7 @@ interface PracticeLearningPathProps {
   hasProfile: boolean;
   target: number;
   customTarget: boolean;
-  onUseTarget: () => void;
+  onTargetChange: (target: number | null) => void;
   problems: readonly CFProblem[];
   problemsLoading: boolean;
   problemsFailed: boolean;
@@ -34,6 +33,37 @@ interface PracticeLearningPathProps {
 
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
 
+function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, onTargetChange }: {
+  topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
+  customTarget: boolean; onTargetChange: (target: number | null) => void;
+}) {
+  const ratingOptions = masteryRatingOptions(topic, level, levelTarget);
+  return (
+    <details className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+      <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Adjust problem difficulty</summary>
+      <p className="mt-2 text-[rgb(var(--muted-foreground))]">
+        Problems are ordered near {levelTarget.toLocaleString()} for this level. Automatic difficulty uses your profile
+        and the topic. Your preference is saved for this profile in this browser. Other levels use the nearest
+        rating in their range.
+      </p>
+      <label htmlFor="practice-target" className="mt-3 block font-medium text-[rgb(var(--foreground))]">Preferred problem rating</label>
+      <select id="practice-target" value={customTarget ? String(levelTarget) : 'auto'}
+        onChange={event => onTargetChange(event.target.value === 'auto' ? null : Number(event.target.value))}
+        className="mt-1 min-h-11 w-full max-w-xs rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+        <option value="auto">Automatic</option>
+        {ratingOptions.map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}
+      </select>
+      {customTarget && target !== levelTarget && <div className="mt-2 text-[rgb(var(--muted-foreground))]">
+        <p>Your saved preference is {target.toLocaleString()}. This level uses {levelTarget.toLocaleString()} within its rating range.</p>
+        <button type="button" onClick={() => onTargetChange(levelTarget)}
+          className="mt-1 min-h-11 text-[rgb(var(--primary))] underline">
+          Save {levelTarget.toLocaleString()} as preference
+        </button>
+      </div>}
+    </details>
+  );
+}
+
 function openProblem(event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -46,7 +76,7 @@ export function PracticeLearningPath(props: PracticeLearningPathProps) {
 }
 
 function LearningPath({
-  storageKey, target, customTarget, onUseTarget, problems, problemsLoading, problemsFailed, submissions,
+  storageKey, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
   submissionsLoading, onRetryHistory, queued, onSave, saving, accountId, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
@@ -77,9 +107,6 @@ function LearningPath({
   );
   const completed = progress.filter(item => item.complete).length;
   const skipped = preferences.skipped.includes(topic.id);
-  const read = preferences.read.includes(topic.id);
-  const check = PRACTICE_CHECKS[topic.id];
-  const guide = PRACTICE_GUIDES[topic.id];
 
   useEffect(() => { writeLearningPreferences(storageKey, preferences); }, [storageKey, preferences]);
   useEffect(() => {
@@ -99,10 +126,6 @@ function LearningPath({
     const studied = current.studied ?? [];
     return { ...current, studied: studied.includes(studyMark) ? studied.filter(key => key !== studyMark) : [...studied, studyMark] };
   });
-  const toggleRead = () => setPreferences(current => ({
-    ...current,
-    read: current.read.includes(topic.id) ? current.read.filter(id => id !== topic.id) : [...current.read, topic.id],
-  }));
   const toggleSkipped = () => setPreferences(current => ({
     ...current,
     selectedTopic: null,
@@ -191,37 +214,9 @@ function LearningPath({
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
             onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
-        <details className="mt-6 border-t border-[rgb(var(--card-border))] pt-5">
-          <summary className="cursor-pointer text-lg font-semibold text-[rgb(var(--foreground))]">
-            <BookOpen aria-hidden="true" className="mr-2 inline size-5 text-[rgb(var(--primary))]" /> Topic quick reference
-          </summary>
-          <p className="mt-2 text-sm leading-6 text-[rgb(var(--muted-foreground))]"><strong className="text-[rgb(var(--foreground))]">When to use it.</strong> {topic.recognition}</p>
-          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-6 text-[rgb(var(--foreground))]">
-            {topic.steps.map(step => <li key={step}>{step}</li>)}
-          </ol>
-          <div className="mt-4 rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--muted))]/40 p-4">
-            <p className="text-sm font-semibold text-[rgb(var(--foreground))]">Worked example</p>
-            <p className="mt-1 text-sm leading-6 text-[rgb(var(--muted-foreground))]">{topic.example}</p>
-          </div>
-          <p className="mt-3 text-sm leading-6 text-[rgb(var(--muted-foreground))]"><strong className="text-[rgb(var(--foreground))]">Common mistake.</strong> {topic.pitfall}</p>
-          <div key={topic.id} className="mt-4 space-y-2">
-            {guide && <details className="rounded-lg border border-[rgb(var(--card-border))] p-3 text-sm">
-              <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Algorithm outline and complexity</summary>
-              <pre className="mt-3 overflow-x-auto rounded-lg bg-[rgb(var(--background))] p-3 text-xs text-[rgb(var(--foreground))]">{guide.outline}</pre>
-              <p className="mt-2 text-[rgb(var(--muted-foreground))]">{guide.cost}</p>
-            </details>}
-            {check && <details className="rounded-lg border border-[rgb(var(--card-border))] p-3 text-sm">
-              <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Check your understanding</summary>
-              <p className="mt-3 text-[rgb(var(--foreground))]">{check.question}</p>
-              <details className="mt-2"><summary className="cursor-pointer text-[rgb(var(--primary))]">Show answer</summary>
-                <p className="mt-1 text-[rgb(var(--muted-foreground))]">{check.answer}</p>
-              </details>
-            </details>}
-          </div>
-        </details>
         <div className="mt-4 flex flex-wrap gap-3">
-            <Button type="button" onClick={() => { if (!read) toggleRead(); goToPractice(); }}>
-              <Play aria-hidden="true" className="size-4" /> {read ? 'Go to practice' : 'Mark read and practice'}
+            <Button type="button" onClick={goToPractice}>
+              <Play aria-hidden="true" className="size-4" /> Go to practice
             </Button>
             <button type="button" onClick={toggleSkipped} className="rounded-lg px-3 py-2 text-sm text-[rgb(var(--muted-foreground))] underline">
               {skipped ? 'Add back to path' : 'Skip for now'}
@@ -238,14 +233,11 @@ function LearningPath({
             <h3 ref={practiceHeading} tabIndex={-1} id="practice-topic-problems" className="text-xl font-semibold text-[rgb(var(--foreground))]">Practice this topic</h3>
             <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
               {MASTERY_LEVELS.find(item => item.id === level)?.label} practice · {mastery.bands[level]} distinct problems completed in this level.
-              {' '}Suggested target {levelTarget.toLocaleString()}.
-              {effectiveTarget > target && ' This topic starts above your selected target.'}
-              {effectiveTarget < target && ' The default level is capped for this topic.'}
             </p>
-            {effectiveTarget < target && <button type="button" onClick={onUseTarget}
-              className="mt-2 text-sm text-[rgb(var(--primary))] underline">Use rating {target.toLocaleString()} within this level</button>}
           </div>
         </div>
+        <ProblemDifficulty topic={topic} level={level} target={target} levelTarget={levelTarget}
+          customTarget={customTarget} onTargetChange={onTargetChange} />
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
@@ -278,7 +270,7 @@ function LearningPath({
           </article>
         ))}
         {!problemsLoading && !problemsFailed && <TopicProblemBank
-          key={topic.id + ':' + level + ':' + levelTarget}
+          key={topic.id + ':' + level}
           topic={topic}
           level={level}
           target={levelTarget}

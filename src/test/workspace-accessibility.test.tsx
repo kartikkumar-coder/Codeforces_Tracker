@@ -1,7 +1,6 @@
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from './setup';
-import { waitFor } from '@testing-library/react';
 import { MetricTile } from '@/components/stats/MetricTile';
 import { Practice } from '@/pages/Practice';
 import { ProblemsTable } from '@/components/problems/ProblemsTable';
@@ -55,8 +54,13 @@ describe('workspace accessibility', () => {
         meter: { value: 3068, max: 3175, tone: 'success', label: 'Solved of attempted' } }} />
       <Practice accountId={null} handle="tourist" rating={3408} selectedTarget={null} onTargetChange={vi.fn()} submissions={[]} canLoadOlder={false} />
     </>);
-    const target = screen.getByLabelText('Target problem rating');
-    await waitFor(() => expect(target).toBeEnabled());
+    await screen.findByRole('heading', { name: 'Foundation study material' }, { timeout: 4000 });
+    const disclosure = screen.getByText('Adjust problem difficulty');
+    disclosure.focus();
+    expect(disclosure).toHaveFocus();
+    fireEvent.click(disclosure);
+    const target = screen.getByLabelText('Preferred problem rating');
+    expect(target).toBeEnabled();
     target.focus();
     expect(target).toHaveFocus();
     expect(screen.getByRole('progressbar', { name: 'Solved of attempted' })).toHaveAttribute('aria-valuenow', '3068');

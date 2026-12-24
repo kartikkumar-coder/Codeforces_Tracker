@@ -40,7 +40,7 @@ describe('Practice page', () => {
     const props = { accountId: null, handle: '', rating: 800, submissions: null, canLoadOlder: false };
     const { unmount } = render(<PracticeHarness {...props} />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    expect(await screen.findByRole('heading', { name: 'Foundation study material' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Foundation study material' }, { timeout: 4000 })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Mark this study material complete' }));
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
     expect(await screen.findByRole('heading', { name: 'Advanced study material' })).toBeInTheDocument();
@@ -72,8 +72,13 @@ describe('Practice page', () => {
     const { unmount } = render(<PracticeHarness {...props} />);
     expect(await screen.findByRole('heading', { name: 'Implementation' })).toBeInTheDocument();
     expect(screen.getAllByText('Worked example').length).toBeGreaterThan(0);
-    expect(screen.getByText('Algorithm outline and complexity')).toBeInTheDocument();
-    expect(screen.getByText('Check your understanding')).toBeInTheDocument();
+    expect(screen.getByLabelText('Choosing the technique')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Check your reasoning' })).toBeInTheDocument();
+    expect(screen.getByText(/The states are 2 → 5 → 10/)).not.toBeVisible();
+    fireEvent.click(screen.getByText('Show a hint'));
+    expect(screen.getByText(/Apply each operation to the updated value/)).toBeVisible();
+    fireEvent.click(screen.getByText('Show reasoning'));
+    expect(screen.getByText(/The states are 2 → 5 → 10/)).toBeVisible();
     await screen.findByRole('button', { name: /Proficient.*Rating/ });
     fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
     await screen.findByRole('link', { name: /^A[.] Easy problem/ });
@@ -87,7 +92,7 @@ describe('Practice page', () => {
     expect(screen.getByText(/0 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'dp' } });
     expect(screen.getByRole('heading', { name: 'Dynamic programming' })).toBeInTheDocument();
-    expect(screen.getByText(/This topic starts above your selected target/)).toBeInTheDocument();
+    expect(screen.getByText('Adjust problem difficulty')).toBeInTheDocument();
   });
 
   it('scopes a manual target to its handle while keeping that handle\'s choice', async () => {
@@ -97,32 +102,91 @@ describe('Practice page', () => {
     });
     const props = { accountId: null, submissions: [], canLoadOlder: false };
     const { rerender } = render(<PracticeHarness {...props} handle="alpha" rating={1300} />);
-    const target = screen.getByLabelText('Target problem rating');
-    await waitFor(() => expect(target).toBeEnabled());
-    expect(target).toHaveValue('1200');
-    fireEvent.change(target, { target: { value: '1400' } });
-    expect(target).toHaveValue('1400');
+    await screen.findByRole('heading', { name: 'Foundation study material' });
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    fireEvent.click(screen.getByText('Adjust problem difficulty'));
+    const target = screen.getByLabelText('Preferred problem rating');
+    expect(target).toHaveValue('auto');
+    fireEvent.change(target, { target: { value: '1700' } });
+    expect(target).toHaveValue('1700');
 
     rerender(<PracticeHarness {...props} handle="beta" rating={3408} />);
-    expect(target).toHaveValue('3400');
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    expect(screen.getByLabelText('Preferred problem rating')).toHaveValue('auto');
 
     rerender(<PracticeHarness {...props} handle="alpha" rating={1300} />);
-    expect(target).toHaveValue('1400');
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    expect(screen.getByLabelText('Preferred problem rating')).toHaveValue('1700');
   });
 
-  it('keeps the profile target while the problem set loads and follows a newly loaded rating', async () => {
+  it('updates automatic difficulty from the profile and preserves a manual choice while problems load', async () => {
     let resolve!: (value: { problems: CFProblem[]; problemStatistics: [] }) => void;
     vi.spyOn(cfApi, 'getProblems').mockReturnValue(new Promise(r => { resolve = r; }));
     const { rerender } = render(<PracticeHarness accountId={null} handle="tourist" rating={0} submissions={null} submissionsLoading canLoadOlder={false} />);
-    rerender(<PracticeHarness accountId={null} handle="tourist" rating={3408} submissions={null} submissionsLoading canLoadOlder={false} />);
-    const target = screen.getByLabelText('Target problem rating');
-    expect(target).toHaveValue('3400');
-    expect(target).toBeDisabled();
+    await screen.findByRole('heading', { name: 'Foundation study material' });
+    fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'dp' } });
+    fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
+    rerender(<PracticeHarness accountId={null} handle="tourist" rating={1900} submissions={null} submissionsLoading canLoadOlder={false} />);
+    expect(screen.getByText(/Problems are ordered near 1,900/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Adjust problem difficulty'));
+    const target = screen.getByLabelText('Preferred problem rating');
+    fireEvent.change(target, { target: { value: '1800' } });
+    expect(target).toHaveValue('1800');
     expect(screen.getByText(/Loading Codeforces history/)).toBeTruthy();
     expect(screen.queryByText(/0 problems/)).toBeNull();
     resolve({ problems: [{ ...PROBLEMS[0], rating: 3400 }], problemStatistics: [] });
-    await waitFor(() => expect(target).toBeEnabled());
-    expect(target).toHaveValue('3400');
+    await screen.findByRole('heading', { name: 'Dynamic programming problem bank' });
+    expect(target).toHaveValue('1800');
+    fireEvent.change(target, { target: { value: 'auto' } });
+    expect(screen.getByText(/Problems are ordered near 1,900/)).toBeInTheDocument();
+  });
+
+  it('keeps a saved preference across levels, resets to automatic and reveals the matching lab', async () => {
+    vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: PROBLEMS, problemStatistics: [] });
+    render(<PracticeHarness accountId={null} handle="" rating={1200} submissions={null} canLoadOlder={false} />);
+    await screen.findByRole('heading', { name: 'Foundation study material' });
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    expect(screen.getByRole('heading', { name: 'Practice lab' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Review the solution'));
+    expect(screen.getByText(/After each event, the balance equals/)).toBeVisible();
+    fireEvent.click(screen.getByText('View GNU C++17 reference'));
+    expect(screen.getByLabelText('GNU C++17 lab reference')).toHaveTextContent('long long replay');
+    fireEvent.click(screen.getByText('Adjust problem difficulty'));
+    const target = screen.getByLabelText('Preferred problem rating');
+    fireEvent.change(target, { target: { value: '1700' } });
+    fireEvent.click(screen.getByRole('button', { name: /Foundation.*Rating/ }));
+    expect(target).toHaveValue('900');
+    expect(screen.getByText(/Your saved preference is 1,700/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Practice lab' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    expect(target).toHaveValue('1700');
+    expect(screen.getByText(/After each event, the balance equals/)).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Foundation.*Rating/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 900 as preference' }));
+    expect(target).toHaveValue('900');
+    fireEvent.change(target, { target: { value: 'auto' } });
+    expect(target).toHaveValue('auto');
+    expect(screen.queryByText(/Your saved preference is 1,700/)).not.toBeInTheDocument();
+  });
+
+  it('copies the displayed reference and reports clipboard failures', async () => {
+    vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: PROBLEMS, problemStatistics: [] });
+    const writeText = vi.mocked(navigator.clipboard.writeText);
+    writeText.mockResolvedValue(undefined);
+    try {
+      render(<PracticeHarness accountId={null} handle="" rating={1200} submissions={null} canLoadOlder={false} />);
+      await screen.findByRole('heading', { name: 'Foundation study material' });
+      fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+      fireEvent.click(screen.getByText('View GNU C++17 reference'));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy C++ reference' }));
+      expect(await screen.findByText('Reference copied.')).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('long long replay'));
+      writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy C++ reference' }));
+      expect(await screen.findByText(/Could not copy/)).toBeInTheDocument();
+    } finally {
+      writeText.mockReset().mockResolvedValue(undefined);
+    }
   });
 
   it('adjusts the recommendation target and saves a problem to the account queue', async () => {
@@ -149,10 +213,11 @@ describe('Practice page', () => {
       />
     );
 
-    const target = screen.getByLabelText('Target problem rating');
     await screen.findByRole('button', { name: /Proficient.*Rating/ });
     fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
     await screen.findByRole('link', { name: /^A[.] Easy problem/ });
+    fireEvent.click(screen.getByText('Adjust problem difficulty'));
+    const target = screen.getByLabelText('Preferred problem rating');
     fireEvent.change(target, { target: { value: '1400' } });
     expect(target).toHaveValue('1400');
 

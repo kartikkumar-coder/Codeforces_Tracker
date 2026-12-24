@@ -44,19 +44,6 @@ function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: numbe
   requestSolveNavigation(contestId, index);
 }
 
-function ratingOptions(problems: readonly CFProblem[]): number[] {
-  const values = [...new Set(problems.flatMap((problem) =>
-    problem.rating !== undefined && Number.isFinite(problem.rating) ? [problem.rating] : []
-  ))].sort((a, b) => a - b);
-  return values;
-}
-
-function closestRating(target: number, options: readonly number[]): number {
-  return options.reduce((closest, candidate) =>
-    Math.abs(candidate - target) < Math.abs(closest - target) ? candidate : closest
-  , options[0] ?? 800);
-}
-
 export function Practice({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, canLoadOlder }: PracticeProps) {
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
@@ -87,9 +74,7 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
   });
 
   const problems = problemsetQuery.data?.problems ?? EMPTY_PROBLEMS;
-  const availableRatings = useMemo(() => ratingOptions(problems), [problems]);
   const requestedTarget = selectedTarget ?? profileTarget(rating);
-  const effectiveTarget = availableRatings.length ? closestRating(requestedTarget, availableRatings) : requestedTarget;
   const queueItems: PracticeQueueItem[] = queueQuery.data?.items ?? legacyItems;
   const solvedKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -170,7 +155,7 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
   return (
     <div className="practice-workspace space-y-8">
       <section className="practice-intro overflow-hidden rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div>
           <div className="border-l-4 border-[rgb(var(--primary))] p-5 sm:p-7 lg:p-8">
             <div className="flex items-center gap-2 text-sm text-[rgb(var(--muted-foreground))]">
               <Target aria-hidden="true" className="size-4 text-[rgb(var(--primary))]" />
@@ -185,27 +170,6 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
             <p className="mt-4 text-xs text-[rgb(var(--muted-foreground))]">{targetLabel}</p>
             {!handle && <button type="button" onClick={() => requestNavigation('search')}
               className="mt-3 text-sm text-[rgb(var(--primary))] underline">Connect a Codeforces profile for personalized progress</button>}
-          </div>
-          <div className="border-t border-[rgb(var(--card-border))] p-5 sm:p-7 lg:border-l lg:border-t-0 lg:p-6">
-            <label htmlFor="practice-target" className="block text-sm font-semibold text-[rgb(var(--foreground))]">
-              Target problem rating
-            </label>
-            <select
-              id="practice-target"
-              className="mt-2 min-h-11 w-full rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base text-[rgb(var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--primary))]"
-              value={effectiveTarget}
-              disabled={problemsetQuery.isPending || !!problemsetQuery.error || availableRatings.length === 0}
-              onChange={(event) => onTargetChange(Number(event.target.value))}
-            >
-              {(availableRatings.length ? availableRatings : [requestedTarget]).map((value) => (
-                <option key={value} value={value}>{value.toLocaleString()}</option>
-              ))}
-            </select>
-            <p className="mt-2 text-xs leading-5 text-[rgb(var(--muted-foreground))]">
-              Starts near the profile rating. Change it to make the set easier or harder.
-            </p>
-            {selectedTarget !== null && <button type="button" onClick={() => onTargetChange(null)}
-              className="mt-2 text-xs text-[rgb(var(--primary))] underline">Use profile default</button>}
           </div>
         </div>
       </section>
@@ -223,9 +187,9 @@ export function Practice({ accountId, handle, rating, selectedTarget, onTargetCh
         accountId={accountId}
         handle={handle}
         hasProfile={Boolean(handle)}
-        target={effectiveTarget}
+        target={requestedTarget}
         customTarget={selectedTarget !== null}
-        onUseTarget={() => onTargetChange(effectiveTarget)}
+        onTargetChange={onTargetChange}
         problems={problems}
         problemsLoading={problemsetQuery.isPending}
         problemsFailed={!!problemsetQuery.error}

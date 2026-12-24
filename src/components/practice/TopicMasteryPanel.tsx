@@ -73,7 +73,7 @@ export function TopicMasteryPanel({ topic, mastery, level, studiedLevels, onLeve
           </button>
         </div>}>
           <Suspense fallback={<p role="status">Loading study guide…</p>}>
-            <TopicStudyReader topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
+            <TopicStudyReader key={topic.id + ':' + level} topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
           </Suspense>
         </AsyncErrorBoundary>
       </div>
