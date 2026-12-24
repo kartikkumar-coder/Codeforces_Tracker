@@ -4,7 +4,7 @@ import { getTopicMastery, mergeLearningPreferences, readLearningPreferences, typ
 import {
   emptyMasteryBands, MASTERY_LEVELS, masteryBand, masteryBoundaries, masteryRange, masteryTarget, studyKey, summarizeMastery,
 } from '@/lib/practiceMastery';
-import { MASTERY_STUDY } from '@/lib/practiceMasteryStudy';
+import { DEEP_STUDY, MASTERY_STUDY } from '@/lib/practiceMasteryStudy';
 import type { CFProblem, CFSubmission } from '@/types';
 
 const topic = PRACTICE_TOPICS[0];
@@ -33,9 +33,21 @@ describe('topic mastery', () => {
       expect(masteryTarget(current, 'advanced', 0)).toBe(c);
       for (const level of MASTERY_LEVELS) {
         expect(masteryRange(current, level.id)).toBeTruthy();
-        expect(MASTERY_STUDY[current.id]?.[level.id]).toEqual({
-          explanation: expect.any(String), exercise: expect.any(String), answer: expect.any(String),
-        });
+        const chapter = MASTERY_STUDY[current.id]?.[level.id];
+        expect(chapter.title.length).toBeGreaterThan(5);
+        expect(chapter.theory.length).toBeGreaterThanOrEqual(2);
+        expect(chapter.steps.length).toBeGreaterThanOrEqual(3);
+        expect(chapter.example.length).toBeGreaterThanOrEqual(4);
+        expect(chapter.pitfalls.length).toBeGreaterThanOrEqual(2);
+        expect(chapter.complexity).toBeTruthy();
+        expect(chapter.practice).toBeTruthy();
+        if (level.id === 'advanced') expect(chapter.code?.length).toBeGreaterThan(60);
+      }
+      expect(DEEP_STUDY[current.id]).toHaveLength(2);
+      for (const dive of DEEP_STUDY[current.id]) {
+        expect(dive.theory.length).toBeGreaterThanOrEqual(2);
+        expect(dive.example.length).toBeGreaterThanOrEqual(3);
+        expect(dive.takeaway).toBeTruthy();
       }
     }
   });
