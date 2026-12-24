@@ -10,7 +10,7 @@ export interface FamilyIndexProps {
   solveRate: number;
   currentStreak: number;
   maxStreak: number;
-  ratedContests: number;
+  ratedContests: number | null;
 }
 
 interface FamilyCardProps {
@@ -78,9 +78,9 @@ export function FamilyIndex({
           />
           <FamilyCard
             eyebrow="Rated contests"
-            headline={String(ratedContests)}
+            headline={ratedContests === null ? '—' : String(ratedContests)}
             unit="contests"
-            baseline="Rated contests on record."
+            baseline={ratedContests === null ? 'Rating history is not available yet.' : 'Rated contests on record.'}
             actionLabel="Open Contests"
             target="contests"
           />

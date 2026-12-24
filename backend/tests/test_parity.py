@@ -1,11 +1,10 @@
 """The parity suite: the native app and the deployed Worker must agree.
 
 The suite runs in NATIVE mode when ``CF_WORKER_BASE_URL`` is unset, which is what
-the repository's own test command runs. When the variable IS set — which is what
-the dedicated CI step does after ``wrangler deploy`` — the suite runs BOTH
-runtimes and compares their normalised results. A mismatch fails the run, and a
-Worker that cannot be reached in that step fails the run too: an unavailable
-Worker is never a silent skip.
+the repository's own test command runs. When the variable IS set, the suite
+runs BOTH runtimes and compares their normalised results. This mode registers
+accounts and writes account data, so use an isolated Worker database. A mismatch
+or unreachable Worker fails the run.
 """
 from __future__ import annotations
 

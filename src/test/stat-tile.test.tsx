@@ -1,19 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MetricTile } from '@/components/stats/MetricTile';
 import type { MetricSpec } from '@/components/stats/types';
-
-const countUpState = vi.hoisted(() => ({ rawValue: null as number | null }));
-
-vi.mock('@/hooks/useCountUp', () => ({
-  useCountUp: (endValue: number) => ({
-    count: Math.round(countUpState.rawValue ?? endValue).toLocaleString(),
-    rawValue: countUpState.rawValue ?? endValue,
-    start: () => undefined,
-    reset: () => undefined,
-    isAnimating: countUpState.rawValue !== null,
-  }),
-}));
 
 const REFERENCE_LABEL = 'Best rating against the Legendary Grandmaster threshold';
 
@@ -26,10 +14,6 @@ const baseSpec: MetricSpec = {
   encoding: 'reference',
   reference: { value: 1234, max: 1300, tone: 'primary', label: REFERENCE_LABEL },
 };
-
-beforeEach(() => {
-  countUpState.rawValue = null;
-});
 
 describe('MetricTile', () => {
   it('renders the value, the unit and the baseline', () => {
@@ -118,28 +102,20 @@ describe('MetricTile', () => {
   });
 
   it('formats the real value so a custom formatter never sees a fractional intermediate', () => {
-    countUpState.rawValue = 617.5;
     const format = vi.fn((value: number) => `~${value.toLocaleString()}`);
     render(<MetricTile spec={{ ...baseSpec, format }} />);
     expect(format).toHaveBeenCalledWith(baseSpec.value);
     expect(screen.getByText(`~${baseSpec.value.toLocaleString()}`)).toBeTruthy();
-    expect(screen.queryByText(countUpState.rawValue.toLocaleString())).toBeNull();
-  });
-
-  it('animates the default value through the count-up hook', () => {
-    countUpState.rawValue = 617.5;
-    render(<MetricTile spec={baseSpec} />);
-    expect(screen.getByText('618')).toBeTruthy();
     expect(screen.queryByText('617.5')).toBeNull();
   });
 
-  it('renders a whole number while the count-up runs, never a fractional value', () => {
-    countUpState.rawValue = 3407.774;
-    render(<MetricTile spec={{ ...baseSpec, value: 3407 }} />);
-    expect(screen.getByText('3,408')).toBeTruthy();
-    expect(screen.queryByText('3,407.774')).toBeNull();
-    const tile = screen.getByLabelText(/Problems solved:/);
-    expect(tile.textContent).not.toContain('.');
+  it('renders related values and their baselines from the same snapshot immediately', () => {
+    const { rerender } = render(<MetricTile spec={{ ...baseSpec, value: 3068, baseline: 'of 3,175 attempted' }} index={2} />);
+    expect(screen.getByLabelText('Problems solved: 3,068 problems')).toBeTruthy();
+    expect(screen.getByText('3,068')).toBeTruthy();
+    rerender(<MetricTile spec={{ ...baseSpec, value: 3070, baseline: 'of 3,180 attempted' }} />);
+    expect(screen.getByText('3,070')).toBeTruthy();
+    expect(screen.getByText('of 3,180 attempted')).toBeTruthy();
   });
 
   it('renders the reference scale label as visible text', () => {

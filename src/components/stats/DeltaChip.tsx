@@ -10,8 +10,8 @@ export interface DeltaChipProps {
 }
 
 const toneClasses: Record<'positive' | 'negative' | 'neutral', string> = {
-  positive: 'text-[rgb(var(--success))]',
-  negative: 'text-[rgb(var(--destructive))]',
+  positive: 'text-[rgb(var(--success-text))]',
+  negative: 'text-[rgb(var(--destructive-text))]',
   neutral: 'text-[rgb(var(--muted-foreground))]',
 };
 

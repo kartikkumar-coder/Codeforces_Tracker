@@ -1,7 +1,9 @@
 import { getRatingTier } from '@/lib/palette';
+import { computeContestDeltas } from '@/lib/ratingDeltas';
 import { niceRatingDomain, truncateLabel } from './chartScales';
 import type { ChartLegendItem } from './ChartLegend';
 import type { RatingPoint } from './ratingChartTypes';
+import type { CFRatingChange } from '@/types';
 
 export type MilestoneDirection = 'up' | 'down' | 'peak' | 'circle';
 
@@ -28,6 +30,16 @@ export interface RatingModel {
 }
 
 const MAX_IMPACT_MILESTONES = 5;
+
+export function ratingHistoryToPoints(history: readonly CFRatingChange[]): RatingPoint[] {
+  const deltas = computeContestDeltas(history);
+  return history.map((entry, index) => ({
+    label: entry.contestName,
+    rating: entry.newRating,
+    change: deltas[index]?.change ?? 0,
+    date: entry.ratingUpdateTimeSeconds,
+  }));
+}
 
 export function formatAxisLabel(dateSeconds: number): string {
   const date = new Date(dateSeconds * 1000);

@@ -89,18 +89,22 @@ def test_the_deploy_job_applies_the_migrations_first(
     assert migration < deployment
 
 
-def test_the_parity_step_runs_after_the_deploy(workflow: dict[str, object]) -> None:
-    """The parity harness runs against the URL the deploy produced."""
+def test_production_verification_is_read_only_and_runs_after_deploy(workflow: dict[str, object]) -> None:
+    """Production checks use the deployed URL without creating accounts."""
     steps = _run_steps(_deployer(workflow))
     commands = [str(step["run"]) for step in steps]
 
-    parity = next(index for index, run in enumerate(commands) if "test_parity.py" in run)
+    verification = next(index for index, run in enumerate(commands) if "/api/general/health" in run)
     deployment = next(index for index, run in enumerate(commands) if "wrangler deploy" in run)
 
-    assert parity > deployment
-    environment = steps[parity].get("env", {})
+    assert verification > deployment
+    environment = steps[verification].get("env", {})
     assert isinstance(environment, dict)
-    assert "CF_WORKER_BASE_URL" in environment
+    assert environment.get("WORKER_URL") == "${{ steps.deploy.outputs.url }}"
+    assert '"$WORKER_URL/practice"' in commands[verification]
+    assert all(line.strip().startswith("curl --fail ") for line in commands[verification].splitlines())
+    assert not any(flag in commands[verification] for flag in ("--data", "--request", "-X ", "--upload-file"))
+    assert not any("test_parity.py" in run for run in commands)
 
 
 def test_the_credentials_come_from_secrets_only(workflow: dict[str, object]) -> None:

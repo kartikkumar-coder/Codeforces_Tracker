@@ -24,6 +24,18 @@ beforeEach(() => {
 });
 
 describe('profile freshness tracking', () => {
+  it('normalizes an unrated profile when Codeforces omits all rating fields', async () => {
+    mock().state.handle = () => ({
+      status: 200,
+      data: { success: true, data: { handle: 'unrated', contribution: 0,
+        last_online_time_seconds: 1, registration_time_seconds: 1, friend_of_count: 0, avatar: '' } },
+    });
+
+    await expect(cfApi.getUserInfo('unrated')).resolves.toMatchObject({
+      handle: 'unrated', rank: 'unrated', rating: 0, maxRank: 'unrated', maxRating: 0,
+    });
+  });
+
   it('clears each stale resource only when that resource receives fresh data', async () => {
     const freshness = ['1', '1', undefined, undefined];
     mock().state.handle = () => {

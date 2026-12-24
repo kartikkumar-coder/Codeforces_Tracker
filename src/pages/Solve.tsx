@@ -11,7 +11,7 @@ import { fetchProblemStatementFromReader } from '@/lib/problemStatementReader';
 import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/lib/codeforcesExtension';
 import { ProblemStatement } from '@/components/problems/ProblemStatement';
 import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/lib/solutionRunner';
-import type { SolveTarget } from '@/lib/navigation';
+import { requestNavigation, type SolveTarget } from '@/lib/navigation';
 
 const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
 const CUSTOM_TEST_STORAGE_KEY = 'cf-tracker-custom-tests';
@@ -224,6 +224,10 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
 
   const handleSubmit = async () => {
     if (!source.trim() || !problemQuery.data) return;
+    if (!handle) {
+      setSubmitError('Connect a Codeforces profile before submitting officially.');
+      return;
+    }
     if (!isExtensionAvailable) {
       setIsExtensionSetupOpen(true);
       setSubmitError('Enable the optional Chrome/Edge companion to submit officially. Local practice works without it.');
@@ -321,12 +325,16 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                       {isRunning
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
-                      <Button type="button" variant="outline" size="sm" disabled={isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
+                      <Button type="button" variant="outline" size="sm" disabled={!handle || isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
                         {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
                       </Button>
                     </div>
                   </div>
                   <SolutionEditor language={language} value={source} onChange={setSource} />
+                  {!handle && <p className="text-xs text-[rgb(var(--muted-foreground))]">
+                    Local editing and tests work as a guest.{' '}
+                    <button type="button" onClick={() => requestNavigation('search')} className="text-[rgb(var(--primary))] underline">Connect a profile to submit</button>
+                  </p>}
                   {runnerMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{runnerMessage}</p>}
                   {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
                   {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}
@@ -382,8 +390,8 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                             {result.verdict === 'ran' ? 'output captured' : result.verdict} · {result.durationMs} ms
                           </span>
                         </div>
-                        <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
-                        {result.stderr && <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning))]">{result.stderr}</pre>}
+                        <pre tabIndex={0} aria-label="Program output" className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
+                        {result.stderr && <pre tabIndex={0} aria-label="Standard error" className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning-text))]">{result.stderr}</pre>}
                       </div>
                     ))}
                   </div>}

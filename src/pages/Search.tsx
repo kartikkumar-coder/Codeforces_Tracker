@@ -15,7 +15,7 @@ type SearchOutcome =
   | { status: 'error'; message: string };
 
 interface SearchPageProps {
-  onUserFound: (handle: string) => boolean | void | Promise<boolean | void>;
+  onUserFound: (handle: string, user?: CFUser) => boolean | void | Promise<boolean | void>;
   onNavigate: (page: string) => void;
   onBackendUnavailable?: (handle: string) => void;
 }
@@ -84,7 +84,7 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
           canonicalHandle,
           ...current.filter(entry => entry.toLowerCase() !== canonicalHandle.toLowerCase()),
         ].slice(0, MAX_RECENT_SEARCHES));
-        const loaded = await onUserFound(canonicalHandle);
+        const loaded = await onUserFound(canonicalHandle, outcome.user);
         if (loaded !== false) onNavigate('overview');
       } else if (outcome.status === 'not-found') {
         setSearchError({ message: 'User not found. Check the handle.', backend: false });
@@ -199,6 +199,10 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
               </Button>
             </div>
           </form>
+          <button type="button" onClick={() => onNavigate('practice')}
+            className="mt-5 text-sm font-semibold text-[rgb(var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+            Explore the learning path without a profile
+          </button>
 
           {searchError && (
             <p
@@ -221,8 +225,8 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
               <div className="min-w-0 flex-1">
                 <span className="block truncate font-semibold text-[rgb(var(--foreground))]">{preview.handle}</span>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[rgb(var(--muted-foreground))]">
-                  <RankBadge rating={preview.rating} size="sm" showText={false} />
-                  <span className="font-mono">{preview.rating.toLocaleString()}</span>
+                  {preview.rank.toLowerCase() !== 'unrated' && <RankBadge rating={preview.rating} size="sm" showText={false} />}
+                  <span className="font-mono">{preview.rank.toLowerCase() !== 'unrated' ? preview.rating.toLocaleString() : 'Unrated'}</span>
                 </div>
               </div>
               <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-[rgb(var(--muted-foreground))]" />

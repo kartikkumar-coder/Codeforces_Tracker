@@ -9,6 +9,7 @@ import { ContestStatCards } from '@/components/contests/ContestStatCards';
 import { ContestRow } from '@/components/ContestRow';
 import { ContestHistoryCards } from '@/components/contests/ContestHistoryCards';
 import { useCompactLayout } from '@/hooks/useCompactLayout';
+import { ratingHistoryToPoints } from '@/components/charts/ratingChartModel';
 import type { CFContest, CFRatingChange } from '@/types';
 
 interface ContestsProps {
@@ -119,12 +120,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
               </CardHeader>
               <CardContent>
                 <RatingChart
-                  data={ratingHistory.map((entry, index) => ({
-                    label: entry.contestName,
-                    rating: entry.newRating,
-                    change: index > 0 ? entry.newRating - ratingHistory[index - 1].newRating : 0,
-                    date: entry.ratingUpdateTimeSeconds,
-                  }))}
+                  data={ratingHistoryToPoints(ratingHistory)}
                   height={300}
                 />
               </CardContent>

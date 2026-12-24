@@ -200,8 +200,9 @@ async def test_email_transport_contract(monkeypatch: pytest.MonkeyPatch) -> None
     assert requests[0].headers["Authorization"] == "Bearer test-key"
     assert requests[0].headers["Idempotency-Key"] == "weekly/test"
     assert json.loads(requests[0].content)["to"] == ["reader@example.com"]
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(email_delivery.EmailDeliveryError) as failure:
         await email_delivery.send_email("reader@example.com", "Summary", "Activity", "weekly/test")
+    assert failure.value.status == 503
 
 
 @pytest.mark.anyio

@@ -74,13 +74,13 @@ export function buildStandingMetrics(input: StandingMetricsInput): readonly Metr
       },
     },
     {
-      id: 'rated-contests', label: 'Rated contests', value: insights.changeCount,
+      id: 'rated-contests', label: 'Rated contests', value: insights.totalContests,
       unit: 'contests', baseline: `since ${firstContestYear}`, encoding: 'spark',
       spark: { points: changes, tone: 'primary', label: 'Change per contest', baseline: 0 },
     },
     {
       id: 'avg-rating-change', label: 'Average rating change', value: insights.avgRatingChange,
-      unit: 'rating per contest', baseline: `mean over ${insights.changeCount.toLocaleString()} rated contests`,
+      unit: 'rating per contest', baseline: `mean over ${insights.changeCount.toLocaleString()} contests with a known change`,
       encoding: 'delta',
       format: (value) => signedNumber(value, (current) => current.toFixed(1)),
       delta: { value: insights.avgRatingChange, tone: deltaTone(insights.avgRatingChange) },
@@ -116,8 +116,8 @@ export function buildStandingMetrics(input: StandingMetricsInput): readonly Metr
       },
     },
     {
-      id: 'years-active', label: 'Years active', value: insights.yearsActive,
-      unit: 'years', baseline: `${insights.daysActive.toLocaleString()} days since ${registrationYear}`,
+      id: 'years-active', label: 'Rated history span', value: insights.yearsActive,
+      unit: 'years', baseline: insights.totalContests === 0 ? 'no rated contests yet' : `${insights.daysActive.toLocaleString()} days from first to latest rated contest`,
       encoding: 'spark', format: (value) => value.toFixed(1),
       ...(stats && { spark: { points: submissionsPerYear, tone: 'primary', label: 'Submissions per year' } }),
     },
@@ -153,6 +153,7 @@ export function buildSolvingMetrics(input: SolvingMetricsInput): {
       {
         id: 'solve-rate', label: 'Solve rate', value: solveRate, unit: '%',
         baseline: 'solved of attempted', encoding: 'meter',
+          format: (value) => value.toFixed(1),
         meter: {
           value: solveRate, max: 100,
           tone: solveRate >= 50 ? 'success' : solveRate >= 30 ? 'warning' : 'destructive',

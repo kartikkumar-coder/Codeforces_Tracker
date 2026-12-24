@@ -58,14 +58,14 @@ afterEach(() => {
 });
 
 describe('appearance store defaults', () => {
-  it('falls back to the OS colour scheme, meridian and full motion when nothing is stored', () => {
+  it('falls back to the OS colour scheme, meridian and subtle motion when nothing is stored', () => {
     const snapshot = appearanceStore.getSnapshot();
 
     expect(snapshot.theme).toBe('light');
     expect(snapshot.colorScheme).toBe('default');
     expect(snapshot.atmosphere).toBe('meridian');
-    expect(snapshot.motion).toBe('full');
-    expect(snapshot.effectiveMotion).toBe('full');
+    expect(snapshot.motion).toBe('subtle');
+    expect(snapshot.effectiveMotion).toBe('subtle');
   });
 
   it('uses the dark theme when the OS prefers a dark colour scheme', () => {

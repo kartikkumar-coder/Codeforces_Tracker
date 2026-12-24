@@ -5,6 +5,8 @@ import { SciFiHeader } from '@/components/SciFiHeader';
 import { useTheme } from '@/hooks/useTheme';
 import { useMotionVisibility } from '@/hooks/useMotionPolicy';
 import { cfApi } from '@/lib/api';
+import { readPracticeTargets, writePracticeTargets } from '@/lib/practiceTargets';
+import { ResetPassword } from '@/pages/ResetPassword';
 import { calculateProblemStats, SUBMISSION_FETCH_LIMIT } from '@/lib/stats';
 import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/lib/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/types';
@@ -41,7 +43,7 @@ const Practice = lazy(() => import('@/pages/Practice').then(({ Practice: page })
 const Solve = lazy(() => import('@/pages/Solve').then(({ Solve: page }) => ({ default: page })));
 
 
-const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'solve', 'contests', 'heatmap', 'friends']);
+const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends']);
 const MAX_AUTO_RETRIES = 5;
 const OLDER_SUBMISSION_PAGE_SIZE = 1000;
 const SUBMISSION_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'practice', 'problems', 'heatmap']);
@@ -50,7 +52,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   overview: { title: 'Standing', description: 'Where this account sits in the Codeforces ladder.' },
   solving: { title: 'Solving', description: 'What gets solved, how hard, and how it ends.' },
   consistency: { title: 'Consistency', description: 'How regularly the work happens.' },
-  practice: { title: 'Practice', description: 'Work on weaker topics with problems near your target rating.' },
+  practice: { title: 'Practice', description: 'Learn a technique and practice it with a guided sequence of problems.' },
   problems: { title: 'Problems', description: 'The solved set, filterable by tag, rating and verdict.' },
   solve: { title: 'Solve', description: 'Practice locally or optionally submit through Codeforces.' },
   contests: { title: 'Contests', description: 'Rated contest history and the rating it moved.' },
@@ -87,6 +89,9 @@ function AppContent() {
   const [olderHistoryError, setOlderHistoryError] = useState<string | null>(null);
   const olderRequestRef = useRef<number | null>(null);
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
+  const [ratingStatus, setRatingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [submissionError, setSubmissionError] = useState(false);
+  const [practiceTargets, setPracticeTargets] = useState<ReadonlyMap<string, number>>(readPracticeTargets);
   const [contests, setContests] = useState<CFContest[]>([]);
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
@@ -95,10 +100,13 @@ function AppContent() {
   const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
   const pendingRef = useRef<{ handle: string; navigateTo: Page | null; attempts: number; lastEpoch: number } | null>(null);
   const loadGenerationRef = useRef(0);
+  const submissionRequestRef = useRef(0);
   const [stats, setStats] = useState<CFProblemStats | null>(null);
   const initialPathRef = useRef(window.location.pathname);
   const retryInFlightRef = useRef(false);
   const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
+
+  useEffect(() => { writePracticeTargets(practiceTargets); }, [practiceTargets]);
 
   const navigate = useCallback((page: Page, replace = false) => {
     setCurrentPage(page);
@@ -127,52 +135,61 @@ function AppContent() {
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
   const pageTitle = activePage === 'search' ? null : PAGE_TITLES[activePage];
 
-  const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null): Promise<boolean> => {
+  const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null, knownUser?: CFUser): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
     loadGenerationRef.current = generation;
+    const submissionRequest = ++submissionRequestRef.current;
     const previousPending = pendingRef.current;
     pendingRef.current = null;
     cfApi.clearCache(); // Clear cache to ensure fresh data
-    cfApi.clearProfileFreshness(handle);
+    // A selected search result already carries the profile response's freshness.
+    if (!knownUser) cfApi.clearProfileFreshness(handle);
     await Promise.resolve();
     if (loadGenerationRef.current !== generation) return false;
     setIsLoading(true);
     setNotice(null);
     setIsSubmissionHistoryLoading(true);
+    setSubmissionError(false);
+    setRatingStatus('loading');
     setNextSubmissionOffset(null);
     setIsLoadingOlder(false);
     setOlderHistoryError(null);
     setProfileDataStale(false);
     olderRequestRef.current = null;
     try {
-      const profileRequest = Promise.allSettled([
-        cfApi.getUserInfo(handle),
-        cfApi.getUserRatingHistory(handle),
-      ]);
-      // Attach a rejection handler immediately while the profile and rating load.
+      const userRequest = knownUser ? Promise.resolve(knownUser) : cfApi.getUserInfo(handle);
+      // Handle both background requests immediately, even if the profile fails.
+      const ratingRequest = Promise.allSettled([cfApi.getUserRatingHistory(handle)] as const);
       const submissionsRequest = Promise.allSettled([cfApi.getUserSubmissions(handle)] as const);
-      const [userResult, ratingResult] = await profileRequest;
+      const user = await userRequest;
       if (loadGenerationRef.current !== generation) return false;
-
-      const user = userResult.status === 'fulfilled' ? userResult.value : null;
-      const userRatingHistory = ratingResult.status === 'fulfilled' ? ratingResult.value : [];
-
-      if (!user) {
-        throw userResult.status === 'rejected' ? userResult.reason : new Error('The user profile could not be loaded.');
-      }
-
       setCurrentUser(user);
-      setRatingHistory(userRatingHistory);
+      setRatingHistory([]);
       setProfileDataStale(cfApi.hasStaleProfileData(handle));
       setSubmissions([]);
       setSubmissionsAvailable(false);
       setStats(null);
       setIsLoading(false);
 
-      void submissionsRequest.then(([submissionsResult]) => {
+      void ratingRequest.then(([result]) => {
         if (loadGenerationRef.current !== generation) return;
-        const userSubmissions = submissionsResult.status === 'fulfilled' ? submissionsResult.value : [];
-        const submissionsSuccess = submissionsResult.status === 'fulfilled';
+        setRatingHistory(result.status === 'fulfilled' ? result.value : []);
+        setRatingStatus(result.status === 'fulfilled' ? 'ready' : 'error');
+      });
+      void submissionsRequest.then(([result]) => {
+        if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
+        const data = result.status === 'fulfilled' ? result.value : [];
+        setSubmissions(data);
+        setSubmissionsAvailable(result.status === 'fulfilled');
+        setSubmissionError(result.status === 'rejected');
+        setProfileDataStale(cfApi.hasStaleProfileData(handle));
+        setStats(result.status === 'fulfilled' ? calculateProblemStats(data) : null);
+        setNextSubmissionOffset(data.length === SUBMISSION_FETCH_LIMIT ? data.length + 1 : null);
+        setIsSubmissionHistoryLoading(false);
+      });
+      void Promise.all([submissionsRequest, ratingRequest]).then(([[submissionsResult], [ratingResult]]) => {
+        if (loadGenerationRef.current !== generation) return;
+        const submissionsSuccess = submissionRequestRef.current !== submissionRequest || submissionsResult.status === 'fulfilled';
         const ratingSuccess = ratingResult.status === 'fulfilled';
 
         if (!submissionsSuccess) {
@@ -185,7 +202,7 @@ function AppContent() {
         if (!submissionsSuccess || !ratingSuccess) {
           const unavailable: string[] = [];
           const partialFailures: ApiError[] = [];
-          if (submissionsResult.status === 'rejected') {
+          if (!submissionsSuccess && submissionsResult.status === 'rejected') {
             unavailable.push('submissions');
             partialFailures.push(toApiError(submissionsResult.reason));
           }
@@ -204,14 +221,6 @@ function AppContent() {
           );
         }
 
-        setSubmissions(userSubmissions);
-        setSubmissionsAvailable(submissionsSuccess);
-        setProfileDataStale(cfApi.hasStaleProfileData(handle));
-        setStats(calculateProblemStats(userSubmissions));
-        setNextSubmissionOffset(
-          userSubmissions.length === SUBMISSION_FETCH_LIMIT ? userSubmissions.length + 1 : null
-        );
-        setIsSubmissionHistoryLoading(false);
       });
       return true;
     } catch (err) {
@@ -230,21 +239,60 @@ function AppContent() {
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
+      setRatingStatus('error');
       setSubmissionsAvailable(false);
       setStats(null);
       return false;
     }
   }, []);
 
+  const retryRatingHistory = useCallback(async () => {
+    if (!currentUser) return;
+    const generation = loadGenerationRef.current;
+    setRatingStatus('loading');
+    try {
+      const history = await cfApi.getUserRatingHistory(currentUser.handle);
+      if (loadGenerationRef.current !== generation) return;
+      setRatingHistory(history);
+      setRatingStatus('ready');
+      setNotice(null);
+    } catch {
+      if (loadGenerationRef.current === generation) setRatingStatus('error');
+    }
+  }, [currentUser]);
+
+  const retrySubmissionHistory = useCallback(async () => {
+    if (!currentUser) return;
+    const generation = loadGenerationRef.current;
+    const submissionRequest = ++submissionRequestRef.current;
+    setIsSubmissionHistoryLoading(true);
+    setSubmissionError(false);
+    try {
+      const data = await cfApi.getUserSubmissions(currentUser.handle);
+      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
+      setSubmissions(data);
+      setSubmissionsAvailable(true);
+      setStats(calculateProblemStats(data));
+      setNextSubmissionOffset(data.length === SUBMISSION_FETCH_LIMIT ? data.length + 1 : null);
+      setProfileDataStale(cfApi.hasStaleProfileData(currentUser.handle));
+      setNotice(null);
+    } catch {
+      if (loadGenerationRef.current === generation && submissionRequestRef.current === submissionRequest) setSubmissionError(true);
+    } finally {
+      if (loadGenerationRef.current === generation && submissionRequestRef.current === submissionRequest) setIsSubmissionHistoryLoading(false);
+    }
+  }, [currentUser]);
+
   const handleLoadOlderSubmissions = async () => {
     if (!currentUser || isLoading || nextSubmissionOffset === null || olderRequestRef.current !== null) return;
     const generation = loadGenerationRef.current;
+    const submissionRequest = submissionRequestRef.current;
     olderRequestRef.current = generation;
     setIsLoadingOlder(true);
     setOlderHistoryError(null);
     try {
       const page = await cfApi.getUserSubmissions(currentUser.handle, OLDER_SUBMISSION_PAGE_SIZE, nextSubmissionOffset);
-      if (loadGenerationRef.current !== generation) return;
+      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
 
       const seen = new Set(submissions.map(({ id }) => id));
       const olderSubmissions = page.filter(({ id }) => {
@@ -262,7 +310,7 @@ function AppContent() {
         page.length === OLDER_SUBMISSION_PAGE_SIZE ? nextSubmissionOffset + page.length : null
       );
     } catch (error) {
-      if (loadGenerationRef.current === generation) {
+      if (loadGenerationRef.current === generation && submissionRequestRef.current === submissionRequest) {
         setOlderHistoryError(toApiError(error).message);
       }
     } finally {
@@ -275,19 +323,27 @@ function AppContent() {
 
   const handlePostSubmitRefresh = useCallback(async () => {
     if (!currentUser) return;
+    const generation = loadGenerationRef.current;
+    const submissionRequest = ++submissionRequestRef.current;
     try {
       const updated = await cfApi.getUserSubmissions(currentUser.handle, SUBMISSION_FETCH_LIMIT, 1, true);
+      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
       setSubmissions(updated);
       setSubmissionsAvailable(true);
+      setSubmissionError(false);
+      setIsSubmissionHistoryLoading(false);
       setStats(calculateProblemStats(updated));
       setNextSubmissionOffset(updated.length === SUBMISSION_FETCH_LIMIT ? updated.length + 1 : null);
       setOlderHistoryError(null);
       setProfileDataStale(cfApi.hasStaleProfileData(currentUser.handle));
     } catch (error) {
+      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
+      setIsSubmissionHistoryLoading(false);
+      if (!submissionsAvailable) setSubmissionError(true);
       const apiError = toApiError(error);
       setNotice({ tone: 'warning', message: 'The submission was sent, but the latest submissions could not be refreshed: ' + apiError.message });
     }
-  }, [currentUser]);
+  }, [currentUser, submissionsAvailable]);
 
   const handleOpenFriendProfile = useCallback(async (ownerHandle: string, friendHandle: string) => {
     setFriendProfileContext({ ownerHandle, friendHandle });
@@ -310,9 +366,9 @@ function AppContent() {
     navigate('friends');
   }, [friendProfileContext, loadUserData, navigate]);
 
-  const handleSearch = useCallback(async (handle: string) => {
+  const handleSearch = useCallback(async (handle: string, user?: CFUser) => {
     setFriendProfileContext(null);
-    const loaded = await loadUserData(handle, 'overview');
+    const loaded = await loadUserData(handle, 'overview', user);
     if (loaded) navigate('overview');
     return loaded;
   }, [loadUserData, navigate]);
@@ -363,6 +419,7 @@ function AppContent() {
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
+      setPracticeTargets(new Map());
       setSubmissionsAvailable(false);
       setStats(null);
       localStorage.removeItem('cf-last-handle');
@@ -521,49 +578,70 @@ function AppContent() {
         <Skeleton variant="chart" />
       </div>
     );
+    const submissionFailureState = (
+      <div role="alert" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5">
+        <p className="text-sm text-[rgb(var(--destructive-text))]">Submission history could not be loaded. Statistics are unavailable.</p>
+        <button type="button" className="mt-3 rounded-md px-2 py-2 text-sm font-semibold text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-offset-2"
+          onClick={() => void retrySubmissionHistory()}>Retry loading history</button>
+      </div>
+    );
 
     switch (activePage) {
       case 'overview':
         if (!currentUser) return searchPage;
         return (
           <Overview user={isProfileLoading ? null : currentUser} stats={isDataLoading ? null : stats}
-            ratingHistory={isProfileLoading ? [] : ratingHistory} onViewProblems={() => navigate('problems')}
+            ratingHistory={ratingHistory} ratingStatus={isProfileLoading ? 'loading' : ratingStatus}
+            onRetryRatingHistory={() => void retryRatingHistory()} onViewProblems={() => navigate('problems')}
             onViewContests={() => navigate('contests')} />
         );
       case 'solving':
         if (!currentUser) return searchPage;
+        if (submissionError) return submissionFailureState;
         if (isDataLoading || stats === null) return familyLoadingState;
         return <Solving stats={stats} submissions={submissions} />;
       case 'consistency':
         if (!currentUser) return searchPage;
+        if (submissionError) return submissionFailureState;
+        if (ratingStatus === 'error') return <div role="alert">Rating history could not be loaded. <button className="underline" onClick={() => void retryRatingHistory()}>Retry</button></div>;
+        if (ratingStatus === 'loading') return familyLoadingState;
         if (isDataLoading || stats === null) return familyLoadingState;
         return <Consistency stats={stats} submissions={submissions} ratingHistory={ratingHistory} />;
       case 'practice':
-        if (!currentUser) return searchPage;
         return (
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening Practice…</div>}>
             <Practice
-              key={currentUser.handle}
-              accountId={accountId}
-              handle={currentUser.handle}
-              rating={currentUser.rating}
-              submissions={submissionsAvailable ? submissions : null}
+              key={currentUser?.handle ?? 'guest'}
+              accountId={currentUser ? accountId : null}
+              handle={currentUser?.handle ?? ''}
+              rating={currentUser?.rating ?? 0}
+              selectedTarget={practiceTargets.get(currentUser?.handle ?? '') ?? null}
+              onTargetChange={(target) => setPracticeTargets((current) => {
+                const next = new Map(current);
+                const handle = currentUser?.handle ?? '';
+                if (target === null) next.delete(handle);
+                else next.set(handle, target);
+                return next;
+              })}
+              submissions={currentUser && submissionsAvailable ? submissions : null}
+              submissionsLoading={isSubmissionHistoryLoading}
+              onRetryHistory={() => void retrySubmissionHistory()}
               canLoadOlder={nextSubmissionOffset !== null}
             />
           </Suspense>
         );
       case 'problems':
         if (!currentUser) return searchPage;
+        if (submissionError) return submissionFailureState;
         return <Problems submissions={isDataLoading ? null : submissions} stats={isDataLoading ? null : stats} />;
       case 'solve':
-        if (!currentUser) return searchPage;
         if (!solveTarget) return <p className="rounded-2xl border border-[rgb(var(--card-border))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Choose a problem from Practice or Problems to open the solver.</p>;
         return (
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening the problem editor…</div>}>
             <Solve
               key={solveTarget.contestId + '-' + solveTarget.index}
               target={solveTarget}
-              handle={currentUser.handle}
+              handle={currentUser?.handle ?? ''}
               onBack={() => navigate('practice')}
               onRefreshSubmissions={handlePostSubmitRefresh}
             />
@@ -571,9 +649,11 @@ function AppContent() {
         );
       case 'contests':
         if (!currentUser) return searchPage;
-        return <Contests ratingHistory={isProfileLoading ? null : ratingHistory} contests={isProfileLoading ? null : contests} />;
+        if (ratingStatus === 'error') return <div role="alert">Rating history could not be loaded. <button className="underline" onClick={() => void retryRatingHistory()}>Retry</button></div>;
+        return <Contests ratingHistory={isProfileLoading || ratingStatus === 'loading' ? null : ratingHistory} contests={isProfileLoading ? null : contests} />;
       case 'heatmap':
         if (!currentUser) return searchPage;
+        if (submissionError) return submissionFailureState;
         return <HeatmapPage submissions={isDataLoading ? null : submissions} />;
       case 'friends':
         if (!currentUser) return searchPage;
@@ -648,7 +728,7 @@ function AppContent() {
             <div key={activePage === 'solve' ? `solve-${solveTarget?.contestId}-${solveTarget?.index}` : activePage} className="motion-page">
               {renderPage()}
             </div>
-            {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && (
+            {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && ratingStatus === 'ready' && (
               <ContestPractice
                 key={currentUser.handle}
                 accountId={accountId}
@@ -670,7 +750,7 @@ function AppContent() {
               <p className="text-sm">
                 Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
               </p>
-              <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]/50">
+              <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]">
                 Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">Ctrl/⌘ + K</kbd> to focus search
               </p>
             </div>
@@ -689,6 +769,7 @@ function AppContent() {
 }
 
 export default function App() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/reset-password') return <ResetPassword />;
   return (
     <QueryClientProvider client={queryClient}>
       <KeyboardShortcutsProvider>

@@ -68,7 +68,7 @@ describe('motion choice', () => {
     const radios = within(group).getAllByRole('radio');
 
     expect(radios).toHaveLength(3);
-    expect(radios.find(radio => radio.getAttribute('value') === 'full')).toBeChecked();
+    expect(radios.find(radio => radio.getAttribute('value') === 'subtle')).toBeChecked();
   });
 
   it('changes the motion level when another radio is chosen', () => {

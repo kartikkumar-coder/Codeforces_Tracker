@@ -195,7 +195,7 @@ export function Problems({ submissions, stats }: ProblemsProps) {
             </CardHeader>
             <CardContent>
               {viewMode === 'table' ? (
-                <ProblemsTable rows={explorer.rows} onSort={explorer.toggleSort} />
+                <ProblemsTable rows={explorer.rows} onSort={explorer.toggleSort} sortConfig={explorer.sortConfig} />
               ) : (
                 <ProblemsCards rows={explorer.rows} />
               )}

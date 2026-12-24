@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
 import { requestSolveNavigation, solvePath } from '@/lib/navigation';
-import { getRatingColor, getVerdictColor, getVerdictColorAlpha } from '@/lib/palette';
+import { getRatingColor, getVerdictColorAlpha } from '@/lib/palette';
 import type { ProblemRow } from './types';
 
 export interface ProblemsCardsProps {
@@ -30,7 +30,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
           className="min-w-0 rounded-xl border border-[rgb(var(--card-border))] p-3 sm:p-4 hover:border-primary-500/30 transition-all"
         >
           <div className="flex items-start justify-between gap-2 mb-2">
-            <span className="font-mono text-primary-400 text-sm flex-shrink-0">
+            <span className="font-mono text-[rgb(var(--primary-text))] text-sm flex-shrink-0">
               {problem.contestId}
               {problem.index}
             </span>
@@ -39,7 +39,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
               size="sm"
               style={{
                 backgroundColor: getVerdictColorAlpha(latestVerdict, 0.12),
-                color: getVerdictColor(latestVerdict),
+                color: 'rgb(var(--foreground))',
               }}
             >
               {latestVerdict === 'OK' ? 'Solved' : 'Attempted'}
@@ -59,7 +59,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
               <Badge
                 variant="outline"
                 className="font-mono"
-                style={{ borderColor: getRatingColor(problem.rating), color: getRatingColor(problem.rating) }}
+                style={{ borderColor: getRatingColor(problem.rating), color: 'rgb(var(--foreground))' }}
               >
                 {problem.rating}
               </Badge>
@@ -68,7 +68,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
             <span
               className={cn(
                 'font-mono tabular-nums',
-                acRate === 100 ? 'text-success' : acRate > 0 ? 'text-warning' : 'text-destructive'
+                acRate === 100 ? 'text-[rgb(var(--success-text))]' : acRate > 0 ? 'text-[rgb(var(--warning-text))]' : 'text-[rgb(var(--destructive-text))]'
               )}
             >
               {acRate.toFixed(1)}% AC

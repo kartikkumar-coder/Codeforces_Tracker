@@ -392,7 +392,7 @@
     --outline-border: 148 163 184;
     --success-text: 63 185 80;
     --warning-text: 210 153 34;
-    --destructive-text: 248 81 73;
+    --destructive-text: 255 115 110;
 
     /* RankBadge gradients - multi-stop for shine effect */
     --rank-lgm: linear-gradient(135deg, #ffd700, #ffed4a, #ffd700, #fff8a0, #ffd700);
@@ -491,8 +491,8 @@
     --primary-action: 3 105 161;
     --destructive-action: 185 28 28;
     --outline-border: 100 116 139;
-    --success-text: 21 128 61;
-    --warning-text: 161 98 7;
+    --success-text: 15 110 50;
+    --warning-text: 133 77 5;
     --destructive-text: 185 28 28;
 
     /* RankBadge gradients - same for light theme */

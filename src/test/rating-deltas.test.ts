@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeContestDeltas } from '@/lib/ratingDeltas';
+import { ratingHistoryToPoints } from '@/components/charts/ratingChartModel';
 import type { CFRatingChange } from '@/types';
 
 function entry(contestId: number, oldRating: number, newRating: number): CFRatingChange {
@@ -67,5 +68,10 @@ describe('computeContestDeltas', () => {
 
     expect(deltas[1].source).toBe('official');
     expect(deltas[1].change).toBe(100);
+  });
+
+  it('keeps the official change on a single point chart and leaves unknown change blank', () => {
+    expect(ratingHistoryToPoints([entry(1, 1000, 1500)])[0].change).toBe(500);
+    expect(ratingHistoryToPoints([entry(1, 0, 1500)])[0].change).toBe(0);
   });
 });
