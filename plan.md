@@ -33,11 +33,13 @@
 
 See the [Phase 3 guide](docs/phase-3-learning-paths.md) for behavior and verification.
 
-## Phase 4 — Contest preparation and upsolving (planned)
+## Phase 4 — Contest preparation and upsolving (implemented)
 
 - Add local timed practice sessions with start, pause and finish controls, followed by a review of unsolved problems.
 - Connect follow-up work to existing review and journal flows. Keep real Codeforces virtual contest integration outside the first release.
 - Verify timer recovery, duplicate attempts, incomplete history and keyboard access.
+
+See the [Phase 4 guide](docs/phase-4-contest-preparation.md) for the local session workflow and limits.
 
 ## Phase 5 — Progress insights and training adjustments (planned)
 
@@ -49,7 +51,7 @@ See the [Phase 3 guide](docs/phase-3-learning-paths.md) for behavior and verific
 
 1. Add deterministic model, API, migration and UI regression tests. Cover empty, sparse, dense, stale and conflicting data, manual targets, offline retry, profile switches and keyboard/reduced-motion access.
 2. Run focused checks, then full frontend and backend suites, type checks, lint, architecture checks, build and study references. Exercise controlled browser fixtures and SQLite/D1 parity.
-3. Merge Phase 1 through a green pull request and verify its production deployment. Merge Phase 2 after its own green checks and verify the production deployment and read-only health routes.
+3. Merge each phase through a green pull request and verify its production deployment and read-only health routes.
 4. Record actual results, limitations and deployment links. Keep production verification read-only and protect credentials.
 
 ## Release record
