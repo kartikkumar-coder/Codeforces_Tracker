@@ -19,6 +19,8 @@ interface PracticeProps {
   submissions: readonly CFSubmission[] | null;
   submissionsLoading?: boolean;
   onRetryHistory?: () => void;
+  onRefreshHistory?: () => Promise<boolean>;
+  historyStale?: boolean;
   canLoadOlder: boolean;
 }
 
@@ -48,7 +50,7 @@ export function Practice(props: PracticeProps) {
   return <PracticeWorkspace key={JSON.stringify([props.accountId, props.handle.toLowerCase()])} {...props} />;
 }
 
-function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, canLoadOlder }: PracticeProps) {
+function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, onRefreshHistory, historyStale, canLoadOlder }: PracticeProps) {
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
   const [feedback, setFeedback] = useState<{ id: number; message: string } | null>(null);
@@ -200,6 +202,9 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         submissions={submissions}
         submissionsLoading={submissionsLoading}
         onRetryHistory={onRetryHistory}
+        onRefreshHistory={onRefreshHistory}
+        historyStale={historyStale}
+        canLoadOlder={canLoadOlder}
         queued={queueItems}
         onSave={(problem) => addMutation.mutate(problem)}
         saving={addMutation.isPending}

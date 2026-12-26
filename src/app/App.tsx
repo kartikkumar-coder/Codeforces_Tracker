@@ -267,23 +267,26 @@ function AppContent() {
     }
   }, [currentUser]);
 
-  const retrySubmissionHistory = useCallback(async () => {
-    if (!currentUser) return;
+  const retrySubmissionHistory = useCallback(async (fresh = false): Promise<boolean> => {
+    if (!currentUser) return false;
     const generation = loadGenerationRef.current;
     const submissionRequest = ++submissionRequestRef.current;
     setIsSubmissionHistoryLoading(true);
     setSubmissionError(false);
     try {
-      const data = await cfApi.getUserSubmissions(currentUser.handle);
-      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return;
+      const data = fresh ? await cfApi.getUserSubmissions(currentUser.handle, SUBMISSION_FETCH_LIMIT, 1, true)
+        : await cfApi.getUserSubmissions(currentUser.handle);
+      if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return false;
       setSubmissions(data);
       setSubmissionsAvailable(true);
       setStats(calculateProblemStats(data));
       setNextSubmissionOffset(data.length === SUBMISSION_FETCH_LIMIT ? data.length + 1 : null);
       setProfileDataStale(cfApi.hasStaleProfileData(currentUser.handle));
       setNotice(null);
+      return !fresh || !cfApi.hasStaleProfileData(currentUser.handle);
     } catch {
       if (loadGenerationRef.current === generation && submissionRequestRef.current === submissionRequest) setSubmissionError(true);
+      return false;
     } finally {
       if (loadGenerationRef.current === generation && submissionRequestRef.current === submissionRequest) setIsSubmissionHistoryLoading(false);
     }
@@ -636,6 +639,8 @@ function AppContent() {
               submissions={currentUser && submissionsAvailable ? submissions : null}
               submissionsLoading={isSubmissionHistoryLoading}
               onRetryHistory={() => void retrySubmissionHistory()}
+              onRefreshHistory={() => retrySubmissionHistory(true)}
+              historyStale={profileDataStale}
               canLoadOlder={nextSubmissionOffset !== null}
             />
           </Suspense>

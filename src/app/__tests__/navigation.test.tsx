@@ -85,11 +85,12 @@ vi.mock('@/features/solve/Solve', () => ({
 }));
 
 vi.mock('@/features/practice/Practice', () => ({
-  Practice: ({ handle, selectedTarget, onTargetChange }: {
-    handle: string; selectedTarget: number | null; onTargetChange: (target: number) => void;
+  Practice: ({ handle, selectedTarget, onTargetChange, onRefreshHistory }: {
+    handle: string; selectedTarget: number | null; onTargetChange: (target: number) => void; onRefreshHistory?: () => Promise<boolean>;
   }) => (
     <div data-testid="practice-page" data-handle={handle} data-target={selectedTarget ?? ''}>
       <button type="button" onClick={() => onTargetChange(1800)}>Choose 1800</button>
+      {onRefreshHistory && <button type="button" onClick={() => void onRefreshHistory()}>Refresh contest history</button>}
     </div>
   ),
 }));
@@ -285,6 +286,25 @@ describe('history routing', () => {
     const practice = await screen.findByTestId('practice-page');
     expect(practice).toHaveAttribute('data-handle', INDEPENDENT_HANDLE);
     expect(practice).toHaveAttribute('data-target', '');
+  });
+
+  it('requests fresh contest history and ignores the response after a profile switch', async () => {
+    window.history.replaceState({}, '', '/practice');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    let finishRefresh!: (submissions: CFSubmission[]) => void;
+    vi.mocked(cfApi.getUserSubmissions).mockImplementation((handle, _count, _from, fresh) => fresh
+      ? new Promise(resolve => { finishRefresh = resolve; }) : Promise.resolve([makeSubmission(handle)]));
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('practice-page')).toHaveAttribute('data-handle', 'tourist'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh contest history' }));
+    expect(cfApi.getUserSubmissions).toHaveBeenLastCalledWith('tourist', 10000, 1, true);
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'search' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Search independent-user' }));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE));
+    await act(async () => finishRefresh([makeSubmission('tourist')]));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
+    expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-handle', INDEPENDENT_HANDLE);
   });
 
   it('retries rating history without refetching or dropping the visible profile', async () => {

@@ -57,6 +57,10 @@ def main():
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
             elif url.path == "/api/general/problems":
                 route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
+            elif url.path == "/api/general/contests":
+                route.fulfill(json={"success": True, "data": [{"id": 2100, "name": "Fixture Round", "type": "CF",
+                    "phase": "FINISHED", "frozen": False, "duration_seconds": 7200, "start_time_seconds": 1000,
+                    "relative_time_seconds": 0}]})
             elif url.path == "/api/general/health":
                 route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
             else:
@@ -135,10 +139,32 @@ def main():
                 expect(page.get_by_text("Last diagnostic", exact=False)).to_be_visible()
                 page.reload(wait_until="networkidle")
                 expect(page.get_by_text("Topic goal Binary search", exact=False)).to_be_visible()
+                contest = page.get_by_role("region", name="Contest preparation")
+                contest.get_by_role("button", name="Set up timed practice").focus()
+                page.keyboard.press("Enter")
+                contest.get_by_label("Past contest").select_option("2100")
+                contest.get_by_label("Time limit").select_option("30")
+                contest.get_by_role("button", name="Start timed session").focus()
+                page.keyboard.press("Enter")
+                expect(contest.get_by_role("heading", name="Fixture Round · running")).to_be_focused()
+                contest.get_by_role("button", name="Pause timer").focus()
+                page.keyboard.press("Enter")
+                page.reload(wait_until="networkidle")
+                expect(contest.get_by_role("heading", name="Fixture Round · paused")).to_be_visible()
+                contest.get_by_role("button", name="Resume timer").click()
+                contest.get_by_role("button", name="Finish session").click()
+                expect(contest.get_by_role("heading", name="Upsolving review")).to_be_visible()
+                contest.get_by_role("button", name="Add to review schedule").click()
+                expect(contest.get_by_role("button", name="In review schedule")).to_be_disabled()
+                contest.get_by_role("button", name="Log in mistake journal").click()
+                expect(journal.get_by_label("What will you change next time?")).to_be_focused()
+                journal.get_by_label("What will you change next time?").fill("Review the sample boundaries.")
+                journal.get_by_role("button", name="Save entry").click()
+                expect(journal.get_by_text("Review the sample boundaries.")).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, journal, reload, focus, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, journal, contest recovery, upsolving, reload, focus, reduced motion, width")
                 context.close()
             browser.close()
         assert not writes, writes

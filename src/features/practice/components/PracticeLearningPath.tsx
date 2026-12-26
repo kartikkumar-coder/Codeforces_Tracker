@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
@@ -41,6 +42,9 @@ interface PracticeLearningPathProps {
   submissions: readonly CFSubmission[] | null;
   submissionsLoading: boolean;
   onRetryHistory?: () => void;
+  onRefreshHistory?: () => Promise<boolean>;
+  historyStale?: boolean;
+  canLoadOlder?: boolean;
   queued: readonly Pick<CFProblem, 'contestId' | 'index'>[];
   onSave: (problem: CFProblem) => void;
   saving: boolean;
@@ -109,7 +113,7 @@ export function PracticeLearningPath(props: PracticeLearningPathProps) {
 
 function LearningPath({
   storageKey, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
-  submissionsLoading, onRetryHistory, queued, onSave, saving, accountId, handle, hasProfile,
+  submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
   const trainingKey = trainingStorageKey(accountId, handle);
@@ -289,13 +293,13 @@ function LearningPath({
     practiceHeading.current?.scrollIntoView?.({ block: 'start' });
   };
 
-  const addReview = (problem: ReviewProblem, source: ReviewSource) => {
+  const addReview = (problem: ReviewProblem, source: ReviewSource, topicId = topic.id) => {
     const key = reviewKey(problem);
     if (!key) return;
-    training.update(current => {
+    return training.update(current => {
       if (current.cards.some(card => reviewKey(card.problem) === key)) return current;
       return { ...current, dismissed: current.dismissed.filter(item => item !== key),
-        cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, source, Date.now())] };
+        cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topicId, source, Date.now())] };
     });
   };
   const markPracticed = (problem: CFProblem & { contestId: number; rating: number }) => {
@@ -306,7 +310,7 @@ function LearningPath({
       return { ...current, cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, 'self-reported', Date.now())] };
     });
   };
-  const beginJournal = (problem?: ReviewProblem) => {
+  const beginJournal = (problem?: ReviewProblem, topicId = topic.id) => {
     if (draft) {
       setTrainingFeedback('Finish or cancel the open journal entry first.');
       document.getElementById('training-journal-title')?.closest('section')?.querySelector('textarea')?.focus();
@@ -317,7 +321,7 @@ function LearningPath({
     draftBaseline.current = null;
     setJournalError(null);
     setTrainingFeedback('');
-    setDraft({ id, topicId: topic.id, ...(problem ? { problem: { contestId: problem.contestId, index: problem.index,
+    setDraft({ id, topicId, ...(problem ? { problem: { contestId: problem.contestId, index: problem.index,
       name: problem.name.slice(0, 200) || reviewKey(problem), rating: problem.rating } } : {}),
       category: 'Understanding', note: '', resolved: false, createdAt: time, updatedAt: time });
   };
@@ -373,6 +377,11 @@ function LearningPath({
       </div>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      <ContestPreparation accountId={accountId} handle={handle} problems={problems} problemsLoading={problemsLoading}
+        problemsFailed={problemsFailed} submissions={submissions} submissionsLoading={submissionsLoading} canLoadOlder={canLoadOlder} historyStale={historyStale}
+        onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
+        onReview={(problem, topicId) => { if (addReview(problem, 'manual', topicId)) setTrainingFeedback('Problem added to the review schedule.'); }}
+        onLog={(problem, topicId) => beginJournal(problem, topicId)} />
       <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
         availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
       {goals.error && <p role="alert" className="text-sm">{goals.error}</p>}
