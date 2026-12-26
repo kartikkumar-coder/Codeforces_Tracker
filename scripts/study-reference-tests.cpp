@@ -2,64 +2,64 @@
 using namespace std;
 
 namespace implementation {
-#include "../src/lib/practiceStudy/cpp/implementation.cpp"
+#include "../src/features/practice/study/cpp/implementation.cpp"
 }
 namespace brute {
-#include "../src/lib/practiceStudy/cpp/brute-force.cpp"
+#include "../src/features/practice/study/cpp/brute-force.cpp"
 }
 namespace sorting {
-#include "../src/lib/practiceStudy/cpp/sorting.cpp"
+#include "../src/features/practice/study/cpp/sorting.cpp"
 }
 namespace prefix {
-#include "../src/lib/practiceStudy/cpp/prefix-sums.cpp"
+#include "../src/features/practice/study/cpp/prefix-sums.cpp"
 }
 namespace pointers {
-#include "../src/lib/practiceStudy/cpp/two-pointers.cpp"
+#include "../src/features/practice/study/cpp/two-pointers.cpp"
 }
 namespace binary {
-#include "../src/lib/practiceStudy/cpp/binary-search.cpp"
+#include "../src/features/practice/study/cpp/binary-search.cpp"
 }
 namespace greedy {
-#include "../src/lib/practiceStudy/cpp/greedy.cpp"
+#include "../src/features/practice/study/cpp/greedy.cpp"
 }
 namespace structures {
-#include "../src/lib/practiceStudy/cpp/data-structures.cpp"
+#include "../src/features/practice/study/cpp/data-structures.cpp"
 }
 namespace backtrack {
-#include "../src/lib/practiceStudy/cpp/backtracking.cpp"
+#include "../src/features/practice/study/cpp/backtracking.cpp"
 }
 namespace number {
-#include "../src/lib/practiceStudy/cpp/number-theory.cpp"
+#include "../src/features/practice/study/cpp/number-theory.cpp"
 }
 namespace strings {
-#include "../src/lib/practiceStudy/cpp/strings.cpp"
+#include "../src/features/practice/study/cpp/strings.cpp"
 }
 namespace graphs {
-#include "../src/lib/practiceStudy/cpp/graphs.cpp"
+#include "../src/features/practice/study/cpp/graphs.cpp"
 }
 namespace trees {
-#include "../src/lib/practiceStudy/cpp/trees.cpp"
+#include "../src/features/practice/study/cpp/trees.cpp"
 }
 namespace paths {
-#include "../src/lib/practiceStudy/cpp/shortest-paths.cpp"
+#include "../src/features/practice/study/cpp/shortest-paths.cpp"
 }
 namespace dsu {
-#include "../src/lib/practiceStudy/cpp/dsu.cpp"
+#include "../src/features/practice/study/cpp/dsu.cpp"
 }
 namespace dp {
-#include "../src/lib/practiceStudy/cpp/dp.cpp"
+#include "../src/features/practice/study/cpp/dp.cpp"
 }
 namespace bits {
-#include "../src/lib/practiceStudy/cpp/bitmasks.cpp"
+#include "../src/features/practice/study/cpp/bitmasks.cpp"
 }
 namespace combinatorics {
-#include "../src/lib/practiceStudy/cpp/combinatorics.cpp"
+#include "../src/features/practice/study/cpp/combinatorics.cpp"
 }
 namespace segment {
-#include "../src/lib/practiceStudy/cpp/segment-tree.cpp"
+#include "../src/features/practice/study/cpp/segment-tree.cpp"
 }
 namespace divide {
-#include "../src/lib/practiceStudy/cpp/divide-conquer.cpp"
+#include "../src/features/practice/study/cpp/divide-conquer.cpp"
 }
 
 int main() {

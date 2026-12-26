@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    setupFiles: ['./src/test/setup.tsx'],
+    setupFiles: ['./src/testing/setup.tsx'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     css: { include: [/atmosphere\.css/] },
     fileParallelism: false,
@@ -16,7 +16,8 @@ export default defineConfig({
       reporter: ['text', 'json', 'html', 'lcov'],
       exclude: [
         'node_modules/',
-        'src/test/',
+        'src/testing/**',
+        'src/**/__tests__/**',
         'src/**/*.d.ts',
         'src/main.tsx',
         'src/vite-env.d.ts',

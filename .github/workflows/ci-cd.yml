@@ -35,6 +35,9 @@ jobs:
       - name: Run Oxlint
         run: npm run lint
 
+      - name: Check frontend dependency boundaries
+        run: npm run check:architecture
+
       - name: Run TypeScript type check
         run: npm run typecheck
 

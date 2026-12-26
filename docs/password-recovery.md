@@ -85,7 +85,7 @@ Run the focused tests with
 
 ```powershell
 .\venv\Scripts\python.exe -m pytest backend/tests/test_password_reset.py -q
-npm.cmd run test:run -- src/test/auth-dialog.test.tsx src/test/reset-password.test.tsx --maxWorkers=1 --minWorkers=1
+npm.cmd run test:run -- src/features/account/__tests__/auth-dialog.test.tsx src/features/account/__tests__/reset-password.test.tsx --maxWorkers=1 --minWorkers=1
 node --test scripts/configure-recovery-email.test.mjs
 ```
 

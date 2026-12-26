@@ -1,0 +1,2 @@
+export { ErrorBoundary, type ErrorBoundaryProps } from '@/shared/components/errors/ErrorBoundary';
+export { AsyncErrorBoundary, withErrorBoundary, useAsyncErrorHandler, type AsyncErrorBoundaryProps } from '@/shared/components/errors/AsyncErrorBoundary';
