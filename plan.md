@@ -1,0 +1,32 @@
+# Practice training roadmap
+
+## Phase 1 — Daily training (implemented)
+
+- Provide a stable daily checklist for 30, 60 or 90 minute sessions using the selected topic, level and rating.
+- Schedule spaced reviews with explicit Again, Hard, Good and Easy ratings.
+- Record, edit, resolve and reopen mistakes, with recoverable tab-local drafts.
+- Explain recommendations using the available evidence and preserve manual targets.
+- Keep browser data scoped to the account and profile, with explicit guest import and safe storage recovery.
+
+## Phase 2 — Adaptive training and cross-device sync
+
+### Adaptive difficulty
+
+- Offer an optional adaptive target based on recent accepted attempts, self-reported practice and review ratings. Explain the signals and confidence in plain language.
+- Keep manual targets authoritative. Let the learner opt in, return to manual or automatic mode, and retain the preference across levels and profiles.
+- Use bounded, deterministic adjustments. Treat sparse, missing or stale evidence conservatively. Avoid raising difficulty on repeated failures or counting duplicate submissions twice.
+- Keep plans stable after starting. Apply new recommendations to previews and explicitly rebuilt plans. Never treat self-reported practice as Codeforces acceptance.
+
+### Cross-device training sync
+
+- Offer explicit account sync for plans, review schedules, journal entries and preferences. Keep guest and offline use available. Explain what is uploaded and let users disable sync.
+- Use authenticated, account-scoped storage with SQLite and D1 migrations. Enforce input limits and ownership on the server. Keep journal contents private and out of logs.
+- Preserve existing browser records through an explicit import. Reconcile changes with revision checks, retain local edits on conflict or failure, and provide a clear retry or resolution path.
+- Propagate edits and deletions safely across devices. Handle sign-out and profile changes without leaking data. Leave password recovery and existing account queues intact.
+
+## Verification and release
+
+1. Add deterministic model, API, migration and UI regression tests. Cover empty, sparse, dense, stale and conflicting data, manual targets, offline retry, profile switches and keyboard/reduced-motion access.
+2. Run focused checks, then full frontend and backend suites, type checks, lint, architecture checks, build and study references. Exercise controlled browser fixtures and SQLite/D1 parity.
+3. Merge Phase 1 through a green pull request and verify its production deployment. Merge Phase 2 after its own green checks and verify the production deployment and read-only health routes.
+4. Record actual results, limitations and deployment links. Keep production verification read-only and protect credentials.
