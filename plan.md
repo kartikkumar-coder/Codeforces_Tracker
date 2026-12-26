@@ -24,6 +24,27 @@
 - Preserve existing browser records through an explicit import. Reconcile changes with revision checks, retain local edits on conflict or failure, and provide a clear retry or resolution path.
 - Propagate edits and deletions safely across devices. Handle sign-out and profile changes without leaking data. Leave password recovery and existing account queues intact.
 
+## Phase 3 — Goal based learning paths
+
+- Let learners choose a rating or topic goal and a weekly study budget. Show prerequisite ordered steps and explain the next lesson.
+- Offer an optional 10–15 minute diagnostic with up to five questions. Save partial results locally and keep quiz answers separate from judged problem mastery.
+- Preserve manual topic choices and started daily plans. Show unavailable practice problems and support guests.
+- Include goals in optional account sync with revision checks. Preserve goals when older clients update training, and keep diagnostic answers in the browser.
+
+See the [Phase 3 guide](docs/phase-3-learning-paths.md) for behavior and verification.
+
+## Phase 4 — Contest preparation and upsolving (planned)
+
+- Add local timed practice sessions with start, pause and finish controls, followed by a review of unsolved problems.
+- Connect follow-up work to existing review and journal flows. Keep real Codeforces virtual contest integration outside the first release.
+- Verify timer recovery, duplicate attempts, incomplete history and keyboard access.
+
+## Phase 5 — Progress insights and training adjustments (planned)
+
+- Summarize topic coverage, review completion and judged results with date ranges and sample sizes.
+- Explain suggested changes and let learners accept or dismiss them. Keep self-reports separate from judged results.
+- Verify counts and rates for empty, duplicate and stale histories. Preserve journal privacy.
+
 ## Verification and release
 
 1. Add deterministic model, API, migration and UI regression tests. Cover empty, sparse, dense, stale and conflicting data, manual targets, offline retry, profile switches and keyboard/reduced-motion access.

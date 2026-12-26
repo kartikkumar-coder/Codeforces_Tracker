@@ -4,14 +4,14 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '@/shared/api/apiError';
 import { emptyTrainingState } from '@/features/practice/model/trainingStore';
 import { trainingSyncApi } from '@/features/practice/model/trainingSyncApi';
-import { useTrainingSync, type TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
+import { parseTrainingSyncSnapshot, useTrainingSync, type TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
 
 vi.mock('@/features/practice/model/trainingSyncApi', () => ({
   trainingSyncApi: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }));
 
 const storage = new Map<string, string>();
-const snapshot: TrainingSyncSnapshot = { version: 1, training: emptyTrainingState(), target: 1700, adaptive: false };
+const snapshot: TrainingSyncSnapshot = { version: 1, training: emptyTrainingState(), target: 1700, adaptive: false, goal: null };
 const onApply = vi.fn(() => true);
 const initial = { accountId: 'account-a', handle: 'tourist', state: snapshot.training,
   target: snapshot.target, adaptive: false, onApply };
@@ -76,6 +76,20 @@ describe('training sync', () => {
     act(() => result.current.useRemote());
     await waitFor(() => expect(onApply).toHaveBeenCalledWith(remote));
     expect(trainingSyncApi.put).not.toHaveBeenCalled();
+  });
+
+  it('syncs a goal and accepts a legacy snapshot without a goal', async () => {
+    const goal = { kind: 'topic' as const, rating: null, topicId: 'graphs', weeklyMinutes: 120 as const, updatedAt: 123 };
+    const legacy = { version: 1 as const, training: snapshot.training, target: 1700, adaptive: false };
+    const updated = { ...snapshot, goal };
+    vi.mocked(trainingSyncApi.get).mockResolvedValue({ state: null, revision: 0 });
+    vi.mocked(trainingSyncApi.put).mockResolvedValue({ state: updated, revision: 1 });
+    const { result } = renderHook(() => useTrainingSync({ ...initial, goal }));
+    act(() => result.current.enable());
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    expect(trainingSyncApi.put).toHaveBeenCalledWith('account-a', 'tourist', updated, 0, expect.any(AbortSignal));
+    expect(parseTrainingSyncSnapshot(legacy)).toEqual(snapshot);
+    expect(parseTrainingSyncSnapshot({ ...legacy, goal: { ...goal, topicId: 'missing' } })).toBeNull();
   });
 
   it('does not write a stale revision after a conflict', async () => {

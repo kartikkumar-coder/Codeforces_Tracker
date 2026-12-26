@@ -31,6 +31,11 @@ def state(**updates: Any) -> dict[str, Any]:
     return {"version": 1, "training": training, "target": None, "adaptive": False}
 
 
+def goal(**updates: Any) -> dict[str, Any]:
+    """Return a valid rating goal, allowing individual fields to be varied."""
+    return {"kind": "rating", "rating": 1400, "topicId": None, "weeklyMinutes": 120, "updatedAt": 123, **updates}
+
+
 async def outcomes(database: Database) -> dict[str, object]:
     """Exercise the same compare-and-swap sequence against both adapters."""
     service = TrainingSyncService(database)
@@ -42,7 +47,9 @@ async def outcomes(database: Database) -> dict[str, object]:
     result["case"] = (await service.get("a", "tourist")).model_dump()
     result["other_user"] = (await service.get("b", "tourist")).model_dump()
     result["other_handle"] = (await service.get("a", "other")).model_dump()
-    result["updated"] = (await service.replace("a", "tourist", state(minutes=30), 1)).model_dump()
+    with_goal = {**state(minutes=30), "goal": goal()}
+    result["updated"] = (await service.replace("a", "tourist", with_goal, 1)).model_dump()
+    result["read_goal"] = (await service.get("a", "tourist")).model_dump()
     with pytest.raises(TrainingConflictError):
         await service.replace("a", "tourist", None, 1)
     result["deleted"] = (await service.replace("a", "tourist", None, 2)).model_dump()
@@ -50,6 +57,9 @@ async def outcomes(database: Database) -> dict[str, object]:
         await service.replace("a", "tourist", state(), 0)
     result["tombstone"] = (await service.get("a", "tourist")).model_dump()
     result["restored"] = (await service.replace("a", "tourist", state(), 3)).model_dump()
+    await service.replace("a", "tourist", {**state(), "goal": goal()}, 4)
+    result["legacy_update"] = (await service.replace("a", "tourist", state(minutes=90), 5)).model_dump()
+    result["clear_goal"] = (await service.replace("a", "tourist", {**state(), "goal": None}, 6)).model_dump()
     return result
 
 
@@ -64,8 +74,47 @@ def test_sqlite_and_d1_parity(tmp_path: Path) -> None:
 
     assert anyio.run(worker) == native
     assert native["initial"] == {"state": None, "revision": 0}
+    assert native["created"] == {"state": state(), "revision": 1}
+    assert native["read_goal"] == {"state": {**state(minutes=30), "goal": goal()}, "revision": 2}
     assert native["tombstone"] == {"state": None, "revision": 3}
     assert native["restored"] == {"state": state(), "revision": 4}
+    assert native["legacy_update"] == {"state": {**state(minutes=90), "goal": goal()}, "revision": 6}
+    assert native["clear_goal"] == {"state": {**state(), "goal": None}, "revision": 7}
+
+
+@pytest.mark.parametrize("invalid", [
+    goal(rating=799), goal(rating=3550), goal(rating=1450), goal(rating=True),
+    goal(rating="1400"), goal(rating=None), goal(topicId="graphs"),
+    goal(kind="topic", rating=None), goal(kind="topic", rating=None, topicId="unknown"),
+    goal(kind="topic", rating=1400, topicId="graphs"), goal(kind="other"),
+    goal(weeklyMinutes=30), goal(updatedAt=-1), goal(updatedAt="123"), goal(extra="unexpected"),
+])
+def test_invalid_goals_do_not_replace_snapshot(tmp_path: Path, invalid: dict[str, Any]) -> None:
+    """Reject invalid goals without changing a previously stored revision."""
+    async def check() -> None:
+        service = TrainingSyncService(SqliteDatabase(str(tmp_path / "goals.db")))
+        await service.replace("a", "tourist", state(), 0)
+        with pytest.raises(ValidationError):
+            await service.replace("a", "tourist", {**state(), "goal": invalid}, 1)
+        saved = await service.get("a", "tourist")
+        assert saved.revision == 1 and saved.state == state()
+
+    anyio.run(check)
+
+
+def test_topic_and_null_goals_round_trip(tmp_path: Path) -> None:
+    """Accept topic and cleared goals while keeping legacy snapshots readable."""
+    async def check() -> None:
+        service = TrainingSyncService(SqliteDatabase(str(tmp_path / "goals.db")))
+        topic_goal = goal(kind="topic", rating=None, topicId="graphs", weeklyMinutes=300)
+        document = {**state(), "goal": topic_goal}
+        await service.replace("a", "tourist", document, 0)
+        assert (await service.get("a", "tourist")).state == document
+        cleared = {**state(), "goal": None}
+        await service.replace("a", "tourist", cleared, 1)
+        assert (await service.get("a", "tourist")).state == cleared
+
+    anyio.run(check)
 
 
 def test_validation_and_size(tmp_path: Path) -> None:
@@ -87,6 +136,45 @@ def test_validation_and_size(tmp_path: Path) -> None:
         with pytest.raises(TrainingSizeError):
             await service.replace("a", "tourist", state(journal=[entry] * 150), 0)
         assert (await service.get("a", "tourist")).revision == 0
+
+    anyio.run(check)
+
+
+def test_legacy_client_preserves_goal_and_explicit_null_clears(tmp_path: Path) -> None:
+    """An old client can update training without silently deleting a newer goal."""
+    async def check() -> None:
+        service = TrainingSyncService(SqliteDatabase(str(tmp_path / "legacy.db")))
+        await service.replace("a", "tourist", {**state(), "goal": goal()}, 0)
+        updated = await service.replace("a", "tourist", state(minutes=30), 1)
+        assert updated.state == {**state(minutes=30), "goal": goal()}
+        with pytest.raises(TrainingConflictError):
+            await service.replace("a", "tourist", state(), 1)
+        cleared = await service.replace("a", "tourist", {**state(), "goal": None}, 2)
+        assert cleared.state == {**state(), "goal": None}
+        assert (await service.get("a", "tourist")).state == cleared.state
+
+    anyio.run(check)
+
+
+def test_legacy_goal_preservation_does_not_overwrite_racing_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrent goal change wins over a legacy write based on an older revision."""
+    async def check() -> None:
+        service = TrainingSyncService(SqliteDatabase(str(tmp_path / "race-goal.db")))
+        await service.replace("a", "tourist", {**state(), "goal": goal()}, 0)
+        original_get = service.get
+
+        async def read_then_update(user_id: str, handle: str) -> Any:
+            old = await original_get(user_id, handle)
+            await service.replace(user_id, handle, {**state(), "goal": goal(rating=1800)}, 1)
+            return old
+
+        monkeypatch.setattr(service, "get", read_then_update)
+        with pytest.raises(TrainingConflictError):
+            await service.replace("a", "tourist", state(minutes=30), 1)
+        saved = await original_get("a", "tourist")
+        assert saved.revision == 2 and saved.state == {**state(), "goal": goal(rating=1800)}
 
     anyio.run(check)
 

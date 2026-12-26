@@ -2,12 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ApiError } from '@/shared/api/apiError';
 import { emptyTrainingState, parseTrainingState, type TrainingState } from '@/features/practice/model/trainingStore';
 import { trainingSyncApi, type TrainingRemote } from '@/features/practice/model/trainingSyncApi';
+import { parseGoalSettings, type GoalSettings } from '@/features/practice/model/learningGoal';
 
 export interface TrainingSyncSnapshot {
   version: 1;
   training: TrainingState;
   target: number | null;
   adaptive: boolean;
+  goal?: GoalSettings | null;
 }
 
 type Status = 'off' | 'loading' | 'synced' | 'saving' | 'offline' | 'conflict' | 'error';
@@ -20,6 +22,7 @@ interface Options {
   state: TrainingState;
   target: number | null;
   adaptive: boolean;
+  goal?: GoalSettings | null;
   paused?: boolean;
   onApply: (snapshot: TrainingSyncSnapshot) => boolean;
 }
@@ -35,8 +38,10 @@ export function parseTrainingSyncSnapshot(value: unknown): TrainingSyncSnapshot 
     || typeof value.adaptive !== 'boolean'
     || !(value.target === null || (typeof value.target === 'number' && Number.isSafeInteger(value.target)
       && value.target >= 800 && value.target <= 10000))) return null;
+  const goal = 'goal' in value && value.goal !== null ? parseGoalSettings(value.goal) : null;
+  if ('goal' in value && value.goal !== null && !goal) return null;
   const training = parseTrainingState(value.training);
-  return training ? { version: 1, training, target: value.target, adaptive: value.adaptive } : null;
+  return training ? { version: 1, training, target: value.target, adaptive: value.adaptive, goal } : null;
 }
 
 function readMeta(key: string): Metadata {
@@ -126,8 +131,8 @@ class SyncController {
   }
 
   private local(): TrainingSyncSnapshot {
-    const { state: training, target, adaptive } = this.current();
-    const snapshot = parseTrainingSyncSnapshot({ version: 1, training, target, adaptive });
+    const { state: training, target, adaptive, goal = null } = this.current();
+    const snapshot = parseTrainingSyncSnapshot({ version: 1, training, target, adaptive, goal });
     if (!snapshot) throw new Error('Local training data could not be validated.');
     return snapshot;
   }
@@ -283,7 +288,7 @@ class SyncController {
     if (choice) {
       if (remote.revision !== this.conflictRevision) { this.conflict(remote.revision); return; }
       if (choice === 'remote') {
-        const replacement = remoteSnapshot ?? { version: 1 as const, training: emptyTrainingState(), target: null, adaptive: false };
+        const replacement = remoteSnapshot ?? { version: 1 as const, training: emptyTrainingState(), target: null, adaptive: false, goal: null };
         const replacementHash = remoteHash ?? await fingerprint(replacement);
         if (!this.valid(generation)) return;
         if (!this.sameLocal(local)) { this.pending = true; return; }
@@ -368,7 +373,7 @@ class SyncController {
 }
 
 export function useTrainingSync(options: Options) {
-  const { accountId, handle, state, target, adaptive, paused = false } = options;
+  const { accountId, handle, state, target, adaptive, goal = null, paused = false } = options;
   const normalizedHandle = handle.trim().toLowerCase();
   const identity = accountId && normalizedHandle ? JSON.stringify([accountId, normalizedHandle]) : null;
   const identityRef = useRef(identity);
@@ -403,7 +408,7 @@ export function useTrainingSync(options: Options) {
     };
   }, [identity, accountId, normalizedHandle]);
 
-  const localSignature = JSON.stringify([state, target, adaptive, paused]);
+  const localSignature = JSON.stringify([state, target, adaptive, goal, paused]);
   useEffect(() => {
     controller.current?.localChanged();
   }, [identity, localSignature]);

@@ -13,12 +13,15 @@ import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePref
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
 import { useTrainingSync } from '@/features/practice/model/useTrainingSync';
 import { TrainingSyncPanel } from '@/features/practice/components/TrainingSyncPanel';
+import { GoalPathPanel } from '@/features/practice/components/GoalPathPanel';
+import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoal';
+import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
 import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import {
-  chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, mergeLearningPreferences,
+  chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, matchesTopic, mergeLearningPreferences,
   readLearningPreferences, topicTarget, writeLearningPreferences,
   type LearningPreferences, type TopicProgress,
 } from '@/features/practice/model/learning';
@@ -111,6 +114,8 @@ function LearningPath({
   const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
   const trainingKey = trainingStorageKey(accountId, handle);
   const training = useTrainingState(trainingKey);
+  const goals = useLearningGoal(trainingKey + ':goals-v1');
+  const setGoal = goals.setGoal;
   const updateTraining = training.update;
   const [now, setNow] = useState(() => Date.now());
   const [initialDraft] = useState(() => readJournalDraft(trainingKey));
@@ -119,16 +124,17 @@ function LearningPath({
   const updateAdaptivePreference = adaptivePreference.update;
   const adaptive = adaptivePreference.preference.enabled && !customTarget;
   const applySync = useCallback((snapshot: TrainingSyncSnapshot) => {
-    if (draft || training.dirty || training.error) return false;
+    if (draft || training.dirty || training.error || goals.error) return false;
     if (!updateTraining(() => snapshot.training)) return false;
+    if (!setGoal(snapshot.goal ?? null)) return false;
     if (!updateAdaptivePreference({ enabled: snapshot.adaptive, manualTarget: snapshot.adaptive ? snapshot.target : null })) return false;
     onTargetChange(snapshot.adaptive ? null : snapshot.target);
     return true;
-  }, [draft, training.dirty, training.error, updateTraining, updateAdaptivePreference, onTargetChange]);
+  }, [draft, training.dirty, training.error, goals.error, setGoal, updateTraining, updateAdaptivePreference, onTargetChange]);
   const sync = useTrainingSync({
     accountId, handle, state: training.state,
     target: customTarget ? target : adaptive ? adaptivePreference.preference.manualTarget : null,
-    adaptive, onApply: applySync, paused: training.dirty || !!training.error,
+    adaptive, goal: goals.goal, onApply: applySync, paused: training.dirty || !!training.error || !!goals.error,
   });
   const changeDifficulty = (mode: 'auto' | 'adaptive' | number) => {
     if (mode === 'adaptive') {
@@ -154,10 +160,26 @@ function LearningPath({
   const practiceHeading = useRef<HTMLHeadingElement>(null);
   const masteries = useMemo(() => new Map(PRACTICE_TOPICS.map(topic => [topic.id,
     getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
+  const availableTopicIds = useMemo(() => {
+    if (problemsLoading || problemsFailed) return undefined;
+    const solved = new Set((submissions ?? []).filter(s => s.verdict === 'OK')
+      .map(s => reviewKey({ contestId: s.contestId ?? s.problem.contestId ?? 0, index: s.problem.index })).filter(Boolean));
+    return new Set(PRACTICE_TOPICS.filter(topic => problems.some(problem => problem.rating !== undefined
+      && problem.type === 'PROGRAMMING' && !solved.has(reviewKey({ contestId: problem.contestId ?? 0, index: problem.index }))
+      && problem.rating >= topic.minimumRating && masteryBand(topic, problem.rating) === masteries.get(topic.id)?.nextLevel
+      && matchesTopic(problem, topic))).map(topic => topic.id));
+  }, [problems, problemsLoading, problemsFailed, masteries, submissions]);
   const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget)
     .map(item => ({ ...item, complete: masteries.get(item.topic.id)?.completedLevels === 4 })),
   [submissions, target, preferences.practiced, customTarget, masteries]);
-  const recommended = useMemo(() => chooseNextTopic(progress, preferences.skipped), [progress, preferences.skipped]);
+  const recommended = useMemo(() => {
+    if (goals.goal) {
+      const next = getGoalLearningPath({ goal: pathGoal(goals.goal), masteries, diagnostic: goals.diagnostic,
+        availableTopicIds }).find(step => step.ready && !preferences.skipped.includes(step.topicId));
+      if (next) return progress.find(item => item.topic.id === next.topicId);
+    }
+    return chooseNextTopic(progress, preferences.skipped);
+  }, [goals.goal, goals.diagnostic, masteries, availableTopicIds, progress, preferences.skipped]);
   const selected = progress.find(item => item.topic.id === preferences.selectedTopic) ?? recommended ?? progress[0];
   const topic = selected.topic;
   const mastery = masteries.get(topic.id)!;
@@ -351,6 +373,9 @@ function LearningPath({
       </div>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
+        availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
+      {goals.error && <p role="alert" className="text-sm">{goals.error}</p>}
       {adaptivePreference.error && <p role="alert" className="text-sm">{adaptivePreference.error}</p>}
       {training.error && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--warning))]/40 p-4 text-sm">
         <p>{training.error}</p>
