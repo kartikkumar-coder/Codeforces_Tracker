@@ -8,7 +8,7 @@
 - Explain recommendations using the available evidence and preserve manual targets.
 - Keep browser data scoped to the account and profile, with explicit guest import and safe storage recovery.
 
-## Phase 2 — Adaptive training and cross-device sync
+## Phase 2 — Adaptive training and cross-device sync (implemented)
 
 ### Adaptive difficulty
 
@@ -30,3 +30,8 @@
 2. Run focused checks, then full frontend and backend suites, type checks, lint, architecture checks, build and study references. Exercise controlled browser fixtures and SQLite/D1 parity.
 3. Merge Phase 1 through a green pull request and verify its production deployment. Merge Phase 2 after its own green checks and verify the production deployment and read-only health routes.
 4. Record actual results, limitations and deployment links. Keep production verification read-only and protect credentials.
+
+## Release record
+
+- Phase 1 was merged in [PR 32](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/32). Its [production workflow](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/51940761011) succeeded, and the health and Practice routes returned HTTP 200.
+- Phase 2 implementation and verification details are in the [training guide](docs/phase-2-training.md). The release follows the same gated migration and Worker deployment workflow.

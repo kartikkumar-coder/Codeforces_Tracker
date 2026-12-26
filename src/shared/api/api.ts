@@ -142,7 +142,7 @@ function isCancellation(error: unknown): boolean {
 }
 
 class CFApi {
-  private client: AxiosInstance;
+  readonly client: AxiosInstance;
   private cache: Map<string, { data: unknown; timestamp: number }> = new Map();
   private readonly CACHE_DURATION: number;
   private readonly CACHE_MAX_ENTRIES: number;

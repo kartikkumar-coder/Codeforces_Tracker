@@ -5,7 +5,7 @@ import {
   chooseNextTopic, getLearningProblems, getTopicProgress, learningStorageKey,
   mergeLearningPreferences, readLearningPreferences, topicTarget, type PracticeRecord,
 } from '@/features/practice/model/learning';
-import { readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
+import { claimLegacyTarget, practiceTargetScope, readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 function problem(id: number, rating: number, tags = ['implementation']): CFProblem {
@@ -131,5 +131,15 @@ describe('guided practice', () => {
     expect([...targets]).toEqual([['alpha', 1400], ['beta', 1800]]);
     writePracticeTargets(targets);
     expect(localStorage.setItem).toHaveBeenCalledWith('cf-tracker-practice-targets-v1', JSON.stringify([...targets]));
+  });
+
+  it('claims a legacy target once and isolates subsequent account preferences', () => {
+    const legacy = new Map([['alpha', 1700]]);
+    const first = claimLegacyTarget(legacy, 'account-a', 'alpha');
+    expect(first.get(practiceTargetScope('account-a', 'ALPHA'))).toBe(1700);
+    expect(first.has('alpha')).toBe(false);
+    const second = claimLegacyTarget(first, 'account-b', 'alpha');
+    expect(second.has(practiceTargetScope('account-b', 'alpha'))).toBe(false);
+    expect(legacy.get('alpha')).toBe(1700);
   });
 });

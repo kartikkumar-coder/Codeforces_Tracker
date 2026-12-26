@@ -111,6 +111,16 @@ def main():
                 expect(plan.get_by_label("Session length")).to_have_value("30")
                 plan.get_by_role("button", name="Go to lesson").click()
                 expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_focused()
+                page.get_by_text("Adjust problem difficulty").click()
+                difficulty = page.get_by_label("Preferred problem rating")
+                difficulty.focus()
+                difficulty.select_option("adaptive")
+                expect(page.get_by_text("low confidence", exact=False)).to_be_visible()
+                page.reload(wait_until="networkidle")
+                page.get_by_text("Adjust problem difficulty").click()
+                expect(difficulty).to_have_value("adaptive")
+                difficulty.select_option("auto")
+                expect(page.get_by_text("Sign in and open a profile to sync", exact=False)).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors

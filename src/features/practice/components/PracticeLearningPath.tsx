@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
@@ -9,6 +9,11 @@ import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/feature
 import { createReview, gradeReview, reviewKey, type ReviewGrade, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
+import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
+import { useTrainingSync } from '@/features/practice/model/useTrainingSync';
+import { TrainingSyncPanel } from '@/features/practice/components/TrainingSyncPanel';
+import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
@@ -40,9 +45,10 @@ interface PracticeLearningPathProps {
 
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
 
-function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, onTargetChange }: {
+function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
   topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
-  customTarget: boolean; onTargetChange: (target: number | null) => void;
+  customTarget: boolean; adaptive: boolean; recommendation: AdaptiveRecommendation; savedTarget: number | null;
+  onModeChange: (mode: 'auto' | 'adaptive' | number) => void;
 }) {
   const ratingOptions = masteryRatingOptions(topic, level, levelTarget);
   return (
@@ -50,23 +56,28 @@ function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, on
       <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Adjust problem difficulty</summary>
       <p className="mt-2 text-[rgb(var(--muted-foreground))]">
         Problems are ordered near {levelTarget.toLocaleString()} for this level. Automatic difficulty uses your profile
-        and the topic. Your preference is saved for this profile in this browser. Other levels use the nearest
-        rating in their range.
+        and the topic. Adaptive difficulty uses recent results. Other levels use the nearest rating in their range.
       </p>
       <label htmlFor="practice-target" className="mt-3 block font-medium text-[rgb(var(--foreground))]">Preferred problem rating</label>
-      <select id="practice-target" value={customTarget ? String(levelTarget) : 'auto'}
-        onChange={event => onTargetChange(event.target.value === 'auto' ? null : Number(event.target.value))}
+      <select id="practice-target" value={customTarget ? String(levelTarget) : adaptive ? 'adaptive' : 'auto'}
+        onChange={event => onModeChange(event.target.value === 'auto' || event.target.value === 'adaptive'
+          ? event.target.value : event.target.value === 'restore' ? savedTarget! : Number(event.target.value))}
         className="mt-1 min-h-11 w-full max-w-xs rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
         <option value="auto">Automatic</option>
+        <option value="adaptive">Adaptive</option>
+        {adaptive && savedTarget !== null && <option value="restore">Restore saved target ({savedTarget.toLocaleString()})</option>}
         {ratingOptions.map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}
       </select>
       {customTarget && target !== levelTarget && <div className="mt-2 text-[rgb(var(--muted-foreground))]">
         <p>Your saved preference is {target.toLocaleString()}. This level uses {levelTarget.toLocaleString()} within its rating range.</p>
-        <button type="button" onClick={() => onTargetChange(levelTarget)}
+        <button type="button" onClick={() => onModeChange(levelTarget)}
           className="mt-1 min-h-11 text-[rgb(var(--primary))] underline">
           Save {levelTarget.toLocaleString()} as preference
         </button>
       </div>}
+      {adaptive && <p className="mt-2 text-[rgb(var(--muted-foreground))]" role="status">
+        Suggested target {recommendation.target.toLocaleString()} · {recommendation.confidence} confidence. {recommendation.reason}
+      </p>}
     </details>
   );
 }
@@ -104,6 +115,30 @@ function LearningPath({
   const [now, setNow] = useState(() => Date.now());
   const [initialDraft] = useState(() => readJournalDraft(trainingKey));
   const [draft, setDraft] = useState<MistakeEntry | null>(initialDraft?.entry ?? null);
+  const adaptivePreference = useAdaptivePreference(trainingKey + ':adaptive-v1');
+  const updateAdaptivePreference = adaptivePreference.update;
+  const adaptive = adaptivePreference.preference.enabled && !customTarget;
+  const applySync = useCallback((snapshot: TrainingSyncSnapshot) => {
+    if (draft || training.dirty || training.error) return false;
+    if (!updateTraining(() => snapshot.training)) return false;
+    if (!updateAdaptivePreference({ enabled: snapshot.adaptive, manualTarget: snapshot.adaptive ? snapshot.target : null })) return false;
+    onTargetChange(snapshot.adaptive ? null : snapshot.target);
+    return true;
+  }, [draft, training.dirty, training.error, updateTraining, updateAdaptivePreference, onTargetChange]);
+  const sync = useTrainingSync({
+    accountId, handle, state: training.state,
+    target: customTarget ? target : adaptive ? adaptivePreference.preference.manualTarget : null,
+    adaptive, onApply: applySync, paused: training.dirty || !!training.error,
+  });
+  const changeDifficulty = (mode: 'auto' | 'adaptive' | number) => {
+    if (mode === 'adaptive') {
+      adaptivePreference.update({ enabled: true, manualTarget: customTarget ? target : adaptivePreference.preference.manualTarget });
+      onTargetChange(null);
+    } else {
+      adaptivePreference.update({ enabled: false, manualTarget: null });
+      onTargetChange(mode === 'auto' ? null : mode);
+    }
+  };
   const draftBaseline = useRef<MistakeEntry | null>(initialDraft?.baseline ?? null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [trainingFeedback, setTrainingFeedback] = useState('');
@@ -127,7 +162,12 @@ function LearningPath({
   const topic = selected.topic;
   const mastery = masteries.get(topic.id)!;
   const level = levelChoice?.topicId === topic.id ? levelChoice.level : mastery.nextLevel;
-  const effectiveTarget = topicTarget(topic, target, customTarget);
+  const adaptiveRecommendation = useMemo(() => getAdaptiveRecommendation({
+    topic, baseline: adaptivePreference.preference.manualTarget ?? target, submissions: submissions ?? [],
+    records: preferences.practiced, cards: training.state.cards, now,
+  }), [topic, adaptivePreference.preference.manualTarget, target, submissions, preferences.practiced, training.state.cards, now]);
+  const planTarget = adaptive ? adaptiveRecommendation.target : target;
+  const effectiveTarget = topicTarget(topic, planTarget, customTarget || adaptive);
   const levelTarget = masteryTarget(topic, level, effectiveTarget);
   const levelProblems = useMemo(() => problems.filter(problem => problem.rating !== undefined
     && masteryBand(topic, problem.rating) === level), [problems, topic, level]);
@@ -139,9 +179,9 @@ function LearningPath({
     () => getLearningProblems(topic, levelTarget, levelProblems, submissions ?? [], queued, preferences.practiced, true),
     [topic, levelTarget, levelProblems, submissions, queued, preferences.practiced]
   );
-  const previewPlan = useMemo(() => buildDailyPlan({ topicId: topic.id, level, target, minutes: training.state.minutes,
+  const previewPlan = useMemo(() => buildDailyPlan({ topicId: topic.id, level, target: planTarget, minutes: training.state.minutes,
     now, suggestions: dailySuggestions, cards: training.state.cards }),
-  [topic.id, level, target, training.state.minutes, training.state.cards, now, dailySuggestions]);
+  [topic.id, level, planTarget, training.state.minutes, training.state.cards, now, dailySuggestions]);
   const activePlan = training.state.plan?.date === localDay(now) ? training.state.plan : null;
   const plan = activePlan ?? previewPlan;
   const automatic = activePlan ? plan.tasks.filter(task => {
@@ -155,7 +195,7 @@ function LearningPath({
         && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
   }).map(task => task.id) : [];
   const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
-  const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== target || plan.minutes !== training.state.minutes);
+  const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0);
 
@@ -274,7 +314,7 @@ function LearningPath({
   const startPlan = () => {
     const time = Date.now();
     setNow(time);
-    training.update(current => ({ ...current, plan: buildDailyPlan({ topicId: topic.id, level, target,
+    training.update(current => ({ ...current, plan: buildDailyPlan({ topicId: topic.id, level, target: planTarget,
       minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards }) }));
   };
   const toggleTask = (id: string) => training.update(current => {
@@ -309,7 +349,9 @@ function LearningPath({
           </div>
         </div>
       </div>
-      <p className="text-xs text-[rgb(var(--muted-foreground))]">Training plans, reviews and journal entries are saved in this browser for this profile. They do not sync across devices.</p>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
+      <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      {adaptivePreference.error && <p role="alert" className="text-sm">{adaptivePreference.error}</p>}
       {training.error && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--warning))]/40 p-4 text-sm">
         <p>{training.error}</p>
         <div className="flex flex-wrap gap-3">
@@ -448,7 +490,8 @@ function LearningPath({
           </div>
         </div>
         <ProblemDifficulty topic={topic} level={level} target={target} levelTarget={levelTarget}
-          customTarget={customTarget} onTargetChange={onTargetChange} />
+          customTarget={customTarget} adaptive={adaptive} recommendation={adaptiveRecommendation}
+          savedTarget={adaptivePreference.preference.manualTarget} onModeChange={changeDifficulty} />
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
