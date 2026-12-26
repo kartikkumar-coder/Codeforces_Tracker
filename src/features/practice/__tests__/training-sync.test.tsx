@@ -92,6 +92,30 @@ describe('training sync', () => {
     expect(parseTrainingSyncSnapshot({ ...legacy, goal: { ...goal, topicId: 'missing' } })).toBeNull();
   });
 
+  it('adopts server-preserved review history after a legacy local upload', async () => {
+    const history = { since: 123, events: [{ key: '2000/A', topicId: 'implementation', dueAt: 123,
+      reviewedAt: 456, grade: 'good' as const }] };
+    const preserved = { ...snapshot, training: { ...snapshot.training, reviewHistory: history } };
+    vi.mocked(trainingSyncApi.get).mockResolvedValue({ state: { ...snapshot, target: 1800 }, revision: 2 });
+    vi.mocked(trainingSyncApi.put).mockResolvedValue({ state: preserved, revision: 3 });
+    const { result } = renderHook(() => useTrainingSync(initial));
+    act(() => result.current.enable());
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    act(() => result.current.keepLocal());
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(preserved));
+    expect(trainingSyncApi.put).toHaveBeenCalledWith('account-a', 'tourist', snapshot, 2, expect.any(AbortSignal));
+  });
+
+  it('rejects a save response that changes anything besides preserved history', async () => {
+    vi.mocked(trainingSyncApi.get).mockResolvedValue({ state: null, revision: 0 });
+    vi.mocked(trainingSyncApi.put).mockResolvedValue({ state: { ...snapshot, target: 2000,
+      training: { ...snapshot.training, reviewHistory: { since: 123, events: [] } } }, revision: 1 });
+    const { result } = renderHook(() => useTrainingSync(initial));
+    act(() => result.current.enable());
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('does not write a stale revision after a conflict', async () => {
     vi.mocked(trainingSyncApi.get)
       .mockResolvedValueOnce({ state: null, revision: 0 })

@@ -100,6 +100,15 @@ def main():
                 plan.get_by_role("button", name="Good", exact=True).focus()
                 page.keyboard.press("Enter")
                 expect(plan.get_by_text("1 of", exact=False)).to_be_visible()
+                insights = page.get_by_role("region", name="Progress insights")
+                date_range = insights.get_by_label("Insight date range")
+                date_range.focus()
+                date_range.select_option("7")
+                expect(insights.get_by_text("1 review grades in this window", exact=False)).to_be_visible()
+                expect(insights.get_by_text("1 of 1 known due cycles")).to_be_visible()
+                insights.get_by_text("Topic breakdown").focus()
+                page.keyboard.press("Enter")
+                expect(insights.get_by_text("Problems can cover multiple topics.", exact=False)).to_be_visible()
                 journal = page.get_by_role("region", name="Mistake journal")
                 journal.get_by_role("button", name="Add journal entry").focus()
                 page.keyboard.press("Enter")
@@ -107,6 +116,8 @@ def main():
                 expect(note).to_be_focused()
                 note.fill("Check the boundary case first.")
                 page.reload(wait_until="networkidle")
+                expect(date_range).to_have_value("7")
+                expect(insights.get_by_text("1 of 1 known due cycles")).to_be_visible()
                 expect(journal.get_by_label("What will you change next time?")).to_have_value("Check the boundary case first.")
                 journal.get_by_role("button", name="Save entry").focus()
                 page.keyboard.press("Enter")
@@ -164,7 +175,7 @@ def main():
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, journal, contest recovery, upsolving, reload, focus, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, reload, focus, reduced motion, width")
                 context.close()
             browser.close()
         assert not writes, writes

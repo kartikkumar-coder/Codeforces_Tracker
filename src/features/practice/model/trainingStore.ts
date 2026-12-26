@@ -1,6 +1,7 @@
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { MASTERY_LEVELS, type MasteryLevel } from '@/features/practice/model/mastery';
 import { reviewKey, type ReviewCard, type ReviewProblem } from '@/features/practice/model/reviewScheduler';
+import { mergeReviewHistory, parseReviewHistory, type ReviewHistory } from '@/features/practice/model/reviewHistory';
 
 export const MISTAKE_CATEGORIES = ['Understanding', 'Approach', 'Complexity', 'Implementation', 'Edge case', 'Other'] as const;
 export type MistakeCategory = typeof MISTAKE_CATEGORIES[number];
@@ -46,6 +47,7 @@ export interface TrainingState {
   dismissed: string[];
   journal: MistakeEntry[];
   plan: DailyPlan | null;
+  reviewHistory?: ReviewHistory;
 }
 
 export function emptyTrainingState(): TrainingState {
@@ -84,6 +86,8 @@ function parseProblem(value: unknown): ReviewProblem | null {
 export function parseTrainingState(value: unknown): TrainingState | null {
   if (!object(value) || value.version !== 1 || !minutes(value.minutes) || !Array.isArray(value.cards)
     || !Array.isArray(value.journal) || !Array.isArray(value.dismissed) || !(value.plan === null || object(value.plan))) return null;
+  const reviewHistory = 'reviewHistory' in value ? parseReviewHistory(value.reviewHistory) : undefined;
+  if (reviewHistory === null) return null;
   const cards = new Map<string, ReviewCard>();
   for (const item of Array.isArray(value.cards) ? value.cards : []) {
     if (!object(item)) return null;
@@ -130,7 +134,7 @@ export function parseTrainingState(value: unknown): TrainingState | null {
   if (value.dismissed.some(key => typeof key !== 'string' || !/^[1-9]\d*\/[A-Z][0-9]{0,2}$/.test(key))) return null;
   const dismissed = [...new Set(value.dismissed as string[])];
   return { version: 1, minutes: minutes(value.minutes) ? value.minutes : 60, cards: [...cards.values()], dismissed,
-    journal: [...journal.values()], plan };
+    journal: [...journal.values()], plan, ...(reviewHistory ? { reviewHistory } : {}) };
 }
 
 export function readTrainingState(key: string): { state: TrainingState; error: string | null } {
@@ -153,5 +157,7 @@ export function mergeTrainingProgress(profile: TrainingState, guest: TrainingSta
   for (const key of dismissed) cards.delete(key);
   const journal = new Map(guest.journal.map(entry => [entry.id, entry]));
   for (const entry of profile.journal) journal.set(entry.id, entry);
-  return { ...profile, cards: [...cards.values()], dismissed: [...dismissed], journal: [...journal.values()] };
+  const reviewHistory = mergeReviewHistory(profile.reviewHistory, guest.reviewHistory);
+  return { ...profile, cards: [...cards.values()], dismissed: [...dismissed], journal: [...journal.values()],
+    ...(reviewHistory ? { reviewHistory } : {}) };
 }

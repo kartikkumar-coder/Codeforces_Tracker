@@ -36,6 +36,12 @@ def goal(**updates: Any) -> dict[str, Any]:
     return {"kind": "rating", "rating": 1400, "topicId": None, "weeklyMinutes": 120, "updatedAt": 123, **updates}
 
 
+def review_history(**updates: Any) -> dict[str, Any]:
+    """A bounded history of completed review cycles."""
+    return {"since": 100, "events": [{"key": "2000/A", "topicId": "implementation", "dueAt": 120,
+                                        "reviewedAt": 130, "grade": "good"}], **updates}
+
+
 async def outcomes(database: Database) -> dict[str, object]:
     """Exercise the same compare-and-swap sequence against both adapters."""
     service = TrainingSyncService(database)
@@ -60,6 +66,9 @@ async def outcomes(database: Database) -> dict[str, object]:
     await service.replace("a", "tourist", {**state(), "goal": goal()}, 4)
     result["legacy_update"] = (await service.replace("a", "tourist", state(minutes=90), 5)).model_dump()
     result["clear_goal"] = (await service.replace("a", "tourist", {**state(), "goal": None}, 6)).model_dump()
+    result["history"] = (await service.replace("a", "tourist", {**state(reviewHistory=review_history()), "goal": goal()}, 7)).model_dump()
+    result["old_client"] = (await service.replace("a", "tourist", {**state(minutes=30), "goal": None}, 8)).model_dump()
+    result["reset_history"] = (await service.replace("a", "tourist", state(reviewHistory=review_history(events=[])), 9)).model_dump()
     return result
 
 
@@ -80,6 +89,20 @@ def test_sqlite_and_d1_parity(tmp_path: Path) -> None:
     assert native["restored"] == {"state": state(), "revision": 4}
     assert native["legacy_update"] == {"state": {**state(minutes=90), "goal": goal()}, "revision": 6}
     assert native["clear_goal"] == {"state": {**state(), "goal": None}, "revision": 7}
+    assert native["old_client"] == {"state": {**state(minutes=30, reviewHistory=review_history()), "goal": None}, "revision": 9}
+    assert native["reset_history"] == {"state": {**state(reviewHistory=review_history(events=[])), "goal": None}, "revision": 10}
+
+
+@pytest.mark.parametrize("invalid", [None, {"since": -1, "events": []}, review_history(events=[{}]),
+    review_history(events=[{"key": "2000/A", "topicId": "unknown", "dueAt": 120, "reviewedAt": 130, "grade": "good"}]),
+    review_history(events=[{"key": "2000/A", "topicId": "implementation", "dueAt": 120, "reviewedAt": 130, "grade": "bad"}]),
+    review_history(events=review_history()["events"] * 2)])
+def test_invalid_review_history_is_rejected(invalid: Any) -> None:
+    """Malformed history cannot replace a valid snapshot."""
+    from backend.services.training_sync import TrainingDocument
+
+    with pytest.raises(ValidationError):
+        TrainingDocument.model_validate(state(reviewHistory=invalid))
 
 
 @pytest.mark.parametrize("invalid", [
@@ -167,6 +190,7 @@ def test_legacy_goal_preservation_does_not_overwrite_racing_update(
 
         async def read_then_update(user_id: str, handle: str) -> Any:
             old = await original_get(user_id, handle)
+            monkeypatch.setattr(service, "get", original_get)
             await service.replace(user_id, handle, {**state(), "goal": goal(rating=1800)}, 1)
             return old
 

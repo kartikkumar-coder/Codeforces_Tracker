@@ -56,12 +56,17 @@ describe('training workflow', () => {
     fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
     fireEvent.click(within(plan()).getByRole('button', { name: 'Good' }));
     expect(read().cards[0].revision).toBe(1);
+    expect(read().reviewHistory).toEqual({ since: NOW, events: [{ key: '2000/A', topicId: 'implementation',
+      dueAt: card.dueAt, reviewedAt: NOW, grade: 'good' }] });
+    const insights = screen.getByRole('region', { name: 'Progress insights' });
+    expect(within(insights).getByText('1 review grades in this window · 0 cards due now.')).toBeInTheDocument();
     expect(read().plan?.done).toContain('review:2000/A');
     const queue = screen.getByRole('region', { name: 'Spaced review' });
     fireEvent.click(within(queue).getByRole('button', { name: 'Scheduled' }));
     fireEvent.click(within(queue).getByRole('button', { name: 'Remove review' }));
     fireEvent.click(within(queue).getByRole('button', { name: 'Confirm removal' }));
     expect(read().cards).toHaveLength(0);
+    expect(read().reviewHistory?.events).toHaveLength(1);
     expect(within(plan()).getByText(/1 of \d+ tasks complete/)).toBeInTheDocument();
   });
 
