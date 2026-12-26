@@ -3,6 +3,13 @@ import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react
 import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
 import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPanel';
+import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
+import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
+import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
+import { createReview, gradeReview, reviewKey, type ReviewGrade, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
+import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
+import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import {
@@ -70,6 +77,17 @@ function openProblem(event: MouseEvent<HTMLAnchorElement>, contestId: number, in
   requestSolveNavigation(contestId, index);
 }
 
+function sameEntry(a: MistakeEntry | undefined, b: MistakeEntry | null): boolean {
+  if (!a || !b) return !a && !b;
+  const fields = (entry: MistakeEntry) => [entry.id, entry.topicId, entry.problem?.contestId, entry.problem?.index,
+    entry.problem?.name, entry.problem?.rating, entry.category, entry.note, entry.resolved, entry.createdAt, entry.updatedAt];
+  return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
+}
+
+function journalId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export function PracticeLearningPath(props: PracticeLearningPathProps) {
   const key = learningStorageKey(props.accountId, props.handle);
   return <LearningPath key={key} storageKey={key} {...props} />;
@@ -77,9 +95,21 @@ export function PracticeLearningPath(props: PracticeLearningPathProps) {
 
 function LearningPath({
   storageKey, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
-  submissionsLoading, onRetryHistory, queued, onSave, saving, accountId, hasProfile,
+  submissionsLoading, onRetryHistory, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
+  const trainingKey = trainingStorageKey(accountId, handle);
+  const training = useTrainingState(trainingKey);
+  const updateTraining = training.update;
+  const [now, setNow] = useState(() => Date.now());
+  const [initialDraft] = useState(() => readJournalDraft(trainingKey));
+  const [draft, setDraft] = useState<MistakeEntry | null>(initialDraft?.entry ?? null);
+  const draftBaseline = useRef<MistakeEntry | null>(initialDraft?.baseline ?? null);
+  const [journalError, setJournalError] = useState<string | null>(null);
+  const [trainingFeedback, setTrainingFeedback] = useState('');
+  const [trainingImported, setTrainingImported] = useState(false);
+  const focusLesson = useRef(false);
+  const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
   const guestPreferences = useMemo(() => hasProfile ? readLearningPreferences(learningStorageKey(null, '')) : null, [hasProfile]);
@@ -105,8 +135,54 @@ function LearningPath({
     () => getLearningProblems(topic, levelTarget, levelProblems, submissions ?? [], queued, preferences.practiced, true, true),
     [topic, levelTarget, levelProblems, submissions, queued, preferences.practiced]
   );
+  const dailySuggestions = useMemo(
+    () => getLearningProblems(topic, levelTarget, levelProblems, submissions ?? [], queued, preferences.practiced, true),
+    [topic, levelTarget, levelProblems, submissions, queued, preferences.practiced]
+  );
+  const previewPlan = useMemo(() => buildDailyPlan({ topicId: topic.id, level, target, minutes: training.state.minutes,
+    now, suggestions: dailySuggestions, cards: training.state.cards }),
+  [topic.id, level, target, training.state.minutes, training.state.cards, now, dailySuggestions]);
+  const activePlan = training.state.plan?.date === localDay(now) ? training.state.plan : null;
+  const plan = activePlan ?? previewPlan;
+  const automatic = activePlan ? plan.tasks.filter(task => {
+    if (task.kind === 'study') return preferences.studied?.includes(studyKey(task.topicId, task.level));
+    if (!task.problem) return false;
+    const key = reviewKey(task.problem);
+    if (task.kind === 'review') return training.state.cards.some(card => reviewKey(card.problem) === key
+      && card.lastReviewedAt !== null && card.lastReviewedAt >= plan.createdAt);
+    return preferences.practiced.some(record => record.topicId === task.topicId && reviewKey(record) === key)
+      || (submissions ?? []).some(submission => submission.verdict === 'OK'
+        && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
+  }).map(task => task.id) : [];
+  const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
+  const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== target || plan.minutes !== training.state.minutes);
+  const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
+  const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0);
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const interval = window.setInterval(tick, 60_000);
+    window.addEventListener('focus', tick);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', tick); };
+  }, []);
+  useEffect(() => {
+    if (submissions && !submissionsLoading && submissions.length) {
+      updateTraining(current => syncAcceptedReviews(current, submissions, topic.id, now));
+    }
+  }, [submissions, submissionsLoading, topic.id, now, updateTraining]);
+  useEffect(() => {
+    writeJournalDraft(trainingKey, draft ? { entry: draft, baseline: draftBaseline.current } : null);
+  }, [trainingKey, draft]);
+  useEffect(() => {
+    if (focusLesson.current) {
+      focusLesson.current = false;
+      lessonHeading.current?.focus();
+      lessonHeading.current?.scrollIntoView?.({ block: 'start' });
+    }
+  });
   const completed = progress.filter(item => item.complete).length;
   const skipped = preferences.skipped.includes(topic.id);
+  const reviewKeys = useMemo(() => new Set(training.state.cards.map(card => reviewKey(card.problem))), [training.state.cards]);
 
   useEffect(() => { writeLearningPreferences(storageKey, preferences); }, [storageKey, preferences]);
   useEffect(() => {
@@ -138,13 +214,78 @@ function LearningPath({
       && record.contestId === problem.contestId && record.index === problem.index)),
     { topicId: topic.id, contestId: problem.contestId, index: problem.index, name: problem.name, rating: problem.rating }],
   }));
-  const undoPractice = (contestId: number, index: string) => setPreferences(current => ({
-    ...current,
-    practiced: current.practiced.filter(record => !(record.topicId === topic.id && record.contestId === contestId && record.index === index)),
-  }));
+  const undoPractice = (contestId: number, index: string) => {
+    setPreferences(current => ({ ...current,
+      practiced: current.practiced.filter(record => !(record.topicId === topic.id && record.contestId === contestId && record.index === index)),
+    }));
+    const key = reviewKey({ contestId, index });
+    updateTraining(current => ({ ...current, cards: current.cards.filter(card => !(reviewKey(card.problem) === key
+      && card.topicId === topic.id && card.source === 'self-reported' && card.revision === 0)) }));
+  };
   const goToPractice = () => {
     practiceHeading.current?.focus();
     practiceHeading.current?.scrollIntoView?.({ block: 'start' });
+  };
+
+  const addReview = (problem: ReviewProblem, source: ReviewSource) => {
+    const key = reviewKey(problem);
+    if (!key) return;
+    training.update(current => {
+      if (current.cards.some(card => reviewKey(card.problem) === key)) return current;
+      return { ...current, dismissed: current.dismissed.filter(item => item !== key),
+        cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, source, Date.now())] };
+    });
+  };
+  const markPracticed = (problem: CFProblem & { contestId: number; rating: number }) => {
+    recordPractice(problem);
+    const key = reviewKey(problem);
+    training.update(current => {
+      if (!key || current.dismissed.includes(key) || current.cards.some(card => reviewKey(card.problem) === key)) return current;
+      return { ...current, cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, 'self-reported', Date.now())] };
+    });
+  };
+  const beginJournal = (problem?: ReviewProblem) => {
+    if (draft) {
+      setTrainingFeedback('Finish or cancel the open journal entry first.');
+      document.getElementById('training-journal-title')?.closest('section')?.querySelector('textarea')?.focus();
+      return;
+    }
+    const time = Date.now();
+    const id = journalId();
+    draftBaseline.current = null;
+    setJournalError(null);
+    setTrainingFeedback('');
+    setDraft({ id, topicId: topic.id, ...(problem ? { problem: { contestId: problem.contestId, index: problem.index,
+      name: problem.name.slice(0, 200) || reviewKey(problem), rating: problem.rating } } : {}),
+      category: 'Understanding', note: '', resolved: false, createdAt: time, updatedAt: time });
+  };
+  const grade = (key: string, value: ReviewGrade, revision: number) => {
+    training.update(current => {
+      const card = current.cards.find(item => reviewKey(item.problem) === key);
+      if (!card || card.revision !== revision) return current;
+      const plan = current.plan;
+      const task = plan?.tasks.find(item => item.kind === 'review' && item.problem && reviewKey(item.problem) === key);
+      return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, Date.now(), revision) : item),
+        plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
+    });
+  };
+  const removeReview = (key: string) => training.update(current => ({ ...current,
+    cards: current.cards.filter(card => reviewKey(card.problem) !== key), dismissed: [...new Set([...current.dismissed, key])] }));
+  const startPlan = () => {
+    const time = Date.now();
+    setNow(time);
+    training.update(current => ({ ...current, plan: buildDailyPlan({ topicId: topic.id, level, target,
+      minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards }) }));
+  };
+  const toggleTask = (id: string) => training.update(current => {
+    if (!current.plan || !activePlan || current.plan.createdAt !== activePlan.createdAt || !current.plan.tasks.some(task => task.id === id)) return current;
+    return { ...current, plan: { ...current.plan, done: current.plan.done.includes(id)
+      ? current.plan.done.filter(item => item !== id) : [...current.plan.done, id] } };
+  });
+  const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
+    setPreferences(current => ({ ...current, selectedTopic: topicId }));
+    setLevelChoice({ topicId, level: nextLevel });
+    focusLesson.current = true;
   };
 
   return (
@@ -168,6 +309,76 @@ function LearningPath({
           </div>
         </div>
       </div>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">Training plans, reviews and journal entries are saved in this browser for this profile. They do not sync across devices.</p>
+      {training.error && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--warning))]/40 p-4 text-sm">
+        <p>{training.error}</p>
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" variant="outline" size="sm" onClick={training.retry}>Retry storage</Button>
+          {training.dirty && <Button type="button" variant="outline" size="sm" onClick={() => {
+            if (window.confirm('Discard unsaved training changes and load the saved copy?')) training.reload();
+          }}>Load saved copy</Button>}
+        </div>
+      </div>}
+      {hasGuestTraining && !trainingImported && guestTraining && <div className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+        <p>Guest reviews or journal entries are available in this browser.</p>
+        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => {
+          training.update(current => mergeTrainingProgress(current, guestTraining.state));
+          setTrainingImported(true);
+          setTrainingFeedback('Guest reviews and journal entries imported.');
+        }}>Import guest training</Button>
+      </div>}
+      {trainingFeedback && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">{trainingFeedback}</p>}
+      {(submissionsLoading || (hasProfile && submissions === null)) && <p className="text-sm text-[rgb(var(--muted-foreground))]">
+        {submissionsLoading ? 'Loading profile history. Training suggestions may change.' : 'Profile history is unavailable. Suggestions may include previously solved problems.'}{' '}
+        {!submissionsLoading && onRetryHistory && <button type="button" className="underline text-[rgb(var(--primary))]" onClick={onRetryHistory}>Retry history</button>}
+      </p>}
+      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
+        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
+        completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
+        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview} />
+      <TrainingJournal entries={training.state.journal} draft={draft} error={journalError} onBegin={() => beginJournal()}
+        onDraft={next => {
+          if (!next) { draftBaseline.current = null; setJournalError(null); }
+          else if (!draft) draftBaseline.current = training.state.journal.find(entry => entry.id === next.id) ?? null;
+          setDraft(next);
+        }} onSaveAsNew={() => {
+          if (!draft) return;
+          const time = Date.now();
+          draftBaseline.current = null;
+          setDraft({ ...draft, id: journalId(), createdAt: time, updatedAt: time });
+          setJournalError(null);
+        }}
+        onSave={entry => {
+          let saved = false;
+          const persisted = training.update(current => {
+            const latest = current.journal.find(item => item.id === entry.id);
+            if (!sameEntry(latest, draftBaseline.current)) return current;
+            saved = true;
+            return { ...current, journal: [...current.journal.filter(item => item.id !== entry.id), entry] };
+          });
+          if (saved && persisted) { setDraft(null); draftBaseline.current = null; setJournalError(null); setTrainingFeedback('Journal entry saved.'); }
+          else if (saved) {
+            draftBaseline.current = entry;
+            setDraft(entry);
+            setJournalError(null);
+            setTrainingFeedback('The journal entry is kept in this tab. Retry browser storage before leaving.');
+          }
+          else setJournalError('This entry changed in another tab. Keep your draft as a new entry or cancel to view the saved version.');
+        }} onDelete={id => {
+          const shown = training.state.journal.find(entry => entry.id === id);
+          let deleted = false;
+          training.update(current => {
+            if (!shown || !sameEntry(current.journal.find(entry => entry.id === id), shown)) return current;
+            deleted = true;
+            return { ...current, journal: current.journal.filter(entry => entry.id !== id) };
+          });
+          setJournalError(deleted ? null : 'This entry changed in another tab. Review the saved version before deleting.');
+          if (deleted) setTrainingFeedback('Journal entry deleted.');
+        }} onToggle={id => {
+          const shown = training.state.journal.find(entry => entry.id === id);
+          training.update(current => ({ ...current, journal: current.journal.map(entry => entry.id === id && sameEntry(entry, shown ?? null)
+            ? { ...entry, resolved: !entry.resolved, updatedAt: Date.now() } : entry) }));
+        }} />
       {hasGuestProgress && !guestImported && guestPreferences && <div className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
         <p className="text-[rgb(var(--muted-foreground))]">This browser has guest learning progress.</p>
         <button type="button" className="mt-2 font-medium text-[rgb(var(--primary))] underline" onClick={() => {
@@ -181,7 +392,7 @@ function LearningPath({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm text-[rgb(var(--muted-foreground))]">{topic.stage}</p>
-            <h3 className="mt-1 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
+            <h3 ref={lessonHeading} tabIndex={-1} className="mt-1 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[rgb(var(--foreground))]">{topic.goal}</p>
           </div>
           <div className="min-w-48">
@@ -242,7 +453,10 @@ function LearningPath({
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
         </p>}
-        {!problemsLoading && !problemsFailed && suggestions.map(({ problem, step, prior }) => (
+        {!problemsLoading && !problemsFailed && suggestions.map(pick => {
+          const { problem, step, prior } = pick;
+          const inReview = reviewKeys.has(reviewKey(problem));
+          return (
           <article key={problem.contestId + '/' + problem.index} className="rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
@@ -253,6 +467,7 @@ function LearningPath({
                   {problem.index}. {problem.name} <ChevronRight aria-hidden="true" className="size-4" />
                 </a>
                 <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{problem.contestId}{problem.index} · Rating {problem.rating.toLocaleString()}</p>
+                <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{suggestionReason(pick, topic.title, levelTarget)}</p>
               </div>
               {accountId && <Button type="button" variant="outline" size="sm" disabled={prior === 'saved' || saving}
                 onClick={() => onSave(problem)}>{prior === 'saved' ? 'In your queue' : 'Save to practice'}</Button>}
@@ -263,12 +478,17 @@ function LearningPath({
                 {topic.hints.map(hint => <li key={hint}>{hint}</li>)}
               </ol>
             </details>
-            <button type="button" onClick={() => recordPractice(problem)}
-              className="mt-3 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
-              Mark practiced in this browser
-            </button>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button type="button" onClick={() => markPracticed(problem)}
+                className="min-h-11 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">Mark practiced in this browser</button>
+              <button type="button" disabled={inReview} onClick={() => addReview(problem, 'manual')}
+                aria-label={'Add ' + problem.contestId + problem.index + ' to review'} className="min-h-11 text-sm text-[rgb(var(--primary))] underline disabled:opacity-60">{inReview ? 'In review' : 'Add to review'}</button>
+              <button type="button" onClick={() => beginJournal(problem)} aria-label={'Log mistake for ' + problem.contestId + problem.index}
+                className="min-h-11 text-sm text-[rgb(var(--primary))] underline">Log mistake</button>
+            </div>
           </article>
-        ))}
+          );
+        })}
         {!problemsLoading && !problemsFailed && <TopicProblemBank
           key={topic.id + ':' + level}
           topic={topic}
@@ -281,7 +501,10 @@ function LearningPath({
           canSave={accountId !== null}
           saving={saving}
           onSave={onSave}
-          onRecord={recordPractice}
+          onRecord={markPracticed}
+          reviewKeys={reviewKeys}
+          onReview={addReview}
+          onLog={beginJournal}
         />}
         {preferences.practiced.some(record => record.topicId === topic.id) && <details className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
           <summary className="cursor-pointer font-medium text-[rgb(var(--foreground))]">Your browser practice records</summary>

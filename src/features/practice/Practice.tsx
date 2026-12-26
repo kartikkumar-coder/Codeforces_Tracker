@@ -44,7 +44,11 @@ function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: numbe
   requestSolveNavigation(contestId, index);
 }
 
-export function Practice({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, canLoadOlder }: PracticeProps) {
+export function Practice(props: PracticeProps) {
+  return <PracticeWorkspace key={JSON.stringify([props.accountId, props.handle.toLowerCase()])} {...props} />;
+}
+
+function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTargetChange, submissions, submissionsLoading = false, onRetryHistory, canLoadOlder }: PracticeProps) {
   const queryClient = useQueryClient();
   const queueKey = practiceQueueQueryKey(accountId, handle);
   const [feedback, setFeedback] = useState<{ id: number; message: string } | null>(null);

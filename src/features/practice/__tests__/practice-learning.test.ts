@@ -62,6 +62,15 @@ describe('guided practice', () => {
     expect(chooseNextTopic(progress.map(item => ({ ...item, complete: true })), [])).toBeNull();
   });
 
+  it('does not count malformed local identities or non-finite ratings as progress', () => {
+    const records: PracticeRecord[] = [
+      { topicId: 'implementation', contestId: 0, index: 'A', name: 'Invalid', rating: 1200 },
+      { topicId: 'implementation', contestId: 1, index: '../A', name: 'Invalid', rating: 1200 },
+      { topicId: 'implementation', contestId: 2, index: 'A', name: 'Invalid', rating: Infinity },
+    ];
+    expect(getTopicProgress([], 1200, records)[0]).toMatchObject({ solved: 0, practiced: 0, complete: false });
+  });
+
   it('offers a resume item and distinct graded problems without solved or unrelated items', () => {
     const problems = [problem(1, 1000), problem(2, 1200), problem(3, 1400), problem(4, 1200),
       problem(5, 1200, ['dp']), problem(6, 1200), problem(7, 1200)];
