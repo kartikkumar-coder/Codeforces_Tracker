@@ -3,6 +3,7 @@ import { Button } from '@/shared/components/ui/Button';
 import type { PracticeTopic } from '@/features/practice/model/curriculum';
 import { MASTERY_LEVELS, masteryBand, masteryRange, type MasteryLevel } from '@/features/practice/model/mastery';
 import { getTopicProblemBank, type PracticeRecord, type TopicBankProblem, type TopicProblemStatus } from '@/features/practice/model/learning';
+import { reviewKey, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
@@ -24,10 +25,13 @@ interface TopicProblemBankProps {
   saving: boolean;
   onSave: (problem: CFProblem) => void;
   onRecord: (problem: TopicBankProblem['problem']) => void;
+  reviewKeys: ReadonlySet<string>;
+  onReview: (problem: ReviewProblem, source: ReviewSource) => void;
+  onLog: (problem: ReviewProblem) => void;
 }
 
 export function TopicProblemBank({
-  topic, level, target, problems, submissions, queued, records, canSave, saving, onSave, onRecord,
+  topic, level, target, problems, submissions, queued, records, canSave, saving, onSave, onRecord, reviewKeys, onReview, onLog,
 }: TopicProblemBankProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -114,6 +118,12 @@ export function TopicProblemBank({
                 className="min-h-11 rounded-lg px-2 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
                 Mark practiced in this browser
               </button>}
+              <button type="button" disabled={reviewKeys.has(reviewKey(problem))}
+                onClick={() => onReview(problem, state === 'solved' ? 'accepted' : state === 'practiced' ? 'self-reported' : 'manual')}
+                aria-label={'Add ' + problem.contestId + problem.index + ' to review'}
+                className="min-h-11 rounded-lg px-2 text-sm text-[rgb(var(--primary))] underline disabled:opacity-60">{reviewKeys.has(reviewKey(problem)) ? 'In review' : 'Add to review'}</button>
+              <button type="button" onClick={() => onLog(problem)} aria-label={'Log mistake for ' + problem.contestId + problem.index}
+                className="min-h-11 rounded-lg px-2 text-sm text-[rgb(var(--primary))] underline">Log mistake</button>
             </div>
           </li>
         ))}

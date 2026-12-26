@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createMockQueryClient, fireEvent, render, renderHook, screen, within } from '@/testing/setup';
+import { waitFor } from '@testing-library/react';
+import { Practice } from '@/features/practice/Practice';
+import { createReview } from '@/features/practice/model/reviewScheduler';
+import { emptyTrainingState, trainingStorageKey, type TrainingState } from '@/features/practice/model/trainingStore';
+import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
+import type { CFProblem, CFSubmission } from '@/shared/types';
+
+const DAY = 86_400_000;
+const NOW = new Date(2026, 11, 28, 12).getTime();
+const problems: CFProblem[] = [800, 900, 1000, 1100, 1200, 1300, 1400].map((rating, index) => ({
+  contestId: 2100 + index, index: 'A', name: 'Exercise ' + rating, type: 'PROGRAMMING', rating, tags: ['implementation'],
+}));
+const storage = new Map<string, string>();
+const key = trainingStorageKey(null, '');
+const props = { accountId: null, handle: '', rating: 1200, selectedTarget: null, onTargetChange: vi.fn(), submissions: [], canLoadOlder: false };
+const read = (): TrainingState => JSON.parse(storage.get(key)!);
+const plan = () => screen.getByRole('region', { name: 'Today’s training plan' });
+
+beforeEach(() => {
+  storage.clear();
+  vi.mocked(localStorage.getItem).mockImplementation(k => storage.get(k) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((k, value) => { storage.set(k, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation(k => { storage.delete(k); });
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems, problemStatistics: [] });
+});
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('training workflow', () => {
+  it('keeps a started plan stable until explicitly rebuilt after settings change', async () => {
+    const targetChange = vi.fn();
+    const { rerender } = render(<Practice {...props} selectedTarget={1700} onTargetChange={targetChange} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    expect(within(plan()).getByText(/Target 900.*preference 1,700/)).toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
+    fireEvent.click(within(plan()).getAllByRole('button', { name: 'Mark done' })[0]);
+    expect(read().plan?.done).toHaveLength(1);
+    rerender(<Practice {...props} selectedTarget={1900} onTargetChange={targetChange} />);
+    expect(within(plan()).getByText(/Your settings changed/)).toBeInTheDocument();
+    expect(read().plan?.target).toBe(1700);
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Rebuild today’s plan' }));
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Confirm rebuild' }));
+    expect(read().plan?.target).toBe(1900);
+    expect(read().plan?.done).toEqual([]);
+    expect(targetChange).not.toHaveBeenCalled();
+  });
+
+  it('preserves completed review tasks after removing their review card', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me', rating: 1200 }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Good' }));
+    expect(read().cards[0].revision).toBe(1);
+    expect(read().plan?.done).toContain('review:2000/A');
+    const queue = screen.getByRole('region', { name: 'Spaced review' });
+    fireEvent.click(within(queue).getByRole('button', { name: 'Scheduled' }));
+    fireEvent.click(within(queue).getByRole('button', { name: 'Remove review' }));
+    fireEvent.click(within(queue).getByRole('button', { name: 'Confirm removal' }));
+    expect(read().cards).toHaveLength(0);
+    expect(within(plan()).getByText(/1 of \d+ tasks complete/)).toBeInTheDocument();
+  });
+
+  it('keeps a conflicting journal draft and lets the learner save it separately', async () => {
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
+    fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Check bounds' } });
+    fireEvent.click(within(journal).getByRole('button', { name: 'Save entry' }));
+    fireEvent.click(within(journal).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'My draft' } });
+    const other = read();
+    other.journal[0] = { ...other.journal[0], note: 'Other tab', updatedAt: NOW + 1 };
+    storage.set(key, JSON.stringify(other));
+    fireEvent(window, new StorageEvent('storage', { key }));
+    fireEvent.click(within(journal).getByRole('button', { name: 'Save entry' }));
+    expect(within(journal).getByRole('alert')).toHaveTextContent('changed in another tab');
+    expect(read().journal[0].note).toBe('Other tab');
+    fireEvent.click(within(journal).getByRole('button', { name: 'Keep draft as new entry' }));
+    fireEvent.click(within(journal).getByRole('button', { name: 'Save entry' }));
+    expect(read().journal.map(entry => entry.note).sort()).toEqual(['My draft', 'Other tab']);
+  });
+
+  it('restores an unsaved journal draft only for its original profile', async () => {
+    const first = render(<Practice {...props} handle="alpha" />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
+    fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Remember the empty case' } });
+    first.unmount();
+    const second = render(<Practice {...props} handle="beta" />);
+    expect(screen.queryByLabelText('What will you change next time?')).not.toBeInTheDocument();
+    second.unmount();
+    render(<Practice {...props} handle="alpha" />);
+    expect(screen.getByLabelText('What will you change next time?')).toHaveValue('Remember the empty case');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('What will you change next time?')).not.toBeInTheDocument();
+  });
+
+  it('does not start while history is loading and never imports another profile’s state', async () => {
+    const alphaKey = trainingStorageKey(null, 'alpha');
+    storage.set(alphaKey, JSON.stringify({ ...emptyTrainingState(), minutes: 90 }));
+    const { rerender } = render(<Practice {...props} handle="alpha" submissions={null} submissionsLoading />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeDisabled();
+    rerender(<Practice {...props} handle="beta" submissions={[]} />);
+    expect(screen.getByLabelText('Session length')).toHaveValue('60');
+    rerender(<Practice {...props} handle="alpha" submissions={[]} />);
+    expect(screen.getByLabelText('Session length')).toHaveValue('90');
+  });
+
+  it('recovers from a failed problem set without starting an incomplete plan', async () => {
+    vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
+    render(<Practice {...props} />);
+    const retry = await screen.findByRole('button', { name: 'Retry problems' });
+    expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeDisabled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeEnabled());
+    expect(cfApi.getProblems).toHaveBeenCalledTimes(2);
+  });
+
+  it('isolates delayed queue updates when profiles switch with the same problem', async () => {
+    const item: PracticeQueueItem = { contestId: 2100, index: 'A', name: 'Exercise 800', solved: false, savedAt: NOW, solvedAt: null };
+    const accepted: CFSubmission = { id: 1, contestId: 2100, creationTimeSeconds: NOW / 1000, relativeTimeSeconds: 0,
+      problem: problems[0], author: { contestId: 2100, members: [{ handle: 'alpha' }] }, programmingLanguage: 'C++17',
+      verdict: 'OK', testset: 'TESTS', passedTestCount: 0, timeConsumedMillis: 0, memoryConsumedBytes: 0 };
+    let finishAlpha!: (items: PracticeQueueItem[]) => void;
+    let finishBeta!: (items: PracticeQueueItem[]) => void;
+    vi.spyOn(cfApi, 'listPractice').mockResolvedValue([item]);
+    const mark = vi.spyOn(cfApi, 'markPracticeSolved').mockImplementation(handle => new Promise(resolve => {
+      if (handle === 'alpha') finishAlpha = resolve;
+      else finishBeta = resolve;
+    }));
+    const client = createMockQueryClient();
+    const { rerender } = render(<Practice {...props} accountId="account" handle="alpha" submissions={[accepted]} />, { queryClient: client });
+    await waitFor(() => expect(mark).toHaveBeenCalledWith('alpha', expect.objectContaining({ solved: true })));
+    rerender(<Practice {...props} accountId="account" handle="beta" submissions={[{ ...accepted, author: { contestId: 2100, members: [{ handle: 'beta' }] } }]} />);
+    await waitFor(() => expect(mark).toHaveBeenCalledWith('beta', expect.objectContaining({ solved: true })));
+    await act(async () => { finishAlpha([{ ...item, solved: true, name: 'Alpha only' }]); });
+    expect(client.getQueryData(['practice-queue', 'account', 'beta'])).toEqual({ handle: 'beta', items: [item] });
+    await act(async () => { finishBeta([{ ...item, solved: true, name: 'Beta only' }]); });
+    expect(client.getQueryData(['practice-queue', 'account', 'beta'])).toEqual({ handle: 'beta', items: [{ ...item, solved: true, name: 'Beta only' }] });
+  });
+});
+
+describe('training storage recovery', () => {
+  it('retains unsaved changes on quota failure and retries when storage recovers', () => {
+    const { result } = renderHook(() => useTrainingState(key));
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    act(() => result.current.update(state => ({ ...state, minutes: 90 })));
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.state.minutes).toBe(90);
+    act(() => result.current.retry());
+    expect(result.current.dirty).toBe(false);
+    expect(read().minutes).toBe(90);
+  });
+
+  it('never overwrites corrupt data or a newer cross-tab copy on retry', () => {
+    storage.set(key, '{broken');
+    const first = renderHook(() => useTrainingState(key));
+    expect(first.result.current.error).toBeTruthy();
+    act(() => first.result.current.update(state => ({ ...state, minutes: 30 })));
+    expect(storage.get(key)).toBe('{broken');
+    first.unmount();
+    storage.delete(key);
+    const second = renderHook(() => useTrainingState(key));
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    act(() => second.result.current.update(state => ({ ...state, minutes: 30 })));
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), minutes: 90 }));
+    act(() => second.result.current.retry());
+    expect(second.result.current.error).toMatch(/another tab/);
+    expect(read().minutes).toBe(90);
+    act(() => second.result.current.reload());
+    expect(second.result.current.state.minutes).toBe(90);
+  });
+});

@@ -101,7 +101,7 @@ function identity(contestId: number | null | undefined, index: string): string {
     ? '' : String(contestId) + '/' + index;
 }
 
-function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId = problem.contestId): boolean {
+export function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId = problem.contestId): boolean {
   if (isCuratedTopicProblem(topic.id, contestId, problem.index)) return true;
   const tags = new Set(problem.tags ?? []);
   if (!topic.tags.some(tag => tags.has(tag))) return false;
@@ -162,7 +162,8 @@ export function getTopicProgress(submissions: readonly CFSubmission[], target: n
     }
     const practiced = new Set(solved);
     for (const record of records) {
-      if (record.topicId === topic.id && record.rating >= floor) practiced.add(identity(record.contestId, record.index));
+      const key = identity(record.contestId, record.index);
+      if (record.topicId === topic.id && key && Number.isFinite(record.rating) && record.rating >= floor) practiced.add(key);
     }
     return { topic, solved: solved.size, practiced: practiced.size, attempted: attempted.size, complete: practiced.size >= TOPIC_SOLVES_REQUIRED };
   });

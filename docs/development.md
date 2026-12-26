@@ -43,6 +43,7 @@ Copy `.env.example` to `.env` when local settings need overriding. Keep credenti
 - Add API routes under `backend/routes/` and register them in the application entry point. Put reusable logic in `backend/services/` and storage operations behind the interfaces in `backend/storage/`.
 - Add workspace pages to the relevant `src/features/` directory. Keep feature-specific components, models and tests nearby. Server requests use the shared API client and TanStack Query.
 - Practice material and selection logic live under `src/features/practice/`. Include regression tests when changing recommendations or study content.
+- The [Phase 1 training workflow](phase-1-training.md) describes daily plans, review scheduling and browser-local journal storage.
 - Put reusable code in `src/shared/` and keep it independent of app and feature modules. Feature models and study content should stay independent of UI components. `npm run check:architecture` checks these boundaries. Use the `@/` alias for cross-directory imports.
 - Build `shared-types/` after changing its exports with `npm --prefix shared-types run build`.
 - Keep database changes compatible with the native SQLite and Worker D1 paths. Add a migration under `migrations/` when needed.

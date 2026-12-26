@@ -1,0 +1,129 @@
+"""Exercise the built Practice training workflow with isolated browser fixtures.
+
+Requires Python Playwright and a Chromium executable. Run after npm run build.
+"""
+
+import argparse
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not Path(self.translate_path(self.path)).is_file():
+            self.path = "/index.html"
+        super().do_GET()
+
+    def log_message(self, _format, *_args):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", default="dist")
+    parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
+    args = parser.parse_args()
+    dist = Path(args.dist).resolve()
+    if not (dist / "index.html").is_file():
+        parser.error("Build the frontend first.")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=str(dist)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    writes = []
+    problems = [
+        {"contestId": 2100 + i, "index": "A", "name": f"Exercise {rating}",
+         "type": "PROGRAMMING", "rating": rating, "tags": ["implementation"]}
+        for i, rating in enumerate([800, 900, 1000, 1100, 1200, 1400])
+    ]
+
+    def route_request(route):
+        request = route.request
+        url = urlparse(request.url)
+        if not request.url.startswith(origin + "/"):
+            route.abort()
+        elif url.path.startswith("/api/"):
+            if request.method != "GET":
+                writes.append(request.method + " " + url.path)
+                route.abort()
+                return
+            if url.path == "/api/auth/me":
+                route.fulfill(status=401, json={"detail": "Anonymous fixture"})
+            elif url.path == "/api/general/problems":
+                route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
+            elif url.path == "/api/general/health":
+                route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
+            else:
+                route.fulfill(json={"success": True, "data": []})
+        else:
+            route.continue_()
+
+    try:
+        with sync_playwright() as playwright:
+            chrome = args.chrome
+            if not chrome and os.name == "nt":
+                candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+                chrome = str(candidate) if candidate.exists() else None
+            browser = playwright.chromium.launch(headless=True, executable_path=chrome)
+            for width, height in [(1280, 900), (390, 844)]:
+                context = browser.new_context(viewport={"width": width, "height": height},
+                                              reduced_motion="reduce", service_workers="block")
+                context.route("**/*", route_request)
+                context.add_init_script("""(() => {
+                  const key = 'cf-tracker-training-v1:guest:';
+                  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+                    version: 1, minutes: 60, dismissed: [], journal: [], plan: null,
+                    cards: [{problem: {contestId: 2000, index: 'A', name: 'Review fixture', rating: 1200},
+                      topicId: 'implementation', source: 'manual', stage: 0,
+                      dueAt: Date.now() - 1000, lastReviewedAt: null, revision: 0}]
+                  }));
+                })();""")
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(origin + "/practice", wait_until="networkidle")
+                plan = page.get_by_role("region", name="Today’s training plan")
+                expect(plan.get_by_role("button", name="Start today’s plan")).to_be_enabled()
+                plan.get_by_label("Session length").select_option("30")
+                plan.get_by_role("button", name="Start today’s plan").focus()
+                page.keyboard.press("Enter")
+                plan.get_by_role("button", name="Good", exact=True).focus()
+                page.keyboard.press("Enter")
+                expect(plan.get_by_text("1 of", exact=False)).to_be_visible()
+                journal = page.get_by_role("region", name="Mistake journal")
+                journal.get_by_role("button", name="Add journal entry").focus()
+                page.keyboard.press("Enter")
+                note = journal.get_by_label("What will you change next time?")
+                expect(note).to_be_focused()
+                note.fill("Check the boundary case first.")
+                page.reload(wait_until="networkidle")
+                expect(journal.get_by_label("What will you change next time?")).to_have_value("Check the boundary case first.")
+                journal.get_by_role("button", name="Save entry").focus()
+                page.keyboard.press("Enter")
+                page.reload(wait_until="networkidle")
+                expect(journal.get_by_text("Check the boundary case first.")).to_be_visible()
+                expect(plan.get_by_label("Session length")).to_have_value("30")
+                plan.get_by_role("button", name="Go to lesson").click()
+                expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_focused()
+                assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                assert not errors, errors
+                print(f"PASS {width}x{height}: keyboard, review, journal, reload, focus, reduced motion, width")
+                context.close()
+            browser.close()
+        assert not writes, writes
+        print("PASS no API writes")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+if __name__ == "__main__":
+    main()
