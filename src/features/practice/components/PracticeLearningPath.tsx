@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
+import { ProgressInsightsPanel } from '@/features/practice/components/ProgressInsights';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
@@ -8,6 +9,7 @@ import { TrainingDashboard } from '@/features/practice/components/TrainingDashbo
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { createReview, gradeReview, reviewKey, type ReviewGrade, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
+import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
@@ -142,10 +144,10 @@ function LearningPath({
   });
   const changeDifficulty = (mode: 'auto' | 'adaptive' | number) => {
     if (mode === 'adaptive') {
-      adaptivePreference.update({ enabled: true, manualTarget: customTarget ? target : adaptivePreference.preference.manualTarget });
+      if (!adaptivePreference.update({ enabled: true, manualTarget: customTarget ? target : adaptivePreference.preference.manualTarget })) return;
       onTargetChange(null);
     } else {
-      adaptivePreference.update({ enabled: false, manualTarget: null });
+      if (!adaptivePreference.update({ enabled: false, manualTarget: null })) return;
       onTargetChange(mode === 'auto' ? null : mode);
     }
   };
@@ -223,7 +225,8 @@ function LearningPath({
   const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
   const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
-  const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0);
+  const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0
+    || !!guestTraining.state.reviewHistory);
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -326,12 +329,15 @@ function LearningPath({
       category: 'Understanding', note: '', resolved: false, createdAt: time, updatedAt: time });
   };
   const grade = (key: string, value: ReviewGrade, revision: number) => {
+    const time = Date.now();
+    setNow(time);
     training.update(current => {
       const card = current.cards.find(item => reviewKey(item.problem) === key);
       if (!card || card.revision !== revision) return current;
       const plan = current.plan;
       const task = plan?.tasks.find(item => item.kind === 'review' && item.problem && reviewKey(item.problem) === key);
-      return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, Date.now(), revision) : item),
+      return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, time, revision) : item),
+        reviewHistory: recordReview(current.reviewHistory, card, value, time),
         plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
     });
   };
@@ -377,6 +383,19 @@ function LearningPath({
       </div>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      <ProgressInsightsPanel storageKey={trainingKey + ':insights-v1'} now={now} submissions={submissions}
+        quality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
+        records={preferences.practiced} training={training.state} topic={topic} level={level} baseline={levelTarget}
+        onTarget={next => {
+          if (!updateAdaptivePreference({ enabled: false, manualTarget: null })) return false;
+          onTargetChange(next); return true;
+        }}
+        onFocus={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')}
+        onResetHistory={() => {
+          const time = Date.now();
+          setNow(time);
+          return training.update(current => ({ ...current, reviewHistory: { since: time, events: [] } }));
+        }} />
       <ContestPreparation accountId={accountId} handle={handle} problems={problems} problemsLoading={problemsLoading}
         problemsFailed={problemsFailed} submissions={submissions} submissionsLoading={submissionsLoading} canLoadOlder={canLoadOlder} historyStale={historyStale}
         onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
@@ -400,7 +419,7 @@ function LearningPath({
         <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => {
           training.update(current => mergeTrainingProgress(current, guestTraining.state));
           setTrainingImported(true);
-          setTrainingFeedback('Guest reviews and journal entries imported.');
+          setTrainingFeedback('Guest reviews, review history and journal entries imported.');
         }}>Import guest training</Button>
       </div>}
       {trainingFeedback && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">{trainingFeedback}</p>}

@@ -26,9 +26,9 @@ export function useAdaptivePreference(key: string) {
   const [preference, setPreference] = useState(() => read(key));
   const [error, setError] = useState<string | null>(null);
   const update = useCallback((next: AdaptivePreference) => {
-    setPreference(next);
     try {
       window.localStorage.setItem(key, JSON.stringify(next));
+      setPreference(next);
       setError(null);
       return true;
     } catch {

@@ -21,7 +21,7 @@ export function TrainingSyncPanel({ accountAvailable, sync }: Props) {
       <h3 id="training-sync-heading" className="font-semibold text-[rgb(var(--foreground))]">Training sync</h3>
       <p className="text-[rgb(var(--muted-foreground))]">
         {accountAvailable
-          ? 'Optional sync uploads this profile’s plans, reviews, mistake journal, learning goals and difficulty settings to your account. Diagnostic answers stay in this browser.'
+          ? 'Optional sync uploads this profile’s plans, reviews and review history, mistake journal, learning goals and difficulty settings to your account. Diagnostic answers and insight preferences stay in this browser.'
           : 'Sign in and open a profile to sync training across devices. You can continue training in this browser.'}
       </p>
       {accountAvailable && <>

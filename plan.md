@@ -41,11 +41,13 @@ See the [Phase 3 guide](docs/phase-3-learning-paths.md) for behavior and verific
 
 See the [Phase 4 guide](docs/phase-4-contest-preparation.md) for the local session workflow and limits.
 
-## Phase 5 — Progress insights and training adjustments (planned)
+## Phase 5 — Progress insights and training adjustments (implemented)
 
 - Summarize topic coverage, review completion and judged results with date ranges and sample sizes.
 - Explain suggested changes and let learners accept or dismiss them. Keep self-reports separate from judged results.
 - Verify counts and rates for empty, duplicate and stale histories. Preserve journal privacy.
+
+See the [Phase 5 guide](docs/phase-5-progress-insights.md) for metric definitions, suggestions and limits.
 
 ## Verification and release
 

@@ -336,8 +336,20 @@ class SyncController {
     const result: TrainingRemote = await trainingSyncApi.put(this.account, this.handle, local, revision, signal);
     if (!this.valid(generation)) return;
     const saved = parseTrainingSyncSnapshot(result.state);
-    if (!saved || result.revision <= revision || await fingerprint(saved) !== hash) throw new Error('Invalid save response.');
+    if (!saved || result.revision <= revision) throw new Error('Invalid save response.');
+    const savedHash = await fingerprint(saved);
     if (!this.valid(generation)) return;
+    if (savedHash !== hash) {
+      // The server preserves history omitted by an older local copy. Only accept
+      // that specific addition, and never replace edits made during the upload.
+      const withoutHistory = { ...saved, training: { ...saved.training, reviewHistory: undefined } };
+      if (local.training.reviewHistory || !saved.training.reviewHistory
+        || JSON.stringify(withoutHistory) !== JSON.stringify(local)) throw new Error('Invalid save response.');
+      if (this.sameLocal(local)) { this.apply(saved, local, result.revision, savedHash); return; }
+      this.save({ enabled: true, revision: result.revision, fingerprint: hash });
+      this.pending = true;
+      return;
+    }
     this.save({ enabled: true, revision: result.revision, fingerprint: hash });
     this.conflictRevision = null;
     this.show('synced');

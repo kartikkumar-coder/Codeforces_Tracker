@@ -109,6 +109,33 @@ class Plan(StrictModel):
         return self
 
 
+class ReviewEvent(StrictModel):
+    """One completed review cycle, without journal text."""
+
+    key: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,15}/[A-Z][0-9]{0,2}$")]
+    topicId: Topic
+    dueAt: Timestamp
+    reviewedAt: Timestamp
+    grade: Literal["again", "hard", "good", "easy"]
+
+    @model_validator(mode="after")
+    def check_key(self) -> Self:
+        if int(self.key.split("/")[0]) > 9_007_199_254_740_991:
+            raise ValueError("invalid contest id")
+        return self
+
+
+class ReviewHistory(StrictModel):
+    since: Timestamp
+    events: Annotated[list[ReviewEvent], Field(max_length=1000)]
+
+    @model_validator(mode="after")
+    def check_cycles(self) -> Self:
+        if len({(event.key, event.dueAt) for event in self.events}) != len(self.events):
+            raise ValueError("duplicate review cycle")
+        return self
+
+
 class TrainingState(StrictModel):
     version: Literal[1]
     minutes: Minutes
@@ -116,6 +143,13 @@ class TrainingState(StrictModel):
     dismissed: Annotated[list[Annotated[str, Field(pattern=r"^[1-9][0-9]*/[A-Z][0-9]{0,2}$")]], Field(max_length=10000)]
     journal: Annotated[list[JournalEntry], Field(max_length=2000)]
     plan: Plan | None
+    reviewHistory: ReviewHistory | None = None
+
+    @model_validator(mode="after")
+    def check_history(self) -> Self:
+        if "reviewHistory" in self.model_fields_set and self.reviewHistory is None:
+            raise ValueError("review history must be an object when provided")
+        return self
 
 
 class LearningGoal(StrictModel):
@@ -207,12 +241,16 @@ class TrainingSyncService:
         raw = None
         if state is not None:
             TrainingDocument.model_validate(state)
-            if "goal" not in state and expected_revision > 0:
-                # Older clients omit the new field. Retain the current goal when
-                # their revision still matches; the SQL comparison guards races.
+            if expected_revision > 0 and ("goal" not in state or "reviewHistory" not in state["training"]):
+                # Older clients omit newer fields. Preserve them at the matching
+                # revision; the SQL comparison guards races with other writers.
                 previous = await self.get(user_id, handle)
-                if previous.revision == expected_revision and previous.state is not None and "goal" in previous.state:
-                    state = {**state, "goal": previous.state["goal"]}
+                if previous.revision == expected_revision and previous.state is not None:
+                    if "goal" not in state and "goal" in previous.state:
+                        state = {**state, "goal": previous.state["goal"]}
+                    prior_training = previous.state["training"]
+                    if "reviewHistory" not in state["training"] and "reviewHistory" in prior_training:
+                        state = {**state, "training": {**state["training"], "reviewHistory": prior_training["reviewHistory"]}}
             raw = json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             if len(raw.encode("utf-8")) > MAX_STATE_BYTES:
                 raise TrainingSizeError
