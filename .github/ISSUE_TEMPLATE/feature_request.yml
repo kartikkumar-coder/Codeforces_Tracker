@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement to the tracker
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would this help you do?
+      description: Describe the use case or problem.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested improvement
+      description: Share an idea for how the feature could work.
+    validations:
+      required: true
