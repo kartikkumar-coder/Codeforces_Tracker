@@ -1,126 +1,43 @@
-# Contributing to Codeforces Tracker
+# Contributing
 
-Thank you for your interest in contributing! This document provides guidelines for contributing to the project.
+Thanks for helping improve CF Tracker. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
-## Code of Conduct
+## Report a problem
 
-By participating, you agree to uphold our [Code of Conduct](CODE_OF_CONDUCT.md). Please report unacceptable behavior to the maintainers.
+Search [existing issues](https://github.com/kartikkumar-coder/Codeforces_Tracker/issues) first. Include the steps to reproduce, expected and actual behavior, and your browser or environment. Remove passwords, API keys, session cookies and private account information from screenshots and logs.
 
-## How to Contribute
+For security vulnerabilities, follow [SECURITY.md](SECURITY.md).
 
-### Reporting Bugs
+## Propose an improvement
 
-1. Check existing issues first
-2. Create a new issue with:
-   - Clear title and description
-   - Steps to reproduce
-   - Expected vs actual behavior
-   - Screenshots (if applicable)
-   - Environment details (OS, browser, Node/Python versions)
+Open an issue describing the use case and the change you have in mind. Small, focused pull requests are easier to review.
 
-### Suggesting Features
+## Set up and verify
 
-1. Check existing feature requests
-2. Create a new issue with:
-   - Clear title and description
-   - Use case and motivation
-   - Proposed solution (if any)
-   - Alternatives considered
-
-### Pull Requests
-
-1. Fork the repository
-2. Create a feature branch from `develop`
-3. Make your changes
-4. Ensure all checks pass
-5. Submit PR to `develop` branch
-
-## Development Setup
+Follow the [local setup guide](README.md#run-locally), then create a branch from `main`:
 
 ```bash
-# Clone your fork
-git clone https://github.com/YOUR_USERNAME/cf-tracker.git
-cd cf-tracker
-
-# Add upstream remote
-git remote add upstream https://github.com/ORIGINAL_OWNER/cf-tracker.git
-
-# Install dependencies
-npm install
-pip install -r backend/requirements.txt
-
-# Create feature branch
-git checkout -b feature/your-feature-name
+git switch main
+git pull --ff-only
+git switch -c my-focused-change
 ```
 
-## Coding Standards
-
-### TypeScript/React
-
-- Use TypeScript strict mode
-- Functional components with hooks
-- Proper prop typing with interfaces
-- Use `clsx` + `tailwind-merge` for styling
-- Follow React best practices
-
-### Python
-
-- Type hints required
-- Follow PEP 8 (enforced by Ruff)
-- Use Pydantic for validation
-- Async/await for I/O operations
-- Proper error handling
-
-### Git
-
-- Conventional commits
-- Small, focused commits
-- Descriptive commit messages
-- Rebase before PR
-
-## Testing Requirements
-
-- All new code must have tests
-- Maintain or improve coverage
-- Run full test suite before PR
+Run the checks relevant to your change. The full set is:
 
 ```bash
-# Frontend
+npm run lint
+npm run typecheck
 npm run test:run
-
-# Backend
-pytest backend/
+npm run test:study-references
+python -m pytest backend/ -q
+npm run build
 ```
 
-## Review Process
+The study reference tests need a GNU C++17 compiler. Install Python test dependencies with `python -m pip install pytest pytest-asyncio httpx` if needed. See the [developer documentation](DEVELOPER_DOCS.md) for more detail.
 
-1. Automated checks must pass
-2. At least one maintainer review
-3. Address all feedback
-4. Squash commits if needed
-5. Merge to `develop`
+## Submit a pull request
 
-## Release Process
-
-1. Create release branch from `develop`
-2. Version bump in `package.json` and `pyproject.toml`
-3. Update CHANGELOG.md
-4. Create PR to `main`
-5. Tag release after merge
-6. CI/CD deploys automatically
-
-## Getting Help
-
-- Check existing documentation
-- Search issues and discussions
-- Ask in Discord/Slack (if available)
-- Tag maintainers in issues
-
-## Recognition
-
-Contributors are recognized in:
-- README.md contributors section
-- Release notes
-- Annual contributor highlights
-
-Thank you for contributing! 🎉
+1. Push your branch to your fork or the repository if you have access.
+2. Open a pull request against `main` and describe the change and verification performed.
+3. Add regression tests for behavior changes and screenshots for visual changes when useful.
+4. Address review feedback and keep secrets and local databases out of commits.

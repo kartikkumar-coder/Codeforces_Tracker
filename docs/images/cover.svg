@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">CF Tracker</title>
+  <desc id="desc">A competitive programming workspace for profile analytics, guided practice, and solving.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#171928"/>
+      <stop offset="1" stop-color="#282542"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1">
+      <stop stop-color="#a89bff"/>
+      <stop offset="1" stop-color="#6956dc"/>
+    </linearGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#9c8dff" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#9c8dff" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#a99dff" stroke-opacity=".1"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1200" height="320" rx="20"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="320" fill="url(#background)"/>
+    <rect x="625" width="575" height="320" fill="url(#grid)"/>
+    <path d="M650 340C780 211 869 260 955 127S1123 42 1235-30" fill="none" stroke="#a89bff" stroke-opacity=".13" stroke-width="28"/>
+    <g transform="translate(54 46)">
+      <rect width="48" height="48" rx="14" fill="url(#accent)"/>
+      <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m17 16-8 8 8 8m14-16 8 8-8 8m-5-20-4 24"/>
+      </g>
+    </g>
+    <g font-family="Segoe UI, Arial, sans-serif">
+      <text x="54" y="156" fill="#f4f2ff" font-size="60" font-weight="700" letter-spacing="-2">CF Tracker</text>
+      <text x="56" y="196" fill="#c7c5df" font-size="24">A competitive programming workspace</text>
+      <g fill="#dedbff" font-size="15" font-weight="600">
+        <rect x="55" y="233" width="128" height="34" rx="17" fill="#38334f" stroke="#554a79"/>
+        <text x="72" y="255">Analytics</text>
+        <rect x="193" y="233" width="164" height="34" rx="17" fill="#38334f" stroke="#554a79"/>
+        <text x="210" y="255">Guided practice</text>
+        <rect x="367" y="233" width="148" height="34" rx="17" fill="#38334f" stroke="#554a79"/>
+        <text x="384" y="255">Code runner</text>
+      </g>
+      <g transform="translate(680 39)">
+        <rect width="465" height="242" rx="17" fill="#202131" stroke="#514a72"/>
+        <circle cx="26" cy="27" r="4" fill="#a89bff"/>
+        <text x="39" y="33" fill="#e3e0f9" font-size="16" font-weight="600">Rating trajectory</text>
+        <g stroke="#77718e" stroke-opacity=".26" stroke-dasharray="4 5">
+          <path d="M25 69H439M25 111H439M25 153H439M25 195H439"/>
+        </g>
+        <path d="M25 191L61 176 91 149 119 157 149 123 179 133 207 105 239 115 268 91 292 100 322 76 347 86 377 61 402 69 438 48V214H25Z" fill="url(#area)"/>
+        <path d="M25 191L61 176 91 149 119 157 149 123 179 133 207 105 239 115 268 91 292 100 322 76 347 86 377 61 402 69 438 48"
+          fill="none" stroke="#a99bff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="438" cy="48" r="7" fill="#a99bff" stroke="#ded8ff" stroke-width="2"/>
+        <circle cx="91" cy="149" r="4" fill="#6be0a7"/>
+        <circle cx="268" cy="91" r="4" fill="#6be0a7"/>
+      </g>
+    </g>
+  </g>
+</svg>
