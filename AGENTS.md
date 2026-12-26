@@ -152,3 +152,76 @@ resume costs one turn.
 * **The deployment's own gates are the real ones**: the unit suite proves the
   code, and the live platform proves the deployment. A refactor is not done
   until the live platform has been redeployed and re-verified.
+
+## Phase 1 Practice workflow used in Codex
+
+This records the workflow that produced `83ec3b3` on
+`codex/phase-1-training`. Use the same sequence for similar feature work and
+follow the user's current scope for commits, deployment and account writes.
+
+1. **Inspect and plan.** Read `AGENTS.md`, check `git status` and the current
+   branch, and inspect the existing Practice flow and persistence APIs.
+   Identify the learner workflow, data ownership and acceptance criteria.
+   The Phase 1 plan covered daily sessions, spaced review, a mistake journal
+   and explanations for recommendations. Keep existing targets and account
+   queues intact.
+2. **Review the design.** When delegation is authorized, ask read-only agents
+   to review the learning path, storage contracts and test risks. Keep the
+   fan-out within the configured limit. The existing queue supported
+   saved/solved state only, so Phase 1 used separate browser-local training
+   data with explicit guest import. Record that cross-device sync is absent.
+3. **Implement in owned slices.** Give each coding agent one production file,
+   exact interfaces and code, forbidden files, named tests and one targeted
+   verification command. The scheduler, journal UI and model tests were
+   delegated. The orchestrator implemented storage, planning and integration.
+   Check the actual files and diffs after each handoff. Use the dispatch
+   watchdog when the OpenCode session database is available. Never invent a
+   session ID for another tool's agents.
+4. **Integrate and challenge.** Connect the new controls to the existing
+   lesson and problem bank. Have a read-only reviewer inspect the integrated
+   flow. Fix confirmed issues and add regressions. The review caught stale
+   journal edits, draft replacement, oversized problem names, lost review
+   completion and profile-scoped delayed queue updates. Preserve unsaved
+   drafts in session storage when available.
+5. **Test controlled fixtures.** Exercise empty and dense pools, target
+   clamping and restoration, due boundaries, grading revisions, failed storage
+   and retry, cross-tab edits, delayed responses and profile switches. Mock
+   account APIs. Run focused tests first, then run the full suite serially
+   after agents finish. Check `git status` and the diff before committing.
+6. **Verify the build and warning provenance.** Run the checks below. Compare
+   lint and build output against an unchanged `git archive` of the base with
+   the same dependencies. `node scripts/report-bundle-chunks.mjs` identifies
+   the large module groups. Test the built UI in Chromium with fixture-only
+   API responses, keyboard navigation, mobile width and reduced motion.
+7. **Review and report.** Inspect the staged diff, commit the task atomically
+   when appropriate, and report exact results and limitations. Phase 1 stayed
+   local. No deployment, merge or real account writes were performed.
+
+### Phase 1 verification commands
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run check:architecture
+npm.cmd run lint
+npm.cmd run test:run -- src/features/practice/__tests__/training-workflow.test.tsx src/features/practice/__tests__/daily-training.test.ts src/features/practice/__tests__/review-scheduler.test.ts
+npm.cmd run test:run
+npm.cmd run build
+python scripts/review-training-browser.py
+node scripts/report-bundle-chunks.mjs
+python -m pytest backend/ -q
+python -m ruff check backend/ main.py backend_manager.py
+python -m mypy backend/
+```
+
+Use isolated temporary database paths for backend tests. The browser script
+requires Python Playwright and Chromium. Set `CHROME_PATH` if needed. The
+GNU C++17 references were checked in Ubuntu on WSL with
+`node scripts/test-study-references.mjs`.
+
+The final run passed 476 frontend tests, 335 backend tests with one skipped,
+and 20 C++ references. Desktop and mobile browser checks passed with no API
+writes. Typecheck, architecture, lint and build passed. The 10 lint warnings
+and large entry and Solve chunks were present on the base revision. The
+Practice chunk grew from 60.81 kB to 92.17 kB before gzip. Browser-local data
+does not sync across devices, and simultaneous cross-tab writes remain a
+best-effort operation.
