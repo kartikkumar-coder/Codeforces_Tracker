@@ -16,7 +16,7 @@ import pytest
 from backend.config import Settings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RUNBOOK_PATH = PROJECT_ROOT / "DEPLOYMENT.md"
+RUNBOOK_PATH = PROJECT_ROOT / "docs" / "deployment.md"
 ENV_TEMPLATE_PATH = PROJECT_ROOT / ".env.example"
 
 #: Operator and CLI inputs that are never settings fields. They live in the
@@ -114,11 +114,11 @@ def _template_keys() -> set[str]:
 
 def test_the_runbook_exists_and_is_not_empty() -> None:
     """The runbook is present and carries content."""
-    assert RUNBOOK_PATH.is_file(), "DEPLOYMENT.md must exist at the repository root"
+    assert RUNBOOK_PATH.is_file(), "docs/deployment.md must exist"
 
     text = _runbook_text()
 
-    assert text.strip(), "DEPLOYMENT.md must not be empty"
+    assert text.strip(), "docs/deployment.md must not be empty"
 
 
 @pytest.mark.parametrize("command", REQUIRED_COMMANDS)

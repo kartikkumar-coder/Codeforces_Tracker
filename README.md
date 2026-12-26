@@ -38,7 +38,7 @@ Read problem statements, edit C++17, Python 3 or Java 17 solutions, and run samp
 
 ### Manage your account
 
-Optional accounts support a synced practice queue, notifications and password recovery. Email delivery requires a configured provider for self-hosted instances. See [Password recovery](PASSWORD_RECOVERY.md) and [Notifications](NOTIFICATIONS.md).
+Optional accounts support a synced practice queue, notifications and password recovery. Email delivery requires a configured provider for self-hosted instances. See [Password recovery](docs/password-recovery.md) and [Notifications](docs/notifications.md).
 
 Screenshots show the public deployment with the profile avatar replaced by the project mark. Profile data can change over time.
 
@@ -76,7 +76,7 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). Vite starts the local FastAPI backend on port 8000. The app needs network access to fetch public Codeforces data. On Windows, use `npm.cmd` if PowerShell blocks the npm script shim.
 
-For a container-based local run, see the [deployment guide](DEPLOYMENT.md).
+For a container-based local run, use `docker compose up --build` and open http://localhost:8000.
 
 ## Architecture
 
@@ -108,12 +108,14 @@ The study reference checks invoke `g++` by default. Set `CXX` to another compati
 
 ## Project guide
 
+Browse the [documentation index](docs/README.md) or use the links below.
+
 | Resource | What you will find |
 | --- | --- |
-| [Developer documentation](DEVELOPER_DOCS.md) | Architecture, API and development details |
-| [Deployment runbook](DEPLOYMENT.md) | Cloudflare Worker, D1 and deployment operations |
-| [Password recovery](PASSWORD_RECOVERY.md) | Recovery flow and email configuration |
-| [Notifications](NOTIFICATIONS.md) | Notification configuration and behavior |
+| [Developer documentation](docs/development.md) | Architecture, API and development details |
+| [Deployment runbook](docs/deployment.md) | Cloudflare Worker, D1 and deployment operations |
+| [Password recovery](docs/password-recovery.md) | Recovery flow and email configuration |
+| [Notifications](docs/notifications.md) | Notification configuration and behavior |
 | [Browser companion](browser-extension/README.md) | Optional Chrome and Edge setup |
 | [Contributing](CONTRIBUTING.md) | How to report issues and propose changes |
 | [Security](SECURITY.md) | Private vulnerability reporting |

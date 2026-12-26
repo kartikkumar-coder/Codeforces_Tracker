@@ -18,24 +18,9 @@ open.
 
 ## Weekly email
 
-Email is disabled until the operator configures Resend. Create a Resend
-account, verify a sending domain, and configure these Cloudflare Worker
-bindings.
+Email is disabled until the operator configures a provider. Resend is the default, and Brevo supports individually verified senders. See [password recovery](password-recovery.md#email-configuration) for the shared provider setup and the configuration helper. Applying secrets changes the deployed Worker, so run it only with authorization.
 
-* `RESEND_API_KEY` is a sending-only API key stored as a Worker secret.
-* `NOTIFICATION_FROM_EMAIL` is a sender on the verified domain, such as
-  `CF Tracker <notifications@example.com>`. Store it as a Worker secret or
-  a Wrangler variable.
-* `NOTIFICATION_PUBLIC_URL` is the HTTPS origin of the tracker, configured
-  in `wrangler.toml`. Update it if the public hostname changes.
-
-For the existing Worker, run the following from the repository root and
-enter the values at the prompts.
-
-```powershell
-npx.cmd wrangler secret put RESEND_API_KEY
-npx.cmd wrangler secret put NOTIFICATION_FROM_EMAIL
-```
+The Worker also needs `NOTIFICATION_PUBLIC_URL` set to the tracker's HTTPS origin in `wrangler.toml`. Update it if the public hostname changes.
 
 Each account must verify its email through the link sent to its account
 address and explicitly enable weekly email. Failed deliveries are retried

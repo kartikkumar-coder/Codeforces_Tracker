@@ -1,5 +1,7 @@
 # Workspace review
 
+> Historical record of the December 2026 local review. Its deployment status and test results describe that review only.
+
 ## Live findings
 
 Reviewed the public `tourist` profile on `cf-tracker.spike-python.workers.dev` in Chrome at 1024×640, 390×844 and 1440×900.

@@ -33,7 +33,7 @@ python -m pytest backend/ -q
 npm run build
 ```
 
-The study reference tests need a GNU C++17 compiler. Install Python test dependencies with `python -m pip install pytest pytest-asyncio httpx` if needed. See the [developer documentation](DEVELOPER_DOCS.md) for more detail.
+The study reference tests need a GNU C++17 compiler. Install Python test dependencies with `python -m pip install pytest pytest-asyncio httpx` if needed. See the [developer documentation](docs/development.md) for more detail.
 
 ## Submit a pull request
 
