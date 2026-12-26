@@ -1,5 +1,20 @@
 const STORAGE_KEY = 'cf-tracker-practice-targets-v1';
 
+export function practiceTargetScope(accountId: string | null, handle: string): string {
+  return 'scope:' + encodeURIComponent(accountId ?? 'guest') + ':' + encodeURIComponent(handle.toLowerCase());
+}
+
+/** Assign an older handle-only preference once, preserving it for the first signed-in account. */
+export function claimLegacyTarget(targets: ReadonlyMap<string, number>, accountId: string, handle: string): ReadonlyMap<string, number> {
+  const legacy = targets.get(handle);
+  if (legacy === undefined) return targets;
+  const next = new Map(targets);
+  const scoped = practiceTargetScope(accountId, handle);
+  if (!next.has(scoped)) next.set(scoped, legacy);
+  next.delete(handle);
+  return next;
+}
+
 export function readPracticeTargets(): ReadonlyMap<string, number> {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]');

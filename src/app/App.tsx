@@ -5,7 +5,7 @@ import { SciFiHeader } from '@/app/components/SciFiHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useMotionVisibility } from '@/shared/hooks/useMotionPolicy';
 import { cfApi } from '@/shared/api/api';
-import { readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
+import { claimLegacyTarget, practiceTargetScope, readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
@@ -108,6 +108,11 @@ function AppContent() {
   const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
 
   useEffect(() => { writePracticeTargets(practiceTargets); }, [practiceTargets]);
+  useEffect(() => {
+    if (accountId && currentUser) {
+      setPracticeTargets(current => claimLegacyTarget(current, accountId, currentUser.handle));
+    }
+  }, [accountId, currentUser]);
 
   const navigate = useCallback((page: Page, replace = false) => {
     setCurrentPage(page);
@@ -420,7 +425,6 @@ function AppContent() {
       setCurrentUser(null);
       setSubmissions([]);
       setRatingHistory([]);
-      setPracticeTargets(new Map());
       setSubmissionsAvailable(false);
       setStats(null);
       localStorage.removeItem('cf-last-handle');
@@ -616,12 +620,15 @@ function AppContent() {
               accountId={currentUser ? accountId : null}
               handle={currentUser?.handle ?? ''}
               rating={currentUser?.rating ?? 0}
-              selectedTarget={practiceTargets.get(currentUser?.handle ?? '') ?? null}
+              selectedTarget={practiceTargets.get(practiceTargetScope(accountId, currentUser?.handle ?? ''))
+                ?? (currentUser ? practiceTargets.get(currentUser.handle) : undefined) ?? null}
               onTargetChange={(target) => setPracticeTargets((current) => {
                 const next = new Map(current);
                 const handle = currentUser?.handle ?? '';
-                if (target === null) next.delete(handle);
-                else next.set(handle, target);
+                const key = practiceTargetScope(accountId, handle);
+                next.delete(handle);
+                if (target === null) next.delete(key);
+                else next.set(key, target);
                 return next;
               })}
               submissions={currentUser && submissionsAvailable ? submissions : null}

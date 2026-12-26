@@ -42,6 +42,15 @@ from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
 from backend.services import password_reset
 from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
+from backend.services.training_sync import (
+    MAX_REQUEST_BYTES,
+    TrainingConflictError,
+    TrainingDelete,
+    TrainingSizeError,
+    TrainingSnapshot,
+    TrainingUpdate,
+    training_sync_service,
+)
 from backend.services.friends import (
     FriendAlreadyExistsError,
     FriendListFullError,
@@ -68,6 +77,81 @@ def _apply_cache_headers(response: Response) -> None:
 AUTH_REQUIRED: Final[dict[int | str, dict[str, object]]] = {
     401: {"model": ErrorResponse, "description": "Authentication required"},
 }
+
+_PRIVATE_HEADERS: Final = {"Cache-Control": "no-store"}
+_HANDLE_PATTERN: Final = r"^[A-Za-z0-9_.-]{1,24}$"
+
+
+async def _training_body(request: Request) -> bytes:
+    """Bound the body before parsing it, including chunked requests."""
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_REQUEST_BYTES:
+            raise HTTPException(413, "Training request is too large", headers=_PRIVATE_HEADERS)
+        body.extend(chunk)
+    return bytes(body)
+
+
+def _check_training_account(request: Request, current: CurrentSession) -> None:
+    """Reject stale requests issued before an account switch."""
+    if request.headers.get("x-training-account") != current.account.id:
+        raise HTTPException(412, "Training account changed", headers=_PRIVATE_HEADERS)
+
+
+@router.get("/training/{handle}", responses=AUTH_REQUIRED)
+async def get_training(
+    request: Request,
+    response: Response,
+    handle: str = Path(..., pattern=_HANDLE_PATTERN),
+    current: CurrentSession = Depends(require_user),
+) -> TrainingSnapshot:
+    _check_training_account(request, current)
+    response.headers.update(_PRIVATE_HEADERS)
+    return await training_sync_service.get(current.account.id, handle)
+
+
+@router.put("/training/{handle}", responses=AUTH_REQUIRED)
+async def put_training(
+    request: Request,
+    response: Response,
+    handle: str = Path(..., pattern=_HANDLE_PATTERN),
+    current: CurrentSession = Depends(require_user),
+) -> TrainingSnapshot:
+    _check_training_account(request, current)
+    try:
+        payload = TrainingUpdate.model_validate_json(await _training_body(request))
+        snapshot = await training_sync_service.replace(
+            current.account.id, handle, payload.state, payload.expected_revision,
+        )
+    except TrainingConflictError as exc:
+        raise HTTPException(409, "Training revision conflict", headers=_PRIVATE_HEADERS) from exc
+    except TrainingSizeError as exc:
+        raise HTTPException(413, "Training state is too large", headers=_PRIVATE_HEADERS) from exc
+    except (ValidationError, ValueError, UnicodeError) as exc:
+        raise HTTPException(422, "Invalid training data", headers=_PRIVATE_HEADERS) from exc
+    response.headers.update(_PRIVATE_HEADERS)
+    return snapshot
+
+
+@router.delete("/training/{handle}", responses=AUTH_REQUIRED)
+async def delete_training(
+    request: Request,
+    response: Response,
+    handle: str = Path(..., pattern=_HANDLE_PATTERN),
+    current: CurrentSession = Depends(require_user),
+) -> TrainingSnapshot:
+    _check_training_account(request, current)
+    try:
+        payload = TrainingDelete.model_validate_json(await _training_body(request))
+        snapshot = await training_sync_service.replace(
+            current.account.id, handle, None, payload.expected_revision,
+        )
+    except TrainingConflictError as exc:
+        raise HTTPException(409, "Training revision conflict", headers=_PRIVATE_HEADERS) from exc
+    except ValidationError as exc:
+        raise HTTPException(422, "Invalid training data", headers=_PRIVATE_HEADERS) from exc
+    response.headers.update(_PRIVATE_HEADERS)
+    return snapshot
 
 
 class Credentials(BaseModel):
