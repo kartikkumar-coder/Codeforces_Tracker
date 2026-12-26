@@ -56,9 +56,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Agent run artefacts. The plan and the decision ledger under `.omo/plans` and
-# `.omo/drafts` ARE committed - they are the audit trail the final
-# verification wave reads. Only the bulky or transient trees are excluded.
+# Local agent plans and transient run artifacts.
+.omo/plans/
+.omo/drafts/
 .omo/evidence/
 .omo/run-continuation/
 .omo/omo.jsonc.bak.*
