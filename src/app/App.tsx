@@ -494,7 +494,9 @@ function AppContent() {
   useEffect(() => {
     if (AUTHENTICATED_PAGES.has(currentPage) && !currentUser && !initialHandleRestoreComplete
       && Boolean(localStorage.getItem('cf-last-handle'))) return;
-    if (activePage === 'solve' && parseSolveTarget(window.location.pathname)) return;
+    // Navigation updates the URL before React commits the next page. A pending
+    // effect from the previous page must not replace a newly opened problem URL.
+    if (parseSolveTarget(window.location.pathname)) return;
     const path = pageToPath(activePage);
     if (window.location.pathname !== path) {
       window.history.replaceState({ page: activePage }, '', path);

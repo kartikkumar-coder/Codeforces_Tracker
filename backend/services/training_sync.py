@@ -118,6 +118,26 @@ class TrainingState(StrictModel):
     plan: Plan | None
 
 
+class LearningGoal(StrictModel):
+    """A single goal for the learner's weekly path."""
+
+    kind: Literal["rating", "topic"]
+    rating: Annotated[int, Field(ge=800, le=3500)] | None
+    topicId: Topic | None
+    weeklyMinutes: Literal[60, 120, 180, 300]
+    updatedAt: Timestamp
+
+    @model_validator(mode="after")
+    def check_kind(self) -> Self:
+        """Require exactly the target appropriate to the selected goal."""
+        if self.kind == "rating":
+            if self.rating is None or self.rating % 100 != 0 or self.topicId is not None:
+                raise ValueError("rating goals require a rating in steps of 100 and no topic")
+        elif self.topicId is None or self.rating is not None:
+            raise ValueError("topic goals require a topic and no rating")
+        return self
+
+
 class TrainingDocument(StrictModel):
     """The synchronized learning state and the user's target settings."""
 
@@ -125,6 +145,8 @@ class TrainingDocument(StrictModel):
     training: TrainingState
     target: Annotated[int, Field(ge=800, le=10000)] | None
     adaptive: bool
+    # Older clients omit this field. Preserve their original JSON on round trip.
+    goal: LearningGoal | None = None
 
 
 class TrainingUpdate(StrictModel):
@@ -185,6 +207,12 @@ class TrainingSyncService:
         raw = None
         if state is not None:
             TrainingDocument.model_validate(state)
+            if "goal" not in state and expected_revision > 0:
+                # Older clients omit the new field. Retain the current goal when
+                # their revision still matches; the SQL comparison guards races.
+                previous = await self.get(user_id, handle)
+                if previous.revision == expected_revision and previous.state is not None and "goal" in previous.state:
+                    state = {**state, "goal": previous.state["goal"]}
             raw = json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             if len(raw.encode("utf-8")) > MAX_STATE_BYTES:
                 raise TrainingSizeError
