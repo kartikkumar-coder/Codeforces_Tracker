@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:worker": "npm --prefix shared-types ci && npm --prefix shared-types run build && npm run build && node scripts/build-worker.mjs",
     "lint": "oxlint",
+    "check:architecture": "node --test scripts/check-architecture.test.mjs && node scripts/check-architecture.mjs",
     "preview": "vite preview",
     "test": "vitest",
     "test:ui": "vitest --ui",

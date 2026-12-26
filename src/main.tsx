@@ -1,12 +1,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import './styles/atmosphere.css'
-import './styles/workspace.css'
-import './styles/appearance-studio.css'
-import './styles/motion.css'
-import './styles/notifications.css'
-import App from './App.tsx'
+import '@/features/appearance/styles/atmosphere.css'
+import '@/app/styles/workspace.css'
+import '@/features/appearance/styles/appearance-studio.css'
+import '@/app/styles/motion.css'
+import '@/features/notifications/styles/notifications.css'
+import App from '@/app/App'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

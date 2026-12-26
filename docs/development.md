@@ -6,7 +6,11 @@ Use the [README](../README.md#run-locally) to install dependencies and start the
 
 | Path | Purpose |
 | --- | --- |
-| `src/` | React workspace, practice curriculum, editor and browser workers |
+| `src/app/` | Application composition, navigation and workspace shell |
+| `src/features/` | Feature pages, components, models, styles and colocated tests |
+| `src/shared/` | Reusable UI, hooks, API access, theme and state |
+| `src/testing/` | Shared test setup, mocks and fixtures |
+| `src/**/__tests__/` | Tests colocated with the code they exercise |
 | `backend/` | FastAPI routes, services, authentication, storage and tests |
 | `worker.py`, `worker-crypto.js` | Cloudflare runtime entry points |
 | `migrations/` | D1 schema migrations |
@@ -37,8 +41,9 @@ Copy `.env.example` to `.env` when local settings need overriding. Keep credenti
 ## Making changes
 
 - Add API routes under `backend/routes/` and register them in the application entry point. Put reusable logic in `backend/services/` and storage operations behind the interfaces in `backend/storage/`.
-- Add workspace pages under `src/pages/` and follow the existing navigation and component patterns. Server requests use the API client and TanStack Query.
-- Practice material and selection logic live under `src/lib/` and `backend/services/practiceStudy/`. Include regression tests when changing recommendations or study content.
+- Add workspace pages to the relevant `src/features/` directory. Keep feature-specific components, models and tests nearby. Server requests use the shared API client and TanStack Query.
+- Practice material and selection logic live under `src/features/practice/`. Include regression tests when changing recommendations or study content.
+- Put reusable code in `src/shared/` and keep it independent of app and feature modules. Feature models and study content should stay independent of UI components. `npm run check:architecture` checks these boundaries. Use the `@/` alias for cross-directory imports.
 - Build `shared-types/` after changing its exports with `npm --prefix shared-types run build`.
 - Keep database changes compatible with the native SQLite and Worker D1 paths. Add a migration under `migrations/` when needed.
 
@@ -46,6 +51,7 @@ Copy `.env.example` to `.env` when local settings need overriding. Keep credenti
 
 ```bash
 npm run lint
+npm run check:architecture
 npm run typecheck
 npm run test:run
 npm run test:study-references

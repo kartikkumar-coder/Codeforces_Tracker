@@ -139,11 +139,11 @@ try {
   await until(() => evaluate('location.pathname === "/practice" && !!document.querySelector("#learning-topic")'), 'guest learning path');
   await until(() => evaluate('Array.from(document.querySelectorAll("a")).some(a => a.getAttribute("href")?.startsWith("/solve/"))'), 'guest problems');
   await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Mark practiced in this browser")).click()');
-  await until(() => evaluate('document.body.innerText.includes("1 of 3 distinct problems practiced")'), 'guest progress');
+  await until(() => evaluate('document.body.innerText.includes("1 distinct problems completed") && document.body.innerText.includes("1 self reported")'), 'guest progress');
   await evaluate('Array.from(document.querySelectorAll("a")).find(a => a.getAttribute("href")?.startsWith("/solve/")).click()');
   await until(() => evaluate('location.pathname.startsWith("/solve/") && document.body.innerText.includes("Fixture problem")'), 'guest solver');
   await evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Back to Practice")).click()');
-  await until(() => evaluate('location.pathname === "/practice" && document.body.innerText.includes("1 of 3 distinct problems practiced")'), 'restored guest progress');
+  await until(() => evaluate('location.pathname === "/practice" && document.body.innerText.includes("1 distinct problems completed") && document.body.innerText.includes("1 self reported")'), 'restored guest progress');
   console.log('PASS guest learning, practice record, solver and resume');
   await evaluate('localStorage.setItem("cf-last-handle","empty"); localStorage.setItem("motion","subtle")');
   await navigate('/overview');
@@ -201,12 +201,14 @@ try {
   };
   await navigateInApp('practice');
   await until(() => evaluate('!!document.querySelector("#practice-target:not(:disabled)")'), 'Practice target');
-  await evaluate('(() => { const e = document.querySelector("#practice-target"); e.value = "3400"; e.dispatchEvent(new Event("change", {bubbles:true})); })()');
-  await until(() => evaluate('document.querySelector("#practice-target")?.value === "3400"'), 'selected target');
+  const target = await evaluate('document.querySelector("#practice-target").options[1]?.value');
+  assert.ok(target && /^\d+$/.test(target), 'a selectable rating is available');
+  await evaluate('(() => { const e = document.querySelector("#practice-target"); e.closest("details").open = true; e.value = ' + JSON.stringify(target) + '; e.dispatchEvent(new Event("change", {bubbles:true})); })()');
+  await until(() => evaluate('document.querySelector("#practice-target")?.value === ' + JSON.stringify(target)), 'selected target');
   await navigateInApp('overview');
   await until(() => evaluate('!document.querySelector("#practice-target")'), 'leave Practice');
   await navigateInApp('practice');
-  await until(() => evaluate('document.querySelector("#practice-target")?.value === "3400"'), 'restored target');
+  await until(() => evaluate('document.querySelector("#practice-target")?.value === ' + JSON.stringify(target)), 'restored target');
   console.log('PASS Practice target after navigation');
 
   await evaluate('localStorage.setItem("motion","off"); location.reload()');

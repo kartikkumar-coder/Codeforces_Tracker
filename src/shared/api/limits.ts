@@ -1,0 +1,1 @@
+export const SUBMISSION_FETCH_LIMIT = 10_000;
