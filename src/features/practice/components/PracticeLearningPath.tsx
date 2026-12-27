@@ -22,6 +22,7 @@ import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoa
 import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
 import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
+import { clearReflectionHandoff, readReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import {
@@ -127,6 +128,8 @@ function LearningPath({
   const [now, setNow] = useState(() => Date.now());
   const [initialDraft] = useState(() => readJournalDraft(trainingKey));
   const [draft, setDraft] = useState<MistakeEntry | null>(initialDraft?.entry ?? null);
+  const [reflection, setReflection] = useState(() => readReflectionHandoff(accountId, handle));
+  const [reflectionError, setReflectionError] = useState<string | null>(null);
   const adaptivePreference = useAdaptivePreference(trainingKey + ':adaptive-v1');
   const updateAdaptivePreference = adaptivePreference.update;
   const adaptive = adaptivePreference.preference.enabled && !customTarget;
@@ -329,6 +332,23 @@ function LearningPath({
       name: problem.name.slice(0, 200) || reviewKey(problem), rating: problem.rating } } : {}),
       category: 'Understanding', note: '', resolved: false, createdAt: time, updatedAt: time });
   };
+  const openReflection = () => {
+    if (!reflection) return;
+    if (draft) { setReflectionError('Finish or cancel the open journal draft first.'); return; }
+    const time = Date.now();
+    const entry: MistakeEntry = { id: journalId(), topicId: reflection.topicId, problem: reflection.problem,
+      category: 'Understanding', note: reflection.note, resolved: false, createdAt: time, updatedAt: time };
+    if (!writeJournalDraft(trainingKey, { entry, baseline: null })) {
+      setReflectionError('The journal draft could not be saved in this tab. Your reflection is still pending.');
+      return;
+    }
+    draftBaseline.current = null;
+    setJournalError(null);
+    setDraft(entry);
+    clearReflectionHandoff(accountId, handle);
+    setReflection(null);
+    setReflectionError(null);
+  };
   const grade = (key: string, value: ReviewGrade, revision: number) => {
     const time = Date.now();
     setNow(time);
@@ -437,6 +457,19 @@ function LearningPath({
         {submissionsLoading ? 'Loading profile history. Training suggestions may change.' : 'Profile history is unavailable. Suggestions may include previously solved problems.'}{' '}
         {!submissionsLoading && onRetryHistory && <button type="button" className="underline text-[rgb(var(--primary))]" onClick={onRetryHistory}>Retry history</button>}
       </p>}
+      {reflection && <section aria-label="Pending solver reflection" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
+        <h3 className="font-semibold">Pending solver reflection</h3>
+        <p className="text-sm">{reflection.problem.contestId}{reflection.problem.index} · {reflection.problem.name}</p>
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" onClick={openReflection}>Open pending solver reflection</Button>
+          <Button type="button" variant="outline" onClick={() => {
+            if (window.confirm('Discard this pending reflection?')) {
+              clearReflectionHandoff(accountId, handle); setReflection(null); setReflectionError(null);
+            }
+          }}>Discard reflection</Button>
+        </div>
+        {reflectionError && <p role="alert">{reflectionError}</p>}
+      </section>}
       <TrainingJournal entries={training.state.journal} draft={draft} error={journalError} onBegin={() => beginJournal()}
         onDraft={next => {
           if (!next) { draftBaseline.current = null; setJournalError(null); }

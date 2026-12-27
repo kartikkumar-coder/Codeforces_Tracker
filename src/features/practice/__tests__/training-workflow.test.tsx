@@ -5,6 +5,7 @@ import { Practice } from '@/features/practice/Practice';
 import { createReview } from '@/features/practice/model/reviewScheduler';
 import { emptyTrainingState, trainingStorageKey, type TrainingState } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { readReflectionHandoff, saveReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
@@ -30,6 +31,28 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('opens a scoped solver reflection without replacing a journal draft', async () => {
+    const handoff = { topicId: 'implementation', problem: { contestId: 2000, index: 'A', name: 'Example' }, note: 'Check boundaries.' };
+    expect(saveReflectionHandoff(null, 'alpha', handoff)).toBe(true);
+    const view = render(<Practice {...props} handle="alpha" />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
+    fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Existing draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open pending solver reflection' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Finish or cancel');
+    expect(within(journal).getByLabelText('What will you change next time?')).toHaveValue('Existing draft');
+    fireEvent.click(within(journal).getByRole('button', { name: 'Cancel' }));
+    vi.mocked(sessionStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Open pending solver reflection' }));
+    expect(readReflectionHandoff(null, 'alpha')).toEqual(handoff);
+    fireEvent.click(screen.getByRole('button', { name: 'Open pending solver reflection' }));
+    expect(within(journal).getByLabelText('What will you change next time?')).toHaveValue('Check boundaries.');
+    expect(readReflectionHandoff(null, 'alpha')).toBeNull();
+    view.unmount();
+    render(<Practice {...props} handle="alpha" />);
+    expect(screen.getByLabelText('What will you change next time?')).toHaveValue('Check boundaries.');
+  });
   it('keeps a started plan stable until explicitly rebuilt after settings change', async () => {
     const targetChange = vi.fn();
     const { rerender } = render(<Practice {...props} selectedTarget={1700} onTargetChange={targetChange} />);

@@ -68,9 +68,11 @@ Rank a broad problem pool with explanations, filters and manual overrides. Handl
 
 See the [Phase 8 guide](docs/phase-8-problem-discovery.md).
 
-## Phase 9 — Guided solving (planned)
+## Phase 9 — Guided solving (implemented)
 
 Offer optional progressive hints, custom tests and reflection from the solver. Preserve drafts and confirmed submission.
+
+See the [Phase 9 guide](docs/phase-9-guided-solving.md).
 
 ## Phase 10 — Recall and spaced review (planned)
 

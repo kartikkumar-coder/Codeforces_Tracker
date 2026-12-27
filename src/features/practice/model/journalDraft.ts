@@ -30,11 +30,12 @@ export function readJournalDraft(profileKey: string): JournalDraft | null {
 }
 
 /** Drafts stay in this tab and are removed when saved or cancelled. */
-export function writeJournalDraft(profileKey: string, draft: JournalDraft | null): void {
+export function writeJournalDraft(profileKey: string, draft: JournalDraft | null): boolean {
   try {
     if (draft) window.sessionStorage.setItem(key(profileKey), JSON.stringify(draft));
     else window.sessionStorage.removeItem(key(profileKey));
+    return true;
   } catch {
-    // The editor remains usable when session storage is unavailable.
+    return false;
   }
 }
