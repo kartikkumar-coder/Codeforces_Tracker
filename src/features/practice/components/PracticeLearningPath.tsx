@@ -18,6 +18,7 @@ import { createReview, gradeReview, reviewKey, updateReviewSchedule, type Review
 import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { useLearningPreferences } from '@/features/practice/model/useLearningPreferences';
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
 import { isTrainingSyncOff, useTrainingSync } from '@/features/practice/model/useTrainingSync';
@@ -35,8 +36,8 @@ import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/c
 import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
   chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, matchesTopic, mergeLearningPreferences,
-  readLearningPreferences, topicTarget, writeLearningPreferences,
-  type LearningPreferences, type TopicProgress,
+  readLearningPreferences, topicTarget,
+  type TopicProgress,
 } from '@/features/practice/model/learning';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import type { CFProblem, CFSubmission } from '@/shared/types';
@@ -129,11 +130,7 @@ function LearningPath({
   storageKey, initialTopic = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
-  const [preferences, setPreferences] = useState<LearningPreferences>(() => {
-    const saved = readLearningPreferences(storageKey);
-    return initialTopic && PRACTICE_TOPICS.some(topic => topic.id === initialTopic)
-      ? { ...saved, selectedTopic: initialTopic } : saved;
-  });
+  const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
   const trainingKey = trainingStorageKey(accountId, handle);
   const training = useTrainingState(trainingKey);
   const goals = useLearningGoal(trainingKey + ':goals-v1');
@@ -296,31 +293,25 @@ function LearningPath({
   const skipped = preferences.skipped.includes(topic.id);
   const reviewKeys = useMemo(() => new Set(training.state.cards.map(card => reviewKey(card.problem))), [training.state.cards]);
 
-  useEffect(() => { writeLearningPreferences(storageKey, preferences); }, [storageKey, preferences]);
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === storageKey) setPreferences(readLearningPreferences(storageKey));
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [storageKey]);
-
   const selectTopic = (id: string | null) => {
     updateTopicRequest(id);
     setLevelChoice(null);
     setPreferences(current => ({ ...current, selectedTopic: id }));
   };
   const studyMark = studyKey(topic.id, level);
-  const toggleStudied = () => setPreferences(current => {
-    const studied = current.studied ?? [];
-    return { ...current, studied: studied.includes(studyMark) ? studied.filter(key => key !== studyMark) : [...studied, studyMark] };
-  });
+  const toggleStudied = () => {
+    const wasStudied = (preferences.studied ?? []).includes(studyMark);
+    return setPreferences(current => {
+      const studied = (current.studied ?? []).filter(key => key !== studyMark);
+      return { ...current, studied: wasStudied ? studied : [...studied, studyMark] };
+    });
+  };
   const toggleSkipped = () => {
     updateTopicRequest(null);
     setPreferences(current => ({
       ...current,
       selectedTopic: null,
-      skipped: current.skipped.includes(topic.id) ? current.skipped.filter(id => id !== topic.id) : [...current.skipped, topic.id],
+      skipped: skipped ? current.skipped.filter(id => id !== topic.id) : [...new Set([...current.skipped, topic.id])],
     }));
   };
   const recordPractice = (problem: CFProblem & { contestId: number; rating: number }) => setPreferences(current => ({
@@ -473,6 +464,10 @@ function LearningPath({
           </div>
         </div>
       </div>
+      {preferenceError && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+        <p>{preferenceError}</p>
+        <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryPreferences}>Retry learning storage</button>
+      </div>}
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson}
