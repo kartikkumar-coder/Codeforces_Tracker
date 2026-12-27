@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { billingApi, isHostedCheckoutUrl, type ReportOffer as Offer, type ReportStatus } from './billingApi';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
-import { isApiError } from '@/shared/api/apiError';
+import { toApiError } from '@/shared/api/apiError';
 
 const HANDLE = /^[A-Za-z0-9_.-]{1,24}$/;
 const price = (cents: number) => new Intl.NumberFormat('en-US', {
@@ -28,20 +28,18 @@ export function ReportOffer() {
     return () => controller.abort();
   }, [attempt]);
 
-  if (offerFailed && returned) {
-    return <section className="public-plan-offer" aria-label="Practice reports"><p role="alert">Report availability could not be checked.</p>
-      <button className={button} onClick={() => { setOfferFailed(false); setAttempt(value => value + 1); }}>Retry</button></section>;
-  }
-  if (!offer) return null;
-  const available = offer.available && typeof offer.amountUsdCents === 'number'
-    && Number.isInteger(offer.amountUsdCents) && offer.amountUsdCents >= 100;
-  if (!account && !available) return null;
+  const available = offer?.available && typeof offer.amountUsdCents === 'number'
+    && Number.isInteger(offer.amountUsdCents) && offer.amountUsdCents >= 100 && offer.amountUsdCents <= 99999;
+  // Existing purchases must remain accessible even if the public offer is
+  // unavailable, disabled, or slow to load.
   return <AccountReports key={account?.id ?? 'guest'} accountId={account?.id ?? null}
-    accountLoading={accountStatus === 'loading'} offer={available ? offer : null} returned={returned} />;
+    accountLoading={accountStatus === 'loading'} offer={available ? offer : null} returned={returned}
+    offerFailed={offerFailed} retryOffer={() => { setOfferFailed(false); setAttempt(value => value + 1); }} />;
 }
 
-function AccountReports({ accountId, accountLoading, offer, returned }: {
+function AccountReports({ accountId, accountLoading, offer, returned, offerFailed, retryOffer }: {
   accountId: string | null; accountLoading: boolean; offer: Offer | null; returned: boolean;
+  offerFailed: boolean; retryOffer: () => void;
 }) {
   const [status, setStatus] = useState<ReportStatus | null>(null);
   const [statusError, setStatusError] = useState(false);
@@ -49,6 +47,8 @@ function AccountReports({ accountId, accountLoading, offer, returned }: {
   const [handle, setHandle] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [actionFailed, setActionFailed] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
   const operation = useRef<AbortController | null>(null);
   const isCurrent = useCallback(() => useAccountStore.getState().account?.id === accountId, [accountId]);
 
@@ -59,8 +59,10 @@ function AccountReports({ accountId, accountLoading, offer, returned }: {
     async function check(remaining: number) {
       try {
         let value = await billingApi.status(accountId!, controller.signal);
+        if (controller.signal.aborted || !isCurrent()) return;
         if (value.pending && (returned || attempt > 0)) {
           await billingApi.confirm(accountId!, controller.signal);
+          if (controller.signal.aborted || !isCurrent()) return;
           value = await billingApi.status(accountId!, controller.signal);
         }
         if (controller.signal.aborted || !isCurrent()) return;
@@ -82,20 +84,23 @@ function AccountReports({ accountId, accountLoading, offer, returned }: {
   function refresh() {
     setStatus(null);
     setStatusError(false);
+    setNeedsRefresh(false);
+    setMessage('');
     setAttempt(value => value + 1);
   }
 
   async function act(kind: 'checkout' | 'report') {
-    if (!accountId || busy || !isCurrent()) return;
+    if (!accountId || operation.current || (kind === 'checkout' && needsRefresh) || !isCurrent()) return;
     if (kind === 'report' && !HANDLE.test(handle.trim())) {
+      setActionFailed(false);
       setMessage('Enter a valid Codeforces handle.');
       return;
     }
-    operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
     setMessage('');
+    setActionFailed(false);
     try {
       if (kind === 'checkout') {
         const url = await billingApi.checkout(accountId, controller.signal);
@@ -117,27 +122,43 @@ function AccountReports({ accountId, accountLoading, offer, returned }: {
       }
     } catch (error) {
       if (!controller.signal.aborted && isCurrent()) {
-        const detail = isApiError(error) && error.status === 409
-          ? 'Sync a Practice profile first, or refresh your report access.'
-          : isApiError(error) && error.status === 404
+        setActionFailed(true);
+        if (kind === 'checkout') setNeedsRefresh(true);
+        const status = toApiError(error).status;
+        const detail = status === 412 || status === 401
+          ? 'Your sign-in changed. Sign in again before continuing.'
+          : status === 429
+            ? 'Too many requests. Wait a moment before trying again.'
+          : kind === 'checkout' && status === 409
+            ? 'Checkout could not continue. Refresh access and check your synced profiles before trying again.'
+          : kind === 'checkout'
+            ? 'Checkout could not be confirmed. Refresh access before trying again.'
+          : status === 409
+            ? 'The synced profile could not be read. Sync it again or refresh report access.'
+          : status === 404
             ? 'No synced Practice profile was found for that handle.'
             : 'The request could not be completed. Please try again.';
         setMessage(detail);
       }
     } finally {
+      if (operation.current === controller) operation.current = null;
       if (!controller.signal.aborted && isCurrent()) setBusy(false);
     }
   }
 
-  if (!offer && !status?.entitled && !status?.reviewRequired && !status?.pending && !returned) return null;
+  if (!offer && !offerFailed && !statusError && !status?.entitled && !status?.reviewRequired && !status?.pending && !returned) return null;
   return <section aria-labelledby="practice-reports-title" className="public-plan-offer space-y-4">
     <h2 id="practice-reports-title" className="text-xl font-semibold">Practice reports</h2>
     <p>Download a study report from your synced Practice records, with review priorities and a four-week plan.</p>
     {offer?.testMode && <p role="status">Payment test mode is enabled. No real payment is collected.</p>}
     {offer && <p>{price(offer.amountUsdCents!)} USD once for this account. No recurring charge.</p>}
-    {returned && !status?.entitled && <p role="status">Checkout returned. Access appears after payment confirmation.</p>}
+    {offerFailed && !status?.entitled && <div>
+      <p role="alert">New checkout availability could not be checked.</p>
+      <button className={button} onClick={retryOffer}>Retry offer lookup</button>
+    </div>}
+    {returned && !status?.entitled && <p role="status">Checkout returned. Use the account that completed the purchase to check access.</p>}
     {accountLoading && <p role="status">Checking your account…</p>}
-    {!accountLoading && !accountId && <button className={button} onClick={openAuthDialog}>Sign in to continue</button>}
+    {!accountLoading && !accountId && (offer || returned) && <button className={button} onClick={openAuthDialog}>Sign in to continue</button>}
     {accountId && !status && !statusError && <p role="status">Checking report access…</p>}
     {accountId && statusError && <div><p role="alert">Report access could not be checked.</p>
       <button className={button} onClick={refresh}>Retry</button></div>}
@@ -149,15 +170,29 @@ function AccountReports({ accountId, accountLoading, offer, returned }: {
       <datalist id="report-profiles">{status.profiles.map(profile => <option key={profile} value={profile} />)}</datalist>
       {status.moreProfiles && <p>Enter a handle directly to access profiles beyond the first 100.</p>}
       <button className={button} disabled={busy || !handle.trim()} onClick={() => void act('report')}>Download report</button>
-    </div> : status.reviewRequired ? <p role="status">A payment is under review. Contact the site operator before making another purchase.</p>
-      : returned && status.pending ? <p role="status">Payment confirmation is pending. Refresh access in a moment.</p>
+    </div> : status.reviewRequired ? <div><p role="status">A payment is under review. Avoid making another purchase.</p>
+        <a className="underline" href="/support">Get help with your payment</a></div>
+      : status.pending ? <div className="space-y-3">
+        <p role="status">A checkout is pending. Refresh access to check payment confirmation.</p>
+        <p>If you see a charge, avoid paying again and check support.</p>
+        <a className="underline" href="/support">Get help with your payment</a>
+        {!returned && offer && <button className={button} disabled={busy || needsRefresh} onClick={() => void act('checkout')}>
+          Resume existing checkout
+        </button>}
+      </div>
+      : returned ? <div className="space-y-3">
+        <p role="status">No pending or completed purchase was found for this account. If you see a charge, contact support before purchasing again.</p>
+        <a className="underline" href="/support">Get help with your payment</a>
+        <a className="underline" href="/pricing">Return to pricing</a>
+      </div>
       : offer && <div className="space-y-3">
       {status.profiles.length === 0
         ? <p>Enable account sync in <a className="underline" href="/practice">Practice</a> and save a profile before checkout.</p>
-        : <button className={button} disabled={busy} onClick={() => void act('checkout')}>Continue to secure checkout</button>}
+        : <button className={button} disabled={busy || needsRefresh} onClick={() => void act('checkout')}>Continue to secure checkout</button>}
     </div>)}
     {accountId && status && !status.entitled && (offer || status.pending || status.reviewRequired || returned)
-      && <button className="underline" onClick={refresh}>Refresh access</button>}
-    {message && <p role="status">{message}</p>}
+      && <button className="underline" disabled={busy} onClick={refresh}>Refresh access</button>}
+    {message && <div><p role="status">{message}</p>
+      {actionFailed && <a className="underline" href="/support">Get help with your account or payment</a>}</div>}
   </section>;
 }

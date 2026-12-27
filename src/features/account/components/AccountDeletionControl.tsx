@@ -24,6 +24,7 @@ function DeleteForm({ accountId, onDeleted }: { accountId: string; onDeleted: ()
   const [confirmation, setConfirmation] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   const inFlight = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
@@ -43,6 +44,7 @@ function DeleteForm({ accountId, onDeleted }: { accountId: string; onDeleted: ()
     inFlight.current = true;
     setPending(true);
     setError('');
+    setConflict(false);
     try {
       const status = await requestDeletion(accountId, password, confirmation);
       if (status === 204) {
@@ -55,7 +57,10 @@ function DeleteForm({ accountId, onDeleted }: { accountId: string; onDeleted: ()
         }
       } else if (status === 403) setError('The current password is incorrect.');
       else if (status === 429) setError('Too many attempts. Wait before trying again.');
-      else if (status === 409) setError('A checkout is pending or your session changed. Check Pricing or sign in again.');
+      else if (status === 409) {
+        setConflict(true);
+        setError('A checkout is pending or your session changed. Check report access on Pricing or sign in again.');
+      }
       else if (status === 401 || status === 412) setError('Your sign-in changed. Sign in again before deleting.');
       else setError('Deletion could not be confirmed. Check your sign-in before trying again.');
     } catch {
@@ -84,23 +89,30 @@ function DeleteForm({ accountId, onDeleted }: { accountId: string; onDeleted: ()
             onChange={event => setConfirmation(event.target.value)} disabled={pending}
             className="mt-1 block min-h-11 w-full max-w-md rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3" />
         </label>
-        {error && <p role="alert" className="text-sm">{error}</p>}
+        {error && <div className="space-y-1">
+          <p role="alert" className="text-sm">{error}</p>
+          {conflict && <a className="underline" href="/pricing">Check Pricing</a>}
+        </div>}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" variant="destructive" disabled={pending || !password || confirmation !== 'DELETE'}>
             {pending ? 'Deleting…' : 'Permanently delete account'}
           </Button>
           <Button type="button" variant="outline" disabled={pending} onClick={() => {
             focusAfterClose.current = true;
-            setExpanded(false); setPassword(''); setConfirmation(''); setError('');
+            setExpanded(false); setPassword(''); setConfirmation(''); setError(''); setConflict(false);
           }}>Cancel</Button>
         </div>
       </form>}
+    <a className="text-sm underline" href="/support">Help with account or payment issues</a>
   </section>;
 }
 
 export function AccountDeletionControl() {
   const accountId = useAccountStore(state => state.account?.id ?? null);
   const [deleted, setDeleted] = useState(false);
+  useEffect(() => useAccountStore.subscribe((state, previous) => {
+    if (state.account && state.account.id !== previous.account?.id) setDeleted(false);
+  }), []);
   if (!accountId) return deleted ? <p role="status">Your CF Tracker account was deleted.</p> : null;
   return <DeleteForm key={accountId} accountId={accountId} onDeleted={() => setDeleted(true)} />;
 }

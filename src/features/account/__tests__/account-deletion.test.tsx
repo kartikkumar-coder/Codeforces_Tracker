@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@/testing/setup';
-import { waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { AccountDeletionControl } from '@/features/account/components/AccountDeletionControl';
 import { useAccountStore } from '@/shared/state/accountStore';
 import type { AccountUser } from '@/shared/types/account';
@@ -10,10 +10,11 @@ const fetchMock = vi.fn();
 vi.mock('@/shared/hooks/useMotionPolicy', () => ({ useMotionPolicy: () => ({ level: 'off' }) }));
 
 beforeEach(() => {
-  useAccountStore.setState({ account, status: 'authenticated' });
+  act(() => useAccountStore.setState({ account, status: 'authenticated' }));
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   fetchMock.mockReset();
   useAccountStore.setState({ account: null, status: 'anonymous' });
@@ -66,5 +67,29 @@ describe('account deletion', () => {
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(useAccountStore.getState().account?.id).toBe('account-b');
+  });
+
+  it('links to payment and support guidance when deletion is blocked', async () => {
+    fetchMock.mockResolvedValue({ status: 409 });
+    render(<AccountDeletionControl />);
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('checkout is pending');
+    expect(screen.getByRole('link', { name: 'Check Pricing' })).toHaveAttribute('href', '/pricing');
+    expect(screen.getByRole('link', { name: /Help with account or payment/ })).toHaveAttribute('href', '/support');
+    expect(useAccountStore.getState().account).toEqual(account);
+    expect(screen.getByLabelText('Current password')).toHaveValue('');
+  });
+
+  it('does not report an earlier deletion after another account signs out', async () => {
+    fetchMock.mockResolvedValue({ status: 204 });
+    render(<AccountDeletionControl />);
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete account' }));
+    await screen.findByRole('status');
+    act(() => useAccountStore.setState({ account: { ...account, id: 'account-b' }, status: 'authenticated' }));
+    expect(screen.getByRole('button', { name: 'Delete account' })).toBeVisible();
+    act(() => useAccountStore.setState({ account: null, status: 'anonymous' }));
+    expect(screen.queryByText(/account was deleted/)).not.toBeInTheDocument();
   });
 });

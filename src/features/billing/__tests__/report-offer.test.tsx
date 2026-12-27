@@ -87,9 +87,98 @@ describe('optional Practice report offer', () => {
     vi.mocked(billingApi.checkout).mockResolvedValue('https://checkout.stripe.com.evil.test/');
     render(<ReportOffer />);
     fireEvent.click(await screen.findByRole('button', { name: /secure checkout/ }));
-    expect(await screen.findByText(/could not be completed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Checkout could not be confirmed/)).toBeInTheDocument();
     expect(isHostedCheckoutUrl('https://user@checkout.stripe.com/')).toBe(false);
     expect(isHostedCheckoutUrl('javascript:alert(1)')).toBe(false);
     expect(isHostedCheckoutUrl('https://checkout.stripe.com/c/pay/test')).toBe(true);
+  });
+
+  it('keeps purchased reports available when the offer endpoint fails', async () => {
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.offer).mockRejectedValue(new Error('offline'));
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, entitled: true, profiles: ['tourist'] });
+    render(<ReportOffer />);
+    expect(await screen.findByRole('button', { name: 'Download report' })).toBeEnabled();
+    expect(screen.queryByText(/availability could not be checked/)).not.toBeInTheDocument();
+    expect(billingApi.checkout).not.toHaveBeenCalled();
+  });
+
+  it('offers a safe resume for a canceled checkout and a support path for pending payment', async () => {
+    window.history.replaceState({}, '', '/pricing?checkout=cancel');
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, pending: true, profiles: ['tourist'] });
+    render(<ReportOffer />);
+    expect(await screen.findByRole('button', { name: 'Resume existing checkout' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Continue to secure checkout/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Get help with your payment' })).toHaveAttribute('href', '/support');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh access' }));
+    await waitFor(() => expect(billingApi.confirm).toHaveBeenCalledOnce());
+  });
+
+  it('retries a failed confirmation without offering a second checkout', async () => {
+    window.history.replaceState({}, '', '/pricing?checkout=return');
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValueOnce({ ...free, pending: true, profiles: ['tourist'] })
+      .mockResolvedValueOnce({ ...free, pending: true, profiles: ['tourist'] })
+      .mockResolvedValue({ ...free, entitled: true, profiles: ['tourist'] });
+    vi.mocked(billingApi.confirm).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ entitled: true });
+    render(<ReportOffer />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Download report' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+    expect(billingApi.checkout).not.toHaveBeenCalled();
+  });
+
+  it('requires a status refresh after an uncertain checkout and handles raw HTTP errors', async () => {
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, profiles: ['tourist'] });
+    vi.mocked(billingApi.checkout).mockRejectedValue(Object.assign(new Error('conflict'), {
+      isAxiosError: true, response: { status: 409, data: {} },
+    }));
+    render(<ReportOffer />);
+    fireEvent.click(await screen.findByRole('button', { name: /Continue to secure checkout/ }));
+    expect(await screen.findByText(/Checkout could not continue/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Continue to secure checkout/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh access' }));
+    expect(await screen.findByRole('button', { name: /Continue to secure checkout/ })).toBeEnabled();
+    expect(billingApi.checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not confirm an old account after a delayed pending status', async () => {
+    window.history.replaceState({}, '', '/pricing?checkout=return');
+    let finish: ((value: ReportStatus) => void) | undefined;
+    vi.mocked(billingApi.status).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue({ ...free, entitled: true, profiles: ['second'] });
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    render(<ReportOffer />);
+    await waitFor(() => expect(billingApi.status).toHaveBeenCalled());
+    act(() => useAccountStore.setState({ account: account('b'), status: 'authenticated' }));
+    await screen.findByRole('button', { name: 'Download report' });
+    await act(async () => finish?.({ ...free, pending: true }));
+    expect(billingApi.confirm).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Synced Codeforces handle')).toHaveValue('second');
+  });
+
+  it('explains a missing synced report using the HTTP status', async () => {
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, entitled: true, profiles: ['tourist'] });
+    vi.mocked(billingApi.report).mockRejectedValue(Object.assign(new Error('missing'), {
+      isAxiosError: true, response: { status: 404, data: {} },
+    }));
+    render(<ReportOffer />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download report' }));
+    expect(await screen.findByText(/No synced Practice profile/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Get help with your account or payment/ })).toHaveAttribute('href', '/support');
+  });
+
+  it('does not invite a second purchase on a return with no matching payment', async () => {
+    window.history.replaceState({}, '', '/pricing?checkout=return');
+    useAccountStore.setState({ account: account('other'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, profiles: ['tourist'] });
+    render(<ReportOffer />);
+    expect(await screen.findByText(/No pending or completed purchase/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /secure checkout/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Return to pricing' })).toHaveAttribute('href', '/pricing');
+    expect(screen.getByRole('link', { name: 'Get help with your payment' })).toHaveAttribute('href', '/support');
   });
 });
