@@ -47,6 +47,41 @@ describe('training workflow', () => {
     }
   });
 
+  it('runs a voluntary return session without replacing a started plan or manual target', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me', rating: 1200 }, 'implementation', 'manual', NOW - 10 * DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
+    const started = read().plan!;
+    const panel = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Start a short session' }));
+    fireEvent.change(within(panel).getByLabelText('Review priority for this session'), { target: { value: 'topic' } });
+    expect(read().cards[0].dueAt).toBe(card.dueAt);
+    expect(read().plan).toEqual(started);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Good' }));
+    expect(read().cards[0].revision).toBe(1);
+    expect(read().plan).toMatchObject({ target: 1700, createdAt: started.createdAt, tasks: started.tasks });
+    expect(read().reviewHistory?.events).toHaveLength(1);
+    expect(changeTarget).not.toHaveBeenCalled();
+  });
+
+  it('does not grade a review whose due cycle changed in another tab', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - 10 * DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const panel = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Start a short session' }));
+    const changed = { ...card, dueAt: card.dueAt + DAY };
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [changed] }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Good' }));
+    expect(read().cards[0]).toEqual(changed);
+    expect(read().reviewHistory).toBeUndefined();
+    expect(within(panel).getByRole('alert')).toHaveTextContent('could not be confirmed');
+  });
+
   it('persists pause, resume and rescheduling without recording a grade', async () => {
     const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
     storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));

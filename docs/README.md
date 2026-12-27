@@ -15,6 +15,7 @@
 | [Notifications](notifications.md) | Preferences, scheduling and email delivery |
 | [Local training backup](training-backup.md) | Private file export, preview and local restore |
 | [Topic recall checkpoints](topic-recall-checkpoints.md) | Practice recall, revisit suggestions and local data |
+| [Return to practice](return-to-practice.md) | Optional short sessions after a gap |
 | [Browser companion](../browser-extension/README.md) | Optional official Codeforces submissions |
 
 [Historical workspace review](archive/workspace-review.md) records an earlier verification run.

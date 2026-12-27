@@ -8,6 +8,7 @@ import { TopicProblemBank } from '@/features/practice/components/TopicProblemBan
 import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPanel';
 import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
+import { ReturnPracticePanel } from '@/features/practice/components/ReturnPracticePanel';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
@@ -386,18 +387,21 @@ function LearningPath({
     setReflection(null);
     setReflectionError(null);
   };
-  const grade = (key: string, value: ReviewGrade, revision: number) => {
+  const grade = (key: string, value: ReviewGrade, revision: number, expectedDueAt?: number) => {
     const time = Date.now();
     setNow(time);
-    training.update(current => {
+    let applied = false;
+    const saved = training.update(current => {
       const card = current.cards.find(item => reviewKey(item.problem) === key);
-      if (!card || card.revision !== revision || card.pausedAt != null) return current;
+      if (!card || card.revision !== revision || card.pausedAt != null || (expectedDueAt !== undefined && card.dueAt !== expectedDueAt)) return current;
+      applied = true;
       const plan = current.plan;
       const task = plan?.tasks.find(item => item.kind === 'review' && item.problem && reviewKey(item.problem) === key);
       return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, time, revision) : item),
         reviewHistory: recordReview(current.reviewHistory, card, value, time),
         plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
     });
+    return applied && saved;
   };
   const scheduleReview = (key: string, action: ReviewScheduleAction, revision: number) => {
     const time = Date.now();
@@ -446,6 +450,9 @@ function LearningPath({
           </div>
         </div>
       </div>
+      <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
+        now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
+        onLesson={openLesson} onGrade={grade} />
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
       <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>

@@ -86,13 +86,23 @@ def main():
                     version: 1, minutes: 60, dismissed: [], journal: [], plan: null,
                     cards: [{problem: {contestId: 2000, index: 'A', name: 'Review fixture', rating: 1200},
                       topicId: 'implementation', source: 'manual', stage: 0,
-                      dueAt: Date.now() - 1000, lastReviewedAt: null, revision: 0}]
+                      dueAt: Date.now() - 9 * 86400000, lastReviewedAt: Date.now() - 10 * 86400000, revision: 1}]
                   }));
                 })();""")
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin + "/practice", wait_until="networkidle")
+                short = page.get_by_role("region", name="Return to practice")
+                launch = short.get_by_role("button", name="Start a short session")
+                launch.focus()
+                page.keyboard.press("Enter")
+                expect(short.get_by_role("heading", name="Return to practice")).to_be_focused()
+                short.get_by_label("Review priority for this session").select_option("topic")
+                expect(short.get_by_role("link", name="2000A. Review fixture")).to_be_visible()
+                short.get_by_role("button", name="Finish short session").focus()
+                page.keyboard.press("Enter")
+                expect(launch).to_be_focused()
                 weekly = page.get_by_role("region", name="Weekly dashboard")
                 expect(weekly.get_by_text("No weekly goal set.")).to_be_visible()
                 weekly.get_by_role("link", name="Manage learning goal").focus()
