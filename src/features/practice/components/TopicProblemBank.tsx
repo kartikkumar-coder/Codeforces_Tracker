@@ -11,7 +11,7 @@ import type { CFProblem, CFSubmission } from '@/shared/types';
 const PAGE_SIZE = 20;
 const statusLabels: Record<TopicProblemStatus, string> = {
   solved: 'Accepted on Codeforces', practiced: 'Practiced in browser', saved: 'In your queue',
-  attempted: 'Attempted', unmarked: 'Unmarked',
+  'practiced-elsewhere': 'Practiced in another topic', attempted: 'Attempted', unmarked: 'Unmarked',
 };
 
 interface TopicProblemBankProps {

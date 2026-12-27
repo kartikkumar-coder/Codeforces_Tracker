@@ -209,17 +209,19 @@ export function getLearningProblems(
   customTarget = false,
   fullBand = false,
 ): LearningProblem[] {
-  const solved = new Set<string>();
+  const completed = new Set<string>();
   const attempted = new Set<string>();
   for (const submission of submissions) {
     const key = identity(submission.contestId ?? submission.problem.contestId, submission.problem.index);
     if (!key) continue;
     attempted.add(key);
-    if (submission.verdict === 'OK') solved.add(key);
+    if (submission.verdict === 'OK') completed.add(key);
   }
   const saved = new Set(queued.map(problem => identity(problem.contestId, problem.index)));
+  // A problem practiced in any topic is already familiar. Keep mastery credit
+  // topic-specific, but avoid recommending it again as fresh practice.
   for (const record of records) {
-    if (record.topicId === topic.id) solved.add(identity(record.contestId, record.index));
+    if (Number.isFinite(record.rating)) completed.add(identity(record.contestId, record.index));
   }
   const candidates = new Map<string, LearningProblem['problem']>();
   const center = topicTarget(topic, target, customTarget);
@@ -229,7 +231,7 @@ export function getLearningProblems(
       || problem.rating < floor || (!fullBand && problem.rating > center + 300)
       || !matchesTopic(problem, topic)) continue;
     const key = identity(problem.contestId, problem.index);
-    if (key && !solved.has(key)) candidates.set(key, { ...problem, contestId: problem.contestId, rating: problem.rating });
+    if (key && !completed.has(key)) candidates.set(key, { ...problem, contestId: problem.contestId, rating: problem.rating });
   }
   const result: LearningProblem[] = [];
   const used = new Set<string>();
@@ -263,7 +265,7 @@ export function getLearningProblems(
   return result;
 }
 
-export type TopicProblemStatus = 'solved' | 'practiced' | 'saved' | 'attempted' | 'unmarked';
+export type TopicProblemStatus = 'solved' | 'practiced' | 'practiced-elsewhere' | 'saved' | 'attempted' | 'unmarked';
 
 export interface TopicBankProblem {
   problem: LearningProblem['problem'];
@@ -291,9 +293,12 @@ export function getTopicProblemBank(
     if (key && statuses.get(key) !== 'solved') statuses.set(key, 'saved');
   }
   for (const record of records) {
-    if (record.topicId !== topic.id) continue;
     const key = identity(record.contestId, record.index);
-    if (key && statuses.get(key) !== 'solved') statuses.set(key, 'practiced');
+    if (!key || !Number.isFinite(record.rating)) continue;
+    const status = statuses.get(key);
+    if (status === 'solved' || status === 'practiced') continue;
+    if (record.topicId === topic.id) statuses.set(key, 'practiced');
+    else if (status === undefined || status === 'attempted') statuses.set(key, 'practiced-elsewhere');
   }
   const unique = new Map<string, TopicBankProblem>();
   for (const problem of problems) {
