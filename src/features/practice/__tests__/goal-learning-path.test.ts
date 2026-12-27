@@ -14,6 +14,7 @@ describe('goal based learning paths', () => {
     expect(parseLearningGoal({ kind: 'rating', rating: 1400 })).toEqual({ kind: 'rating', rating: 1400 });
     expect(parseLearningGoal({ kind: 'topic', topicId: 'graphs' })).toEqual({ kind: 'topic', topicId: 'graphs' });
     for (const value of [null, {}, { kind: 'rating', rating: NaN }, { kind: 'rating', rating: 3501 },
+      { kind: 'rating', rating: 1450 },
       { kind: 'topic', topicId: 'missing' }]) expect(parseLearningGoal(value)).toBeNull();
   });
 
@@ -46,6 +47,26 @@ describe('goal based learning paths', () => {
     expect(steps[0].ready).toBe(true);
     const ratingSteps = getGoalLearningPath({ goal: { kind: 'rating', rating: 800 }, masteries });
     expect(ratingSteps.some(step => step.topicId === 'implementation')).toBe(false);
+  });
+
+  it('orders every topic prerequisite before its dependents across the full rating range', () => {
+    for (const topic of PRACTICE_TOPICS) {
+      const path = getGoalLearningPath({ goal: { kind: 'topic', topicId: topic.id }, masteries: empty });
+      const positions = new Map(path.map((step, index) => [step.topicId, index]));
+      expect(positions.size).toBe(path.length);
+      expect(path.at(-1)?.topicId).toBe(topic.id);
+      for (const step of path) {
+        const definition = PRACTICE_TOPICS.find(item => item.id === step.topicId)!;
+        expect(step.blockedBy).toEqual(definition.prerequisites);
+        for (const prerequisite of definition.prerequisites) {
+          expect(positions.get(prerequisite)).toBeLessThan(positions.get(step.topicId)!);
+        }
+      }
+    }
+    for (let rating = 800; rating <= 3500; rating += 100) {
+      const path = getGoalLearningPath({ goal: { kind: 'rating', rating }, masteries: empty });
+      expect(path.every(step => PRACTICE_TOPICS.find(topic => topic.id === step.topicId)!.minimumRating <= rating)).toBe(true);
+    }
   });
 });
 

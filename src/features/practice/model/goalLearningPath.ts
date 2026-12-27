@@ -8,7 +8,7 @@ const topics = new Map(PRACTICE_TOPICS.map(topic => [topic.id, topic]));
 export function parseLearningGoal(value: unknown): LearningGoal | null {
   if (!value || typeof value !== 'object' || !('kind' in value)) return null;
   if (value.kind === 'rating' && 'rating' in value && typeof value.rating === 'number'
-    && Number.isSafeInteger(value.rating) && value.rating >= 800 && value.rating <= 3500) {
+    && Number.isSafeInteger(value.rating) && value.rating >= 800 && value.rating <= 3500 && value.rating % 100 === 0) {
     return { kind: 'rating', rating: value.rating };
   }
   if (value.kind === 'topic' && 'topicId' in value && typeof value.topicId === 'string' && topics.has(value.topicId)) {
