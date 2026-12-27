@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@/testing/setup';
+import { PracticeHome } from '@/features/practice/components/PracticeHome';
+import { nextTrainingTask } from '@/features/practice/model/practiceHome';
+import type { DailyPlan } from '@/features/practice/model/trainingStore';
+
+const plan: DailyPlan = { date: '2026-12-27', createdAt: 1, topicId: 'implementation', level: 'foundation', target: 1000,
+  minutes: 30, done: [], tasks: [
+    { id: 'study:implementation:foundation', kind: 'study', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Read the lesson.' },
+    { id: 'review:2000/A', kind: 'review', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Review is due.',
+      problem: { contestId: 2000, index: 'A', name: 'Example' } },
+    { id: 'practice:2001/A', kind: 'practice', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Practice the topic.',
+      problem: { contestId: 2001, index: 'A', name: 'Another' } },
+  ] };
+
+describe('Practice home', () => {
+  it('starts the saved checklist only on request and offers a lesson while loading', () => {
+    const onStart = vi.fn(), onLesson = vi.fn();
+    const { rerender } = render(<PracticeHome plan={plan} started={false} completed={[]} canStart={false} onStart={onStart} onLesson={onLesson} />);
+    expect(screen.getByRole('button', { name: 'Start today’s plan' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open lesson' }));
+    expect(onLesson).toHaveBeenCalledWith('implementation', 'foundation');
+    rerender(<PracticeHome plan={plan} started={false} completed={[]} canStart onStart={onStart} onLesson={onLesson} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start today’s plan' }));
+    expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it('resumes the first unfinished task and handles completion', () => {
+    const props = { plan, started: true, canStart: true, onStart: vi.fn(), onLesson: vi.fn() };
+    const { rerender } = render(<PracticeHome {...props} completed={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue lesson' }));
+    expect(props.onLesson).toHaveBeenCalledWith('implementation', 'foundation');
+    const done = [plan.tasks[0].id, plan.tasks[1].id];
+    expect(nextTrainingTask(plan, done)?.id).toBe('practice:2001/A');
+    rerender(<PracticeHome {...props} completed={done} />);
+    expect(screen.getByRole('link', { name: 'Continue solving' })).toHaveAttribute('href', '/solve/2001/A');
+    rerender(<PracticeHome {...props} completed={plan.tasks.map(t => t.id)} />);
+    expect(screen.getByText('Today’s session is complete')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review today’s plan' })).toBeEnabled();
+  });
+});

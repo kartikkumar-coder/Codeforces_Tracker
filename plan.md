@@ -49,6 +49,49 @@ See the [Phase 4 guide](docs/phase-4-contest-preparation.md) for the local sessi
 
 See the [Phase 5 guide](docs/phase-5-progress-insights.md) for metric definitions, suggestions and limits.
 
+## Phase 6 — Practice home and next action (implemented)
+
+- Show the next task and a way to resume the saved daily plan from the top of Practice.
+- Keep goals, insights and tools available in a section that can be expanded. Preserve manual choices and started plans.
+
+See the [Phase 6 guide](docs/phase-6-practice-home.md).
+
+## Phase 7 — Interactive concept lessons (planned)
+
+Add worked examples, short checks and explanations to the existing study material. Keep quiz results separate from judged mastery.
+
+## Phase 8 — Better problem discovery (planned)
+
+Rank a broad problem pool with explanations, filters and manual overrides. Handle incomplete history honestly.
+
+## Phase 9 — Guided solving (planned)
+
+Offer optional progressive hints, custom tests and reflection from the solver. Preserve drafts and confirmed submission.
+
+## Phase 10 — Recall and spaced review (planned)
+
+Add recall prompts, follow up work and manageable queues with pause and reschedule controls.
+
+## Phase 11 — Contest strategy training (planned)
+
+Add strategy goals, checkpoints and post contest review to local timed sessions.
+
+## Phase 12 — Practice across languages (planned)
+
+Improve C++, Python and Java templates, examples and feedback within the existing solver.
+
+## Phase 13 — Weekly dashboard and reminders (planned)
+
+Connect goals, results and upcoming work with optional reminders and quiet hours.
+
+## Phase 14 — Optional peer study (planned)
+
+Add voluntary challenges and shareable goals with explicit access controls and private notes.
+
+## Phase 15 — Reliability and performance (planned)
+
+Measure and improve loading, recovery, accessibility and security across the learning flows.
+
 ## Verification and release
 
 1. Add deterministic model, API, migration and UI regression tests. Cover empty, sparse, dense, stale and conflicting data, manual targets, offline retry, profile switches and keyboard/reduced-motion access.
