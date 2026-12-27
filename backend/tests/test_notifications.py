@@ -15,9 +15,50 @@ import backend.routes.notifications as routes
 import backend.services.notification_email as email_delivery
 from backend.models import CFContest, CFRatingChange, CFSubmission
 from backend.services.notifications import NotificationPreferences, NotificationService
+from backend.services.practice_reminders import practice_reminder_key
 from backend.storage import SqliteDatabase
 from d1_fakes import d1_environment, migrated_connection
 from friend_api_fakes import FriendEnv, account_id, signed_in_client
+
+
+def test_practice_reminder_local_week_quiet_hours_and_dst() -> None:
+    def stamp(value: str) -> float:
+        return datetime.fromisoformat(value).timestamp()
+
+    # New York switches to daylight time on March 8. Monday 18:00 is 22:00 UTC.
+    assert practice_reminder_key(stamp("2026-03-09T21:59:00+00:00"), "America/New_York", 18, 22, 8) is None
+    assert practice_reminder_key(stamp("2026-03-09T22:00:00+00:00"), "America/New_York", 18, 22, 8) == "practice:2026-W11"
+    assert practice_reminder_key(stamp("2026-03-10T03:00:00+00:00"), "America/New_York", 23, 22, 8) is None
+    assert practice_reminder_key(stamp("2026-03-10T12:00:00+00:00"), "America/New_York", 23, 22, 8) == "practice:2026-W11"
+    assert practice_reminder_key(stamp("2026-03-09T15:00:00+00:00"), "UTC", 10, 14, 17) is None
+    assert practice_reminder_key(stamp("2026-03-09T15:00:00+00:00"), "UTC", 10, 14, 14) == "practice:2026-W11"
+    with pytest.raises(ValueError):
+        NotificationPreferences(time_zone="Not/A_Zone")
+
+
+@pytest.mark.anyio
+async def test_practice_reminder_opt_in_retry_and_timezone_change(notifications: NotificationService) -> None:
+    now = datetime(2026, 12, 21, 18, tzinfo=timezone.utc).timestamp()
+    off = NotificationPreferences(handle="", contest_reminder=False, rating_change=False, streak_reminder=False)
+    await job._generate("a", off, now)
+    assert await notifications.inbox("a") == []
+    on = off.model_copy(update={"practice_reminder": True, "quiet_start": 0, "quiet_end": 0})
+    await notifications.save_preferences("a", on)
+    await notifications.save_preferences("b", on)
+    await job._generate("a", on, now)
+    await job._generate("a", on, now + 900)
+    # A different week key shortly after a zone change must not repeat the reminder.
+    await notifications.create_practice_reminder("a", "practice:2026-W52", now + 1800, on)
+    await notifications.create_practice_reminder("b", "practice:2026-W52", now + 1800, on)
+    items = await notifications.inbox("a")
+    assert len(items) == 1 and items[0]["href"] == "/practice#weekly-dashboard"
+    assert len(await notifications.inbox("b")) == 1
+    await notifications.save_preferences("a", off)
+    await notifications.create_practice_reminder("a", "practice:2026-W53", now + 7 * 86400, on)
+    assert len(await notifications.inbox("a")) == 1
+    await notifications.save_preferences("a", on)
+    await notifications.create_practice_reminder("a", "practice:2026-W53", now + 7 * 86400, on)
+    assert len(await notifications.inbox("a")) == 2
 
 
 @pytest.fixture
@@ -79,6 +120,13 @@ def test_email_requires_configuration_verification_and_opt_in(
 @pytest.mark.anyio
 async def test_notification_storage_matches_d1(tmp_path: Path) -> None:
     async def exercise(service: NotificationService) -> tuple[object, ...]:
+        prefs = NotificationPreferences(
+            handle="tourist", practice_reminder=True, time_zone="America/New_York", practice_hour=17,
+            quiet_start=21, quiet_end=8,
+        )
+        await service.save_preferences("a", prefs)
+        await service.create_practice_reminder("a", "practice:2026-W52", 1_798_000_000, prefs)
+        await service.create_practice_reminder("a", "practice:2026-W53", 1_798_000_100, prefs)
         await service.save_preferences("a", NotificationPreferences(handle="tourist"))
         await service.create_event("a", "rating:1", "rating_change", "Rating", "Updated", "/contests")
         await service.create_event("a", "rating:1", "rating_change", "Rating", "Updated", "/contests")

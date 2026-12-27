@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { cfApi } from '@/shared/api/api';
+import { solvePath } from '@/app/navigation';
+import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
+import { contestStorageKey } from '@/features/practice/model/contestTraining';
+import { useContestStore } from '@/features/practice/model/useContestStore';
+import { weeklyDashboard } from '@/features/practice/model/weeklyDashboard';
+import type { GoalSettings } from '@/features/practice/model/learningGoal';
+import type { HistoryQuality } from '@/features/practice/model/progressInsights';
+import type { TrainingState } from '@/features/practice/model/trainingStore';
+import type { CFSubmission } from '@/shared/types';
+
+interface Props {
+  accountId: string | null;
+  handle: string;
+  training: TrainingState;
+  goal: GoalSettings | null;
+  submissions: readonly CFSubmission[] | null;
+  historyQuality: HistoryQuality;
+  storageError?: string | null;
+}
+
+const date = (time: number) => new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const dateTime = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const link = 'font-medium text-[rgb(var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]';
+
+function revealSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const target = document.getElementById(id);
+  if (!target) return;
+  event.preventDefault();
+  for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  target.tabIndex = -1;
+  window.history.pushState(window.history.state, '', '#' + id);
+  target.focus();
+}
+
+/** Profile changes remount the local contest reader before showing any data. */
+export function WeeklyDashboard(props: Props) {
+  return <Dashboard key={contestStorageKey(props.accountId, props.handle)} {...props} />;
+}
+
+function Dashboard({ accountId, handle, training, goal, submissions, historyQuality, storageError }: Props) {
+  const { store, error } = useContestStore(contestStorageKey(accountId, handle));
+  const [now, setNow] = useState(Date.now);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContests() });
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    const onVisible = () => { if (!document.hidden) setNow(Date.now()); };
+    const focus = () => { if (window.location.hash === '#weekly-dashboard') heading.current?.focus(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('hashchange', focus);
+    focus();
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('hashchange', focus);
+    };
+  }, []);
+  const view = weeklyDashboard({ now, training, sessions: store.sessions, submissions: submissions ?? [], contests: contests.data ?? [] });
+  const goalLabel = goal?.kind === 'rating' ? `${goal.rating} rating` : goal?.kind === 'topic'
+    ? PRACTICE_TOPICS.find(t => t.id === goal.topicId)?.title ?? 'Topic goal' : null;
+  const partial = historyQuality !== 'complete';
+  return <section id="weekly-dashboard" aria-labelledby="weekly-dashboard-title"
+    className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
+    <header>
+      <h2 id="weekly-dashboard-title" ref={heading} tabIndex={-1} className="font-display text-2xl font-semibold">Weekly dashboard</h2>
+      <p className="text-sm text-[rgb(var(--muted-foreground))]">{date(view.week.start)} – {date(view.week.days[6])} · Local calendar week</p>
+    </header>
+    {(storageError || error) && <p role="alert">{storageError || error}</p>}
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="space-y-2">
+        <h3 className="font-semibold">Learning goal</h3>
+        {goal ? <p>{goalLabel} · {goal.weeklyMinutes} minutes per week</p> : <p>No weekly goal set.</p>}
+        <p>{Math.floor(view.timedMs / 60_000)} recorded contest-timer minutes this week. Other study time is not tracked here.</p>
+        <a className={link} href="#goal-path-title" onClick={event => revealSection(event, 'goal-path-title')}>Manage learning goal</a>
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-semibold">Judged activity</h3>
+        {submissions === null ? <p>{historyQuality === 'loading' ? 'Loading submission history…' : 'Submission history unavailable.'}</p> : <>
+          <p>{view.judged.length} judged submissions · {view.accepted} distinct accepted problems</p>
+          {partial && <p className="text-sm">History is {historyQuality}. These counts may be incomplete or out of date.</p>}
+          <ul className="grid grid-cols-7 gap-1 text-center text-xs" aria-label="Judged submissions by day">
+            {view.days.map(day => <li key={day.start} className="rounded-md border border-[rgb(var(--card-border))] p-1">
+              <span className="block">{new Date(day.start).toLocaleDateString(undefined, { weekday: 'short' })}</span>
+              <span>{day.submissions}</span>
+            </li>)}
+          </ul>
+          {view.judged.length > 0 && <ul className="space-y-1 text-sm" aria-label="Recent judged submissions">
+            {view.judged.slice(0, 5).map(s => <li key={s.id}>
+              <a className={link} href={solvePath(s.contestId ?? s.problem.contestId!, s.problem.index)}>{s.problem.name}</a> · {s.verdict}
+            </li>)}
+          </ul>}
+        </>}
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-semibold">Reviews due this week</h3>
+        <p>{view.reviews.length} scheduled or overdue</p>
+        <ul className="space-y-1 text-sm">{view.reviews.slice(0, 5).map(card => <li key={`${card.problem.contestId}/${card.problem.index}`}>
+          <a className={link} href={solvePath(card.problem.contestId, card.problem.index)}>{card.problem.name}</a> · {dateTime(card.dueAt)}
+        </li>)}</ul>
+        <a className={link} href="#review-queue-title" onClick={event => revealSection(event, 'review-queue-title')}>Open spaced review</a>
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-semibold">Contest plans</h3>
+        {error ? <p>Saved contest plans could not be read.</p> : view.plans.length ? <ul>
+          {view.plans.map(s => <li key={s.id}>{s.name} · {s.status}</li>)}
+        </ul> : <p>No active local contest session.</p>}
+        {contests.isPending ? <p>Loading upcoming contests…</p> : contests.isError ? <p role="status">Upcoming contests unavailable.{' '}
+          <button type="button" className={link} onClick={() => void contests.refetch()}>Retry</button></p> :
+          view.upcoming.length ? <ul className="space-y-1 text-sm" aria-label="Upcoming contests this week">
+            {view.upcoming.slice(0, 5).map(c => <li key={c.id}>{c.name} · {dateTime(c.startTimeSeconds * 1000)}</li>)}
+          </ul> : <p>No listed upcoming contests this week.</p>}
+        <a className={link} href="#contest-preparation-title" onClick={event => revealSection(event, 'contest-preparation-title')}>Open contest preparation</a>
+      </div>
+    </div>
+    {accountId && <p><a className={link} href="/settings">Configure optional weekly practice reminders in notification settings</a></p>}
+    <p className="text-sm text-[rgb(var(--muted-foreground))]">Goals, reviews and contest sessions shown here use the current profile’s saved training data.</p>
+  </section>;
+}

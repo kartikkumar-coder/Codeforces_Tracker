@@ -11,11 +11,18 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.services.account_data import account_data_service
-from backend.storage import Database, Row, row_as_int
+from backend.services.practice_reminders import local_datetime
+from backend.storage import Database, Row, Statement, row_as_int
 
-Kind = Literal["contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "new_features", "test"]
+Kind = Literal["contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "practice_reminder", "new_features", "test"]
 
 SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS practice_reminder_preferences (
+       user_id TEXT PRIMARY KEY REFERENCES notification_preferences(user_id) ON DELETE CASCADE,
+       enabled INTEGER NOT NULL DEFAULT 0,
+       time_zone TEXT NOT NULL DEFAULT 'UTC', reminder_hour INTEGER NOT NULL DEFAULT 18,
+       quiet_start INTEGER NOT NULL DEFAULT 22,
+       quiet_end INTEGER NOT NULL DEFAULT 8)""",
     """CREATE TABLE IF NOT EXISTS notification_preferences (
        user_id TEXT PRIMARY KEY, handle TEXT NOT NULL DEFAULT '',
        contest_reminder INTEGER NOT NULL DEFAULT 1, rating_change INTEGER NOT NULL DEFAULT 1,
@@ -56,6 +63,18 @@ class NotificationPreferences(BaseModel):
     weekly_email: bool = False
     new_features: bool = False
     reminder_hour: int = Field(default=18, ge=0, le=23)
+    practice_reminder: bool = False
+    time_zone: str = Field(default="UTC", max_length=64)
+    practice_hour: int = Field(default=18, ge=0, le=23)
+    quiet_start: int = Field(default=22, ge=0, le=23)
+    quiet_end: int = Field(default=8, ge=0, le=23)
+
+    @field_validator("time_zone")
+    @classmethod
+    def validate_zone(cls, value: str) -> str:
+        """Require a timezone supported by the scheduling runtime."""
+        local_datetime(0, value)
+        return value
 
     @field_validator("handle")
     @classmethod
@@ -80,7 +99,19 @@ def preferences_from_row(row: Row | None) -> NotificationPreferences:
         weekly_email=bool(row["weekly_email"]),
         new_features=bool(row["new_features"]),
         reminder_hour=int(str(row["reminder_hour"])),
+        practice_reminder=bool(row["practice_reminder"]),
+        time_zone=str(row["time_zone"]),
+        practice_hour=int(str(row["practice_hour"])),
+        quiet_start=int(str(row["quiet_start"])),
+        quiet_end=int(str(row["quiet_end"])),
     )
+
+
+PREFERENCE_SELECT = """SELECT p.*, COALESCE(r.enabled, 0) AS practice_reminder,
+    COALESCE(r.time_zone, 'UTC') AS time_zone, COALESCE(r.quiet_start, 22) AS quiet_start,
+    COALESCE(r.quiet_end, 8) AS quiet_end, COALESCE(r.reminder_hour, 18) AS practice_hour
+    FROM notification_preferences p
+    LEFT JOIN practice_reminder_preferences r ON r.user_id=p.user_id"""
 
 
 class NotificationService:
@@ -99,12 +130,12 @@ class NotificationService:
 
     async def preferences(self, user_id: str) -> NotificationPreferences:
         row = await self.database.fetch_one(
-            "SELECT * FROM notification_preferences WHERE user_id = ?", (user_id,)
+            PREFERENCE_SELECT + " WHERE p.user_id = ?", (user_id,)
         )
         return preferences_from_row(row)
 
     async def save_preferences(self, user_id: str, prefs: NotificationPreferences) -> None:
-        await self.database.execute(
+        await self.database.batch((Statement(
             """INSERT INTO notification_preferences
                (user_id, handle, contest_reminder, rating_change, streak_reminder,
                 weekly_summary, weekly_email, new_features, reminder_hour, updated_at)
@@ -117,7 +148,15 @@ class NotificationService:
             (user_id, prefs.handle, int(prefs.contest_reminder), int(prefs.rating_change),
              int(prefs.streak_reminder), int(prefs.weekly_summary), int(prefs.weekly_email),
              int(prefs.new_features), prefs.reminder_hour, now_seconds()),
-        )
+        ), Statement(
+            """INSERT INTO practice_reminder_preferences
+               (user_id, enabled, time_zone, reminder_hour, quiet_start, quiet_end)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,
+               time_zone=excluded.time_zone, reminder_hour=excluded.reminder_hour,
+               quiet_start=excluded.quiet_start, quiet_end=excluded.quiet_end""",
+            (user_id, int(prefs.practice_reminder), prefs.time_zone, prefs.practice_hour,
+             prefs.quiet_start, prefs.quiet_end),
+        )))
         if not prefs.weekly_email:
             await self.database.execute(
                 "UPDATE notifications SET email_state='cancelled' WHERE user_id=? AND email_state='pending'",
@@ -171,6 +210,21 @@ class NotificationService:
         return await self.database.fetch_one(
             "SELECT id FROM notifications WHERE id=? AND user_id=?", (event_id, user_id),
         ) is not None
+
+    async def create_practice_reminder(self, user_id: str, key: str, now: float, prefs: NotificationPreferences) -> None:
+        """Check current consent and schedule atomically with retry deduplication."""
+        event_id = hashlib.sha256(f"{user_id}:{key}".encode()).hexdigest()
+        await self.database.execute(
+            """INSERT OR IGNORE INTO notifications (id, user_id, kind, title, body, href, created_at)
+               SELECT ?, ?, 'practice_reminder', 'Plan your practice week',
+               'Review your weekly goal, due reviews and contest plans.', '/practice#weekly-dashboard', ?
+               WHERE EXISTS (SELECT 1 FROM practice_reminder_preferences WHERE user_id=? AND enabled=1
+                   AND time_zone=? AND reminder_hour=? AND quiet_start=? AND quiet_end=?)
+               AND NOT EXISTS (SELECT 1 FROM notifications
+                   WHERE user_id=? AND kind='practice_reminder' AND created_at>?)""",
+            (event_id, user_id, now, user_id, prefs.time_zone, prefs.practice_hour,
+             prefs.quiet_start, prefs.quiet_end, user_id, now - 6 * 86400),
+        )
 
     async def mark_read(self, user_id: str, event_id: str | None = None) -> None:
         sql = "UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL"

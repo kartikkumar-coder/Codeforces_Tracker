@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@/testing/setup';
 import { waitFor } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
@@ -22,6 +22,8 @@ function PracticeHarness(props: Omit<ComponentProps<typeof Practice>, 'selectedT
       return next;
     })} />;
 }
+
+beforeEach(() => { vi.spyOn(cfApi, 'getContests').mockResolvedValue([]); });
 
 afterEach(() => {
   vi.restoreAllMocks();

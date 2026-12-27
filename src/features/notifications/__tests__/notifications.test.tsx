@@ -22,6 +22,7 @@ const settings: SettingsData = {
   preferences: {
     handle: '', contest_reminder: true, rating_change: true, streak_reminder: true,
     weekly_summary: false, weekly_email: false, new_features: false, reminder_hour: 18,
+    practice_reminder: false, time_zone: 'UTC', practice_hour: 18, quiet_start: 22, quiet_end: 8,
   },
   email_available: false, email_verified: false, email_failures: 0,
 };
@@ -63,6 +64,19 @@ describe('notification settings and inbox', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Send test notification' }));
     await screen.findByText('Test notification added to your inbox.');
     expect(api.testNotification).toHaveBeenCalledOnce();
+  });
+
+  it('saves explicit practice reminder consent and local quiet hours', async () => {
+    mount(<NotificationSettings suggestedHandle="tourist" />);
+    fireEvent.click(await screen.findByRole('switch', { name: /Weekly practice reminder/ }));
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/New_York' } });
+    fireEvent.change(screen.getByLabelText('Quiet hours start'), { target: { value: '21' } });
+    fireEvent.change(screen.getByLabelText('Monday reminder time'), { target: { value: '19' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await screen.findByText('Notification preferences saved.');
+    expect(api.saveNotificationSettings).toHaveBeenCalledWith(expect.objectContaining({
+      practice_reminder: true, time_zone: 'America/New_York', practice_hour: 19, quiet_start: 21, quiet_end: 8,
+    }));
   });
 
   it('opens the inbox and marks notifications read', async () => {

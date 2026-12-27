@@ -7,6 +7,7 @@ import { TopicProblemBank } from '@/features/practice/components/TopicProblemBan
 import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPanel';
 import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
+import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { createReview, gradeReview, reviewKey, updateReviewSchedule, type ReviewGrade, type ReviewProblem, type ReviewSource, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
@@ -415,6 +416,9 @@ function LearningPath({
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
         onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
         problems={problems} submissions={submissions} onSchedule={scheduleReview} />
+      <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
+        submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
+        storageError={training.error || goals.error} />
       <details className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
