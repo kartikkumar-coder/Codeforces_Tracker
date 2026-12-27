@@ -6,23 +6,20 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { Badge } from '@/shared/components/ui/Badge';
 import { SolutionEditor } from '@/features/solve/components/SolutionEditor';
 import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
-import type { SolutionLanguage } from '@/features/solve/model/solutionLanguage';
+import { LanguageStudy } from '@/features/solve/components/LanguageStudy';
+import { diagnosticHint, LANGUAGE_NOTES, SOLUTION_LANGUAGES, starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
 import { cfApi } from '@/shared/api/api';
 import { ApiError } from '@/shared/api/apiError';
 import { fetchProblemStatementFromReader } from '@/features/solve/model/statementReader';
 import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/features/solve/model/codeforcesExtension';
 import { ProblemStatement } from '@/features/solve/components/ProblemStatement';
-import { runLocalTests, type LocalTestCase, type LocalTestResult } from '@/features/solve/model/solutionRunner';
+import { describeTestResult, runLocalTests, type LocalTestCase, type LocalTestResult } from '@/features/solve/model/solutionRunner';
 import { requestNavigation, type SolveTarget } from '@/app/navigation';
 
 const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
 const CUSTOM_TEST_STORAGE_KEY = 'cf-tracker-custom-tests';
 
-const LANGUAGE_OPTIONS: Array<{ value: SolutionLanguage; label: string }> = [
-  { value: 'cpp17', label: 'C++17' },
-  { value: 'python3', label: 'Python 3' },
-  { value: 'java17', label: 'Java 17' },
-];
+const LANGUAGE_OPTIONS = SOLUTION_LANGUAGES;
 
 interface CustomTest {
   id: string;
@@ -58,9 +55,7 @@ function readStorageRecord(key: string): Record<string, unknown> {
 function readDraft(target: SolveTarget, language: SolutionLanguage): string {
   const value = readStorageRecord(DRAFT_STORAGE_KEY)[draftKey(target, language)];
   if (typeof value === 'string') return value;
-  if (language === 'python3') return 'import sys\n\n\ndef solve():\n    data = sys.stdin.read().strip().split()\n    # Write your solution here\n\n\nif __name__ == "__main__":\n    solve()\n';
-  if (language === 'java17') return 'import java.io.*;\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) throws Exception {\n        FastScanner fs = new FastScanner(System.in);\n        // Write your solution here\n    }\n\n    static class FastScanner {\n        private final BufferedReader reader;\n        private StringTokenizer tokens;\n        FastScanner(InputStream in) { reader = new BufferedReader(new InputStreamReader(in)); }\n        String next() throws IOException {\n            while (tokens == null || !tokens.hasMoreTokens()) {\n                String line = reader.readLine();\n                if (line == null) return null;\n                tokens = new StringTokenizer(line);\n            }\n            return tokens.nextToken();\n        }\n        int nextInt() throws IOException { return Integer.parseInt(next()); }\n        long nextLong() throws IOException { return Long.parseLong(next()); }\n    }\n}\n';
-  return '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    // Write your solution here\n    return 0;\n}\n';
+  return starterSource(language);
 }
 
 function loadCustomTests(target: SolveTarget): CustomTest[] {
@@ -217,7 +212,11 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
       const outputOnly = runResults.filter((result) => result.verdict === 'ran').length;
       setRunnerMessage(`${passed} passed${outputOnly ? ` · ${outputOnly} ran without expected output` : ''}.`);
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setRunnerError(error instanceof Error ? error.message : 'The browser runtime failed.');
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        const message = error instanceof Error ? error.message : 'The browser runtime failed.';
+        const hint = diagnosticHint(language, message);
+        setRunnerError(hint ? `${message}\n${hint}` : message);
+      }
       setRunnerMessage('');
     } finally {
       if (abortRunRef.current === controller) abortRunRef.current = null;
@@ -339,6 +338,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                     </div>
                   </div>
                   <SolutionEditor language={language} value={source} onChange={setSource} />
+                  <LanguageStudy key={language + ':' + problemId(target)} target={target} language={language} />
                   {!handle && <p className="text-xs text-[rgb(var(--muted-foreground))]">
                     Local editing and tests work as a guest.{' '}
                     <button type="button" onClick={() => requestNavigation('search')} className="text-[rgb(var(--primary))] underline">Connect a profile to submit</button>
@@ -362,7 +362,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                       </ol>
                     </details>
                   ) : <p role="status" className="text-xs text-[rgb(var(--success))]">Optional Codeforces companion detected. Official submissions will use the signed-in Codeforces account in this browser.</p>}
-                  {language === 'cpp17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">The browser C++ runtime has no threading or C++ exceptions. Official submissions use Codeforces’ full runtime.</p>}
+                  {language === 'cpp17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">{LANGUAGE_NOTES.cpp17.runtime} Official submissions use Codeforces’ full runtime.</p>}
                   {language === 'java17' && <p className="text-[11px] text-[rgb(var(--muted-foreground))]">Java 17 runs with CheerpJ Community. <a href="https://cheerpj.com" target="_blank" rel="noreferrer" className="underline underline-offset-2">Built with CheerpJ</a>.</p>}
                 </CardContent>
               </Card>
@@ -404,6 +404,8 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                             {result.verdict === 'ran' ? 'output captured' : result.verdict} · {result.durationMs} ms
                           </span>
                         </div>
+                        <p className="mt-2 text-xs text-[rgb(var(--muted-foreground))]">{describeTestResult(result)}</p>
+                        {result.verdict === 'error' && diagnosticHint(language, result.stderr) && <p className="text-xs">{diagnosticHint(language, result.stderr)}</p>}
                         <pre tabIndex={0} aria-label="Program output" className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
                         {result.stderr && <pre tabIndex={0} aria-label="Standard error" className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning-text))]">{result.stderr}</pre>}
                       </div>
