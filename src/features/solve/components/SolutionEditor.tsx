@@ -16,7 +16,7 @@ interface SolutionEditorProps {
 
 const editorTheme = EditorView.theme({
   '&': { minHeight: '28rem', height: '100%', backgroundColor: '#191c2b !important', color: '#e4e7f3' },
-  '.cm-scroller': { fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: '13px', lineHeight: '1.7' },
+  '.cm-scroller': { fontFamily: "'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: '13px', lineHeight: '1.7' },
   '.cm-content': { minHeight: '28rem', padding: '1rem 0' },
   '.cm-gutters': { backgroundColor: '#191c2b !important', color: '#aeb8cc !important', border: 'none' },
   '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: '#202334 !important' },

@@ -181,6 +181,9 @@ describe('in-site problem solver', () => {
     });
     expect(screen.queryByText('Old result')).not.toBeInTheDocument();
     expect(screen.queryByText('old progress')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'cpp17' } });
+    expect(screen.queryByText('Old result')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
     expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
     expect(run).toHaveBeenCalledTimes(1);
   });
@@ -201,6 +204,24 @@ describe('in-site problem solver', () => {
     await act(async () => { fail(new Error('old failure')); });
     expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Run stopped');
+  });
+
+  it.each(['source', 'custom input'] as const)('cancels a run when %s changes', async (field) => {
+    let finish!: (value: runner.LocalTestResult[]) => void;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(runner, 'runLocalTests').mockImplementation((_language, _source, _cases, _progress, runSignal) => {
+      signal = runSignal;
+      return new Promise(resolve => { finish = resolve; });
+    });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    const fieldElement = field === 'source' ? screen.getByLabelText('Solution code') : screen.getAllByPlaceholderText('Paste custom input')[0]!;
+    fireEvent.change(fieldElement, { target: { value: 'changed' } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish([]); });
+    expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
+    expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
   });
 
   it('passes public sample cases to the in-browser runner', async () => {

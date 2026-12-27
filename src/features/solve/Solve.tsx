@@ -116,10 +116,10 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
     testFocus.current = id;
     setCustomTests(current => [...current, { id, input: '', expected: '' }]);
   };
-  const [results, setResults] = useState<LocalTestResult[]>([]);
-  const [runnerMessage, setRunnerMessage] = useState('');
-  const [runnerError, setRunnerError] = useState('');
-  const [isRunning, setIsRunning] = useState(false);
+  const [storedResults, setResults] = useState<LocalTestResult[]>([]);
+  const [storedMessage, setRunnerMessage] = useState('');
+  const [storedError, setRunnerError] = useState('');
+  const [running, setIsRunning] = useState(false);
   const [isExtensionAvailable, setIsExtensionAvailable] = useState(false);
   const [isExtensionSetupOpen, setIsExtensionSetupOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -167,12 +167,6 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
     return () => window.removeEventListener('message', receiveStatus);
   }, [onRefreshSubmissions]);
 
-  useEffect(() => () => {
-    const active = abortRunRef.current;
-    abortRunRef.current = null;
-    active?.abort();
-  }, []);
-
   useEffect(() => {
     const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
     drafts[draftKey(target, language)] = source;
@@ -186,17 +180,21 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   }, [customTests, target]);
 
   const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
+  const inputs = useMemo(() => ({ language, source, cases }), [language, source, cases]);
+  const [runInputs, setRunInputs] = useState<typeof inputs | null>(null);
+  const matchesRun = runInputs === inputs;
+  const results = matchesRun ? storedResults : [];
+  const runnerError = matchesRun ? storedError : '';
+  const runnerMessage = matchesRun ? storedMessage : running ? 'Run stopped because the solution or tests changed.' : '';
+  const isRunning = matchesRun && running;
 
-  // Results belong to the exact source, language and test cases that were run.
-  useLayoutEffect(() => {
+  // Release the external runtime when its inputs change or the editor unmounts.
+  // Results are rendered only for the input snapshot that produced them.
+  useLayoutEffect(() => () => {
     const active = abortRunRef.current;
     abortRunRef.current = null;
     active?.abort();
-    setIsRunning(false);
-    setResults([]);
-    setRunnerError('');
-    setRunnerMessage(active ? 'Run stopped because the solution or tests changed.' : '');
-  }, [language, source, cases]);
+  }, [inputs]);
 
   const stopRun = () => {
     const active = abortRunRef.current;
@@ -218,7 +216,11 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   };
 
   const handleRun = async () => {
+    setRunInputs(inputs);
     if (!source.trim()) {
+      setIsRunning(false);
+      setResults([]);
+      setRunnerMessage('');
       setRunnerError('Write a solution before running it.');
       return;
     }
