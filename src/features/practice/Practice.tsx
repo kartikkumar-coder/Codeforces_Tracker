@@ -8,6 +8,7 @@ import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
 import { toApiError } from '@/shared/api/apiError';
 import { loadPracticeQueue, practiceQueueQueryKey, readLegacyPracticeQueue } from '@/features/practice/model/queue';
 import { requestNavigation, requestSolveNavigation, solvePath } from '@/app/navigation';
+import { requestedTopic } from '@/features/practice/model/topicRequest';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeProps {
@@ -190,6 +191,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
       )}
 
       <PracticeLearningPath
+        initialTopic={requestedTopic(window.location.pathname, window.location.search)}
         accountId={accountId}
         handle={handle}
         hasProfile={Boolean(handle)}

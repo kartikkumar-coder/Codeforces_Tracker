@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/generate-public-topics.mjs",
     "build:worker": "npm --prefix shared-types ci && npm --prefix shared-types run build && npm run build && node scripts/build-worker.mjs",
     "lint": "oxlint",
     "check:architecture": "node --test scripts/check-architecture.test.mjs && node scripts/check-architecture.mjs",
@@ -16,6 +16,7 @@
     "test:study-references": "node scripts/test-study-references.mjs",
     "test:language-examples": "node scripts/test-language-examples.mjs",
     "economics": "node scripts/unit-economics.mjs",
+    "test:public-topics": "node --test scripts/public-topics-config.test.mjs && python scripts/check-public-topics.py",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
   },
   "dependencies": {

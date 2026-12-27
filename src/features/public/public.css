@@ -58,6 +58,7 @@
   text-underline-offset: 3px;
 }
 .public-profile-link { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin-top: 10px; }
+.public-hero-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .public-landing :focus-visible, .public-pricing :focus-visible, .public-back-link:focus-visible {
   outline: 2px solid rgb(var(--primary));
   outline-offset: 3px;

@@ -27,6 +27,7 @@ import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/j
 import { clearReflectionHandoff, readReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
+import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
   chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, matchesTopic, mergeLearningPreferences,
   readLearningPreferences, topicTarget, writeLearningPreferences,
@@ -36,6 +37,7 @@ import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeLearningPathProps {
+  initialTopic?: string | null;
   accountId: string | null;
   handle: string;
   hasProfile: boolean;
@@ -119,10 +121,14 @@ export function PracticeLearningPath(props: PracticeLearningPathProps) {
 }
 
 function LearningPath({
-  storageKey, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
+  storageKey, initialTopic = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
-  const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
+  const [preferences, setPreferences] = useState<LearningPreferences>(() => {
+    const saved = readLearningPreferences(storageKey);
+    return initialTopic && PRACTICE_TOPICS.some(topic => topic.id === initialTopic)
+      ? { ...saved, selectedTopic: initialTopic } : saved;
+  });
   const trainingKey = trainingStorageKey(accountId, handle);
   const training = useTrainingState(trainingKey);
   const goals = useLearningGoal(trainingKey + ':goals-v1');
@@ -162,7 +168,7 @@ function LearningPath({
   const [journalError, setJournalError] = useState<string | null>(null);
   const [trainingFeedback, setTrainingFeedback] = useState('');
   const [trainingImported, setTrainingImported] = useState(false);
-  const focusLesson = useRef(false);
+  const focusLesson = useRef(Boolean(initialTopic));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
@@ -270,6 +276,7 @@ function LearningPath({
   }, [storageKey]);
 
   const selectTopic = (id: string | null) => {
+    updateTopicRequest(id);
     setLevelChoice(null);
     setPreferences(current => ({ ...current, selectedTopic: id }));
   };
@@ -278,11 +285,14 @@ function LearningPath({
     const studied = current.studied ?? [];
     return { ...current, studied: studied.includes(studyMark) ? studied.filter(key => key !== studyMark) : [...studied, studyMark] };
   });
-  const toggleSkipped = () => setPreferences(current => ({
-    ...current,
-    selectedTopic: null,
-    skipped: current.skipped.includes(topic.id) ? current.skipped.filter(id => id !== topic.id) : [...current.skipped, topic.id],
-  }));
+  const toggleSkipped = () => {
+    updateTopicRequest(null);
+    setPreferences(current => ({
+      ...current,
+      selectedTopic: null,
+      skipped: current.skipped.includes(topic.id) ? current.skipped.filter(id => id !== topic.id) : [...current.skipped, topic.id],
+    }));
+  };
   const recordPractice = (problem: CFProblem & { contestId: number; rating: number }) => setPreferences(current => ({
     ...current,
     selectedTopic: topic.id,
@@ -385,6 +395,7 @@ function LearningPath({
       ? current.plan.done.filter(item => item !== id) : [...current.plan.done, id] } };
   });
   const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
+    updateTopicRequest(topicId);
     setPreferences(current => ({ ...current, selectedTopic: topicId }));
     setLevelChoice({ topicId, level: nextLevel });
     focusLesson.current = true;

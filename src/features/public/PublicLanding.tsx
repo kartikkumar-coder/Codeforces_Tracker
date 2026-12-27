@@ -35,9 +35,12 @@ export function PublicLanding({ onNavigate }: PublicLandingProps) {
             View pricing
           </PublicLink>
         </div>
-        <a className="public-profile-link" href="#profile-discovery">
-          <Search size={16} aria-hidden="true" /> Look up a Codeforces profile
-        </a>
+        <div className="public-hero-links">
+          <a className="public-profile-link" href="#profile-discovery">
+            <Search size={16} aria-hidden="true" /> Look up a Codeforces profile
+          </a>
+          <a className="public-profile-link" href="/topics/">Browse topic lessons</a>
+        </div>
       </div>
       <section className="public-session" aria-labelledby="public-session-title">
         <div className="public-session-header">

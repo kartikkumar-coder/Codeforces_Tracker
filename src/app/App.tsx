@@ -47,6 +47,7 @@ const Settings = lazy(() => import('@/features/settings/Settings').then(({ Setti
 const Practice = lazy(() => import('@/features/practice/Practice').then(({ Practice: page }) => ({ default: page })));
 const Solve = lazy(() => import('@/features/solve/Solve').then(({ Solve: page }) => ({ default: page })));
 const ReportOffer = lazy(() => import('@/features/billing/ReportOffer').then(({ ReportOffer: component }) => ({ default: component })));
+const PublicTopicClient = lazy(() => import('@/features/public/topics/PublicTopicClient'));
 
 
 const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends']);
@@ -814,6 +815,9 @@ function AppContent() {
 
 export default function App() {
   if (window.location.pathname.replace(/\/+$/, '') === '/reset-password') return <ResetPassword />;
+  if (window.location.pathname === '/topics' || window.location.pathname.startsWith('/topics/')) {
+    return <Suspense fallback={<p role="status">Opening topics…</p>}><PublicTopicClient pathname={window.location.pathname} /></Suspense>;
+  }
   return (
     <QueryClientProvider client={queryClient}>
       <KeyboardShortcutsProvider>

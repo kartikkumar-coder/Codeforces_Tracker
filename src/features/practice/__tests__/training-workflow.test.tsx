@@ -32,6 +32,21 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('opens an explicitly linked topic without changing the saved difficulty', async () => {
+    const targetChange = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=prefix-sums&source=lesson');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={targetChange} />);
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('prefix-sums');
+      await waitFor(() => expect(screen.getByRole('heading', { level: 3, name: 'Prefix sums' })).toHaveFocus());
+      fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'binary-search' } });
+      expect(window.location.search).toBe('?topic=binary-search&source=lesson');
+      expect(targetChange).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('persists pause, resume and rescheduling without recording a grade', async () => {
     const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
     storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
