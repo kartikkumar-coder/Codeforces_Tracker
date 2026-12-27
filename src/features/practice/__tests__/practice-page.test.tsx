@@ -23,7 +23,7 @@ function PracticeHarness(props: Omit<ComponentProps<typeof Practice>, 'selectedT
     })} />;
 }
 
-beforeEach(() => { vi.spyOn(cfApi, 'getContests').mockResolvedValue([]); });
+beforeEach(() => { vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false }); });
 
 afterEach(() => {
   vi.restoreAllMocks();

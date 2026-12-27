@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, useCallback, useEffect, useRef } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { SciFiHeader } from '@/app/components/SciFiHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
@@ -105,7 +105,13 @@ function AppContent() {
   const [ratingStatus, setRatingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [submissionError, setSubmissionError] = useState(false);
   const { targets: practiceTargets, error: targetStorageError, setTarget, claim: claimTarget, retry: retryTargetStorage } = usePracticeTargets();
-  const [contests, setContests] = useState<CFContest[]>([]);
+  const contestCatalog = useQuery({
+    queryKey: ['contest-preparation-contests'],
+    queryFn: () => cfApi.getContestCatalog(),
+    enabled: !!currentUser,
+    staleTime: query => query.state.data?.stale ? 0 : 5 * 60 * 1000,
+  });
+  const contests: CFContest[] = contestCatalog.data?.contests ?? [];
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
@@ -565,13 +571,6 @@ function AppContent() {
     }
   }, [currentUser, friendProfileContext]);
 
-  // Load contests once at startup
-  useEffect(() => {
-    cfApi.getContests()
-      .then(setContests)
-      .catch(() => {});
-  }, []);
-
   // Handle logout event from keyboard shortcuts
   useEffect(() => {
     const handleLogoutEvent = () => handleLogout();
@@ -688,7 +687,13 @@ function AppContent() {
       case 'contests':
         if (!currentUser) return searchPage;
         if (ratingStatus === 'error') return <div role="alert">Rating history could not be loaded. <button className="underline" onClick={() => void retryRatingHistory()}>Retry</button></div>;
-        return <Contests ratingHistory={isProfileLoading || ratingStatus === 'loading' ? null : ratingHistory} contests={isProfileLoading ? null : contests} />;
+        return <>
+          {contestCatalog.isError || contestCatalog.data?.stale ? <p role="status" className="mb-4 text-sm">
+            {contestCatalog.isError ? 'Contest details could not be loaded.' : 'Contest details may be out of date.'}{' '}
+            <button type="button" className="underline" onClick={() => void contestCatalog.refetch()}>Retry contest details</button>
+          </p> : null}
+          <Contests ratingHistory={isProfileLoading || ratingStatus === 'loading' ? null : ratingHistory} contests={isProfileLoading ? null : contests} />
+        </>;
       case 'heatmap':
         if (!currentUser) return searchPage;
         if (submissionError) return submissionFailureState;

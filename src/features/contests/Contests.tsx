@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpDown, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ContestsShortcuts } from '@/features/contests/components/ContestsShortcuts';
 import { Button } from '@/shared/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card';
@@ -18,6 +18,23 @@ interface ContestsProps {
 }
 
 const ITEMS_PER_PAGE = 15;
+
+function SortHeader({ label, column, sort, onSort }: {
+  label: string;
+  column: keyof CFRatingChange;
+  sort: { key: keyof CFRatingChange; direction: 'asc' | 'desc' };
+  onSort: (key: keyof CFRatingChange) => void;
+}) {
+  const active = sort.key === column;
+  const Icon = !active ? ArrowUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown;
+  return <th scope="col" aria-sort={active ? sort.direction === 'asc' ? 'ascending' : 'descending' : undefined}
+    className="text-left pb-3 pr-4 font-medium">
+    <button type="button" onClick={() => onSort(column)}
+      className="inline-flex min-h-11 items-center gap-1 rounded-sm text-left hover:text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+      {label}<Icon className="h-4 w-4" aria-hidden="true" />
+    </button>
+  </th>;
+}
 
 export function Contests({ ratingHistory, contests }: ContestsProps) {
   const compact = useCompactLayout();
@@ -65,6 +82,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
   );
 
   const handleSort = (key: keyof CFRatingChange) => {
+    setCurrentPage(1);
     setSortConfig((previous) => ({
       key,
       direction: previous.key === key && previous.direction === 'asc' ? 'desc' : 'asc',
@@ -185,21 +203,9 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-[rgb(var(--card-border))] text-[rgb(var(--muted-foreground))]">
-                      <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => handleSort('contestName')}>
-                        Contest <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-                      </th>
-                      <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => handleSort('ratingUpdateTimeSeconds')}>
-                        Date <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-                      </th>
-                      <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => handleSort('rank')}>
-                        Rank <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-                      </th>
-                      <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => handleSort('oldRating')}>
-                        Old Rating <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-                      </th>
-                      <th className="text-left pb-3 pr-4 font-medium cursor-pointer hover:text-[rgb(var(--foreground))]" onClick={() => handleSort('newRating')}>
-                        New Rating <ArrowUpDown className="w-4 h-4 inline ml-1" aria-hidden="true" />
-                      </th>
+                      {([['Contest', 'contestName'], ['Date', 'ratingUpdateTimeSeconds'], ['Rank', 'rank'],
+                        ['Old Rating', 'oldRating'], ['New Rating', 'newRating']] as const).map(([label, column]) =>
+                        <SortHeader key={column} label={label} column={column} sort={sortConfig} onSort={handleSort} />)}
                       <th className="text-left pb-3 pr-4 font-medium">Change</th>
                       <th className="text-left pb-3 pr-4 font-medium">Links</th>
                     </tr>

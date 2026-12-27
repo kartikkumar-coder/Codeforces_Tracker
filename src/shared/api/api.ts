@@ -749,12 +749,16 @@ class CFApi {
   }
 
   async getContests(gym = false): Promise<CFContest[]> {
+    return (await this.getContestCatalog(gym)).contests;
+  }
+
+  async getContestCatalog(gym = false): Promise<{ contests: CFContest[]; stale: boolean }> {
     const response = await this.client.get<APIResponse<any[]>>(`/general/contests`, { params: { gym } });
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
     }
     const data = response.data.data ?? [];
-    return data.map((c: any) => ({
+    const contests: CFContest[] = data.map((c: any) => ({
       id: c.id,
       name: c.name,
       type: c.type,
@@ -773,6 +777,7 @@ class CFApi {
       city: c.city,
       season: c.season,
     }));
+    return { contests, stale: String(response.headers['x-cf-stale'] ?? '') === '1' };
   }
 
   async getContest(contestId: number): Promise<CFContest> {

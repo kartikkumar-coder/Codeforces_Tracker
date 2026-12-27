@@ -25,6 +25,15 @@ const response = (stale = false): MockResponse => ({ status: 200, data: { succes
 beforeEach(() => { mock().reset(); cfApi.clearCache(); });
 
 describe('upstream freshness', () => {
+  it('preserves the contest catalog freshness flag independently of its rows', async () => {
+    mock().handle = () => ({ status: 200, headers: { 'x-cf-stale': '1' },
+      data: { success: true, data: [{ id: 1, name: 'Fixture', phase: 'BEFORE' }] } });
+    const catalog = await cfApi.getContestCatalog();
+    expect(catalog).toMatchObject({ stale: true, contests: [{ id: 1, name: 'Fixture' }] });
+    mock().handle = () => ({ status: 200, headers: {}, data: { success: true, data: [] } });
+    expect(await cfApi.getContestCatalog()).toEqual({ contests: [], stale: false });
+  });
+
   it('returns the payload to every concurrent caller', async () => {
     const pending = deferred();
     mock().handle = () => pending.promise;

@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
   vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
-  vi.spyOn(cfApi, 'getContests').mockResolvedValue([contest]);
+  vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [contest], stale: false });
   review.mockClear(); log.mockClear(); refresh.mockReset().mockResolvedValue(false);
 });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -43,6 +43,20 @@ async function start() {
 }
 
 describe('contest preparation', () => {
+  it('labels cached contest details and retries them without losing setup', async () => {
+    vi.mocked(cfApi.getContestCatalog)
+      .mockResolvedValueOnce({ contests: [contest], stale: true })
+      .mockResolvedValueOnce({ contests: [contest], stale: false });
+    render(<ContestPreparation {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set up timed practice' }));
+    expect(await screen.findByText(/contest list may be out of date/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Past contest'), { target: { value: '2000' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry contests' })); });
+    await screen.findByRole('button', { name: 'Start timed session' });
+    expect(screen.getByLabelText('Past contest')).toHaveValue('2000');
+    await vi.waitFor(() => expect(screen.queryByText(/contest list may be out of date/i)).not.toBeInTheDocument());
+  });
+
   it('records explicit problem time, checkpoints and strategy review locally', async () => {
     render(<ContestPreparation {...props} />);
     await start();

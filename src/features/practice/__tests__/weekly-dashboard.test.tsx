@@ -8,7 +8,7 @@ import { emptyTrainingState } from '@/features/practice/model/trainingStore';
 import { createReview } from '@/features/practice/model/reviewScheduler';
 import type { CFContest, CFSubmission } from '@/shared/types';
 
-const api = vi.hoisted(() => ({ getContests: vi.fn() }));
+const api = vi.hoisted(() => ({ getContestCatalog: vi.fn() }));
 vi.mock('@/shared/api/api', () => ({ cfApi: api }));
 
 const monday = new Date(2026, 11, 21, 0).getTime();
@@ -33,6 +33,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 describe('weekly dashboard', () => {
+  it('labels stale schedules and replaces them after an explicit retry', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    api.getContestCatalog.mockResolvedValueOnce({ contests: [contest(1, now + 1000)], stale: true })
+      .mockResolvedValueOnce({ contests: [contest(2, now + 2000)], stale: false });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <WeeklyDashboard accountId={null} handle="" training={emptyTrainingState()} goal={null}
+        submissions={null} historyQuality="unavailable" />
+    </QueryClientProvider>);
+    expect(await screen.findByText(/contest schedule may be out of date/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry schedule' }));
+    await screen.findByText(/Contest 2/);
+    expect(screen.queryByText(/contest schedule may be out of date/i)).toBeNull();
+    expect(screen.queryByText(/Contest 1/)).toBeNull();
+  });
+
   it('uses a local Monday boundary, deduplicates judged IDs and accepted problems, and excludes future/pending data', () => {
     expect(localWeek(now).start).toBe(monday);
     const training = emptyTrainingState();
@@ -57,7 +73,7 @@ describe('weekly dashboard', () => {
 
   it('shows incomplete history, retries contest failures and isolates local sessions on profile switches', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    api.getContests.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([contest(1, now + 1000)]);
+    api.getContestCatalog.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ contests: [contest(1, now + 1000)], stale: false });
     const session = createContestSession('one', 123, 'Private round', 30, [{ problem, topicId: null }], now)!;
     expect(session).not.toBeNull();
     expect(parseContestStore({ version: 1, sessions: [session] })).not.toBeNull();
@@ -80,7 +96,7 @@ describe('weekly dashboard', () => {
   });
 
   it('reveals and focuses a collapsed section from its dashboard link', async () => {
-    api.getContests.mockResolvedValue([]);
+    api.getContestCatalog.mockResolvedValue({ contests: [], stale: false });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}>
       <WeeklyDashboard accountId={null} handle="" training={emptyTrainingState()} goal={null}

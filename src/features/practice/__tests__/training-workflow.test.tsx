@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.mocked(localStorage.removeItem).mockImplementation(k => { storage.delete(k); });
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems, problemStatistics: [] });
-  vi.spyOn(cfApi, 'getContests').mockResolvedValue([]);
+  vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false });
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
