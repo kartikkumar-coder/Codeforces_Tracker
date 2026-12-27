@@ -310,6 +310,8 @@ def main():
             expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
             plan.get_by_role("button", name="Rebuild today’s plan").click()
             plan.get_by_role("button", name="Confirm rebuild").click()
+            expect(plan.get_by_role("link", name="2101A. Exercise 900")).to_be_visible()
+            page.get_by_role("button", name="Mark study task done").click()
             expect(page.get_by_role("link", name="Continue solving")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             context.close()

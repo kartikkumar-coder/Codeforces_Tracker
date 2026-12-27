@@ -96,6 +96,7 @@ def review(browser, origin: str, axe: Path) -> list[str]:
             for path, ready in [
                 ("/", "Build a better practice routine."),
                 ("/pricing", "Simple pricing"),
+                ("/examples/practice-report-sample.html", "Practice report for ExampleLearner"),
                 ("/support", "Help and support"),
                 ("/practice", "Practice"),
                 ("/solve/1801/A", "Fixture problem"),
@@ -135,7 +136,7 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     page.get_by_label("Choose a topic").select_option("graphs")
                     expect(page.get_by_role("region", name="Study guide")).to_be_visible()
                     scan(page, label + " graphs")
-                    page.get_by_role("button", name="Next step").click()
+                    page.get_by_role("button", name="Next step", exact=True).click()
                     scan(page, label + " walkthrough step")
                 elif path.startswith("/solve/"):
                     page.get_by_text("Design a custom test").click()

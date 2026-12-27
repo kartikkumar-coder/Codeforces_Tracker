@@ -105,6 +105,14 @@ def main():
                 expect(page.get_by_role("heading", name="Simple pricing")).to_be_focused()
                 assert page.url.endswith("/pricing")
                 assert page.title() == "Pricing | CF Tracker"
+                example = page.get_by_role("link", name="View example report")
+                example.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Practice report for ExampleLearner")).to_be_visible()
+                expect(page.get_by_role("link", name="4A")).to_have_attribute(
+                    "href", "https://codeforces.com/contest/4/problem/A")
+                page.get_by_role("link", name="Back to pricing").click()
+                expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()
                 if args.screenshots:
                     page.screenshot(path=str(directory / f"pricing-{width}.png"), full_page=True)
                 page.get_by_role("region", name="When you need an account").get_by_role("button", name="Sign in to your account").click()
