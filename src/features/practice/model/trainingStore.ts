@@ -95,9 +95,11 @@ export function parseTrainingState(value: unknown): TrainingState | null {
     if (!problem || !topic(item.topicId) || typeof item.source !== 'string' || !sources.has(item.source)
       || !Number.isInteger(item.stage) || Number(item.stage) < 0 || Number(item.stage) > 6
       || !time(item.dueAt) || !(item.lastReviewedAt === null || time(item.lastReviewedAt))
+      || !(!('pausedAt' in item) || item.pausedAt === null || time(item.pausedAt))
       || !Number.isSafeInteger(item.revision) || Number(item.revision) < 0) return null;
     const card = { problem, topicId: item.topicId, source: item.source, stage: Number(item.stage), dueAt: item.dueAt,
-      lastReviewedAt: item.lastReviewedAt, revision: Number(item.revision) } as ReviewCard;
+      lastReviewedAt: item.lastReviewedAt, revision: Number(item.revision),
+      ...('pausedAt' in item ? { pausedAt: item.pausedAt } : {}) } as ReviewCard;
     const key = reviewKey(problem);
     if (!cards.has(key) || cards.get(key)!.revision < card.revision) cards.set(key, card);
   }

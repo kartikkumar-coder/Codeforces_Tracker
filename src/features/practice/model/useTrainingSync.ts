@@ -342,9 +342,14 @@ class SyncController {
     if (savedHash !== hash) {
       // The server preserves history omitted by an older local copy. Only accept
       // that specific addition, and never replace edits made during the upload.
-      const withoutHistory = { ...saved, training: { ...saved.training, reviewHistory: undefined } };
-      if (local.training.reviewHistory || !saved.training.reviewHistory
-        || JSON.stringify(withoutHistory) !== JSON.stringify(local)) throw new Error('Invalid save response.');
+      const normalized = { ...saved, training: { ...saved.training,
+        reviewHistory: local.training.reviewHistory ? saved.training.reviewHistory : undefined,
+        cards: saved.training.cards.map((card, index) => {
+          const original = local.training.cards[index];
+          return original && !('pausedAt' in original) && card.pausedAt != null
+            ? { ...card, pausedAt: undefined } : card;
+        }) } };
+      if (JSON.stringify(normalized) !== JSON.stringify(local)) throw new Error('Invalid save response.');
       if (this.sameLocal(local)) { this.apply(saved, local, result.revision, savedHash); return; }
       this.save({ enabled: true, revision: result.revision, fingerprint: hash });
       this.pending = true;

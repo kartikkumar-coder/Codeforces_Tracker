@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '@/shared/api/apiError';
 import { emptyTrainingState } from '@/features/practice/model/trainingStore';
+import { createReview } from '@/features/practice/model/reviewScheduler';
 import { trainingSyncApi } from '@/features/practice/model/trainingSyncApi';
 import { parseTrainingSyncSnapshot, useTrainingSync, type TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
 
@@ -34,6 +35,18 @@ afterEach(() => {
 });
 
 describe('training sync', () => {
+  it('adopts server-preserved pause state after a legacy card upload', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Example' }, 'implementation', 'manual', 0);
+    const local = { ...snapshot.training, cards: [card] };
+    const saved = { ...snapshot, training: { ...local, cards: [{ ...card, pausedAt: 123 }] } };
+    vi.mocked(trainingSyncApi.get).mockResolvedValue({ state: { ...snapshot, target: 1800 }, revision: 2 });
+    vi.mocked(trainingSyncApi.put).mockResolvedValue({ state: saved, revision: 3 });
+    const { result } = renderHook(() => useTrainingSync({ ...initial, state: local }));
+    act(() => result.current.enable());
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    act(() => result.current.keepLocal());
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(saved));
+  });
   it('requires opt-in, retries offline without losing local data, and keeps the server on disable', async () => {
     vi.mocked(trainingSyncApi.get)
       .mockRejectedValueOnce(new ApiError({ kind: 'unreachable', message: 'offline' }))

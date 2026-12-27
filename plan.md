@@ -74,9 +74,11 @@ Offer optional progressive hints, custom tests and reflection from the solver. P
 
 See the [Phase 9 guide](docs/phase-9-guided-solving.md).
 
-## Phase 10 — Recall and spaced review (planned)
+## Phase 10 — Recall and spaced review (implemented)
 
 Add recall prompts, follow up work and manageable queues with pause and reschedule controls.
+
+See the [Phase 10 guide](docs/phase-10-spaced-review.md).
 
 ## Phase 11 — Contest strategy training (planned)
 

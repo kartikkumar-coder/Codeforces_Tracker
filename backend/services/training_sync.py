@@ -56,6 +56,7 @@ class Card(StrictModel):
     dueAt: Timestamp
     lastReviewedAt: Timestamp | None
     revision: Revision
+    pausedAt: Timestamp | None = None
 
 
 class JournalEntry(StrictModel):
@@ -241,7 +242,8 @@ class TrainingSyncService:
         raw = None
         if state is not None:
             TrainingDocument.model_validate(state)
-            if expected_revision > 0 and ("goal" not in state or "reviewHistory" not in state["training"]):
+            if expected_revision > 0 and ("goal" not in state or "reviewHistory" not in state["training"]
+                                          or any("pausedAt" not in card for card in state["training"]["cards"])):
                 # Older clients omit newer fields. Preserve them at the matching
                 # revision; the SQL comparison guards races with other writers.
                 previous = await self.get(user_id, handle)
@@ -251,6 +253,15 @@ class TrainingSyncService:
                     prior_training = previous.state["training"]
                     if "reviewHistory" not in state["training"] and "reviewHistory" in prior_training:
                         state = {**state, "training": {**state["training"], "reviewHistory": prior_training["reviewHistory"]}}
+                    # Legacy clients omit pause state. Preserve it for retained cards.
+                    pauses = {(c["problem"]["contestId"], c["problem"]["index"]): c["pausedAt"]
+                              for c in prior_training["cards"] if c.get("pausedAt") is not None}
+                    cards = state["training"]["cards"]
+                    merged = [{**c, "pausedAt": pauses[(c["problem"]["contestId"], c["problem"]["index"])]}
+                              if "pausedAt" not in c and (c["problem"]["contestId"], c["problem"]["index"]) in pauses
+                              else c for c in cards]
+                    if merged != cards:
+                        state = {**state, "training": {**state["training"], "cards": merged}}
             raw = json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             if len(raw.encode("utf-8")) > MAX_STATE_BYTES:
                 raise TrainingSizeError

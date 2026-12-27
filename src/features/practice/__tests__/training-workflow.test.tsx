@@ -31,6 +31,23 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('persists pause, resume and rescheduling without recording a grade', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const queue = screen.getByRole('region', { name: 'Spaced review' });
+    fireEvent.click(within(queue).getByRole('button', { name: 'Pause review' }));
+    expect(read().cards[0]).toMatchObject({ pausedAt: NOW, revision: 1 });
+    fireEvent.click(within(queue).getByRole('button', { name: 'Paused' }));
+    fireEvent.click(within(queue).getByRole('button', { name: 'Resume review' }));
+    expect(read().cards[0]).toMatchObject({ pausedAt: null, revision: 2 });
+    fireEvent.click(within(queue).getByRole('button', { name: 'Due now' }));
+    fireEvent.click(within(queue).getByRole('button', { name: 'Reschedule in 3 days' }));
+    expect(read().cards[0]).toMatchObject({ dueAt: NOW + 3 * DAY, revision: 3 });
+    expect(read().reviewHistory).toBeUndefined();
+  });
+
   it('opens a scoped solver reflection without replacing a journal draft', async () => {
     const handoff = { topicId: 'implementation', problem: { contestId: 2000, index: 'A', name: 'Example' }, note: 'Check boundaries.' };
     expect(saveReflectionHandoff(null, 'alpha', handoff)).toBe(true);
