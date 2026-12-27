@@ -86,9 +86,11 @@ Add strategy goals, checkpoints and post contest review to local timed sessions.
 
 See the [Phase 11 guide](docs/phase-11-contest-strategy.md).
 
-## Phase 12 — Practice across languages (planned)
+## Phase 12 — Practice across languages (implemented)
 
 Improve C++, Python and Java templates, examples and feedback within the existing solver.
+
+See the [Phase 12 guide](docs/phase-12-language-practice.md).
 
 ## Phase 13 — Weekly dashboard and reminders (planned)
 
