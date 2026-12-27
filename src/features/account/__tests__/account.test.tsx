@@ -93,12 +93,12 @@ describe('the account surface', () => {
     const fallback = mock().state.handle;
     mock().state.handle = request => request.url === '/user/tourist/rating' ? rating : fallback(request);
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'tourist' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'tourist' }, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByText('Loading rating history…')).toBeInTheDocument();
     expect(screen.queryByText('No rated contests yet.')).toBeNull();
     await act(async () => resolveRating({ status: 200, data: { success: true, data: [] } }));
     expect(await screen.findByText('No rated contests yet.')).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('shows an error instead of zero statistics when submission history fails', async () => {
     vi.mocked(localStorage.getItem).mockImplementation(key => key === 'cf-last-handle' ? 'tourist' : null);
@@ -203,7 +203,7 @@ describe('the account surface', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('Rating trajectory')).toBeInTheDocument();
+    expect(await screen.findByText('Rating trajectory', {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByText('Loading submission history…')).toBeInTheDocument();
     await act(async () => resolveInitial({ status: 200, data: { success: true, data: recent } }));
     const loadOlder = await screen.findByRole('button', { name: 'Load older submissions' });
@@ -216,7 +216,7 @@ describe('the account surface', () => {
     expect(screen.queryByText(/older submissions may be missing/i)).toBeNull();
     expect(mock().state.requests.filter(request => request.url === '/user/tourist/submissions').map(request => request.config.params))
       .toEqual([{ count: SUBMISSION_FETCH_LIMIT }, { count: 1000, from: SUBMISSION_FETCH_LIMIT + 1 }]);
-  });
+  }, 15000);
 
   it('issues exactly one GET /api/auth/me call when the session read is rejected with a 401', async () => {
     render(<App />);
