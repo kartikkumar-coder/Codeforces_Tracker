@@ -52,6 +52,8 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                 route.abort()
             elif path == "/api/auth/me":
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
+            elif path == "/api/support":
+                route.fulfill(json={"email": None})
             elif path == "/api/general/health":
                 route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
             elif path == "/api/general/problems":
@@ -94,6 +96,7 @@ def review(browser, origin: str, axe: Path) -> list[str]:
             for path, ready in [
                 ("/", "Build a better practice routine."),
                 ("/pricing", "Simple pricing"),
+                ("/support", "Help and support"),
                 ("/practice", "Practice"),
                 ("/solve/1801/A", "Fixture problem"),
             ]:
@@ -132,7 +135,12 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     page.get_by_label("Choose a topic").select_option("graphs")
                     expect(page.get_by_role("region", name="Study guide")).to_be_visible()
                     scan(page, label + " graphs")
+                    page.get_by_role("button", name="Next step").click()
+                    scan(page, label + " walkthrough step")
                 elif path.startswith("/solve/"):
+                    page.get_by_text("Design a custom test").click()
+                    page.get_by_label("Test goal").select_option("boundary")
+                    scan(page, label + " test coach")
                     page.get_by_label("Solution code editor").focus()
                     page.keyboard.press("Escape")
                     page.keyboard.press("Tab")

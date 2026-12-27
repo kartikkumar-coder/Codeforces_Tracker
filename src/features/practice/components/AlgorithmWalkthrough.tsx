@@ -94,9 +94,9 @@ export function AlgorithmWalkthrough({ topic }: { topic: WalkthroughTopic }) {
       {row.cells.length === 0 ? <p className="text-[rgb(var(--muted-foreground))]">Empty</p> :
         <ol aria-label={row.label} className="flex flex-wrap gap-2">
           {row.cells.map((item, index) => <li key={`${item.label}-${index}`} className={'min-w-16 rounded-lg border p-2 text-center ' + toneStyles[item.tone]}>
-            <span className="block text-xs text-[rgb(var(--muted-foreground))]">{item.label}</span>
+            <span className="block text-xs text-[rgb(var(--foreground))]">{item.label}</span>
             <strong className="block">{item.value}</strong>
-            <span className="block text-xs text-[rgb(var(--muted-foreground))]">{toneLabels[item.tone]}</span>
+            <span className="block text-xs text-[rgb(var(--foreground))]">{toneLabels[item.tone]}</span>
           </li>)}
         </ol>}
     </div>)}
