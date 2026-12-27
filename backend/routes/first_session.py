@@ -34,8 +34,9 @@ async def record_first_session(request: Request) -> Response:
     except (ValidationError, ValueError, UnicodeError):
         raise HTTPException(422, "Invalid measurement request.", headers=PRIVATE) from None
     try:
-        allowed = await first_session_service.reserve(now)
-        recorded = await first_session_service.record(data, now) if allowed else False
+        known_revocation = data.event == "revoked" and await first_session_service.revoke_existing(data.session)
+        allowed = known_revocation or await first_session_service.reserve(now)
+        recorded = known_revocation or (await first_session_service.record(data, now) if allowed else False)
     except Exception:
         raise HTTPException(503, "Measurement is unavailable.", headers=PRIVATE) from None
     if not allowed:

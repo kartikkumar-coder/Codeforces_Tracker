@@ -13,6 +13,7 @@ from backend.services.notifications import now_seconds
 from backend.storage import D1Database, Database, SqliteDatabase
 
 SESSION_SECONDS = 4 * 3600
+CLOCK_SKEW_SECONDS = 300
 RETENTION_SECONDS = 30 * 86400
 WINDOW_SECONDS = 3600
 GLOBAL_LIMIT = 500
@@ -36,7 +37,7 @@ class MeasurementInput(BaseModel):
     """No free text, account identifiers or profile fields are accepted."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    session: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+    session: str = Field(min_length=64, max_length=66, pattern=r"^(?:v2)?[a-f0-9]{64}$")
     event: Event
     consent: bool
 
@@ -92,14 +93,33 @@ class FirstSessionService:
         )
         return result.rowcount > 0
 
+    async def revoke_existing(self, token: str) -> bool:
+        """Honor withdrawal of a known session even when the creation quota is full."""
+        await self.init_db()
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        result = await self.database.execute(
+            """UPDATE practice_first_sessions SET completed=0,revoked=1
+               WHERE session_hash=? AND revoked=0""", (digest,),
+        )
+        if result.rowcount > 0:
+            return True
+        row = await self.database.fetch_one(
+            "SELECT revoked FROM practice_first_sessions WHERE session_hash=?", (digest,),
+        )
+        return row is not None and row["revoked"] == 1
+
     async def record(self, data: MeasurementInput, now: int) -> bool:
         await self.init_db()
         digest = hashlib.sha256(data.session.encode()).hexdigest()
         if data.event == "started":
-            await self.database.execute(
-                """INSERT INTO practice_first_sessions(session_hash,started_at,completed,revoked)
-                   VALUES (?,?,0,0) ON CONFLICT(session_hash) DO NOTHING""", (digest, now),
-            )
+            # The token carries its creation second. Once a tombstone expires, an
+            # old start cannot recreate it. Existing legacy tokens can still retry.
+            issued = int(data.session[2:10], 16) if data.session.startswith("v2") else None
+            if issued is not None and now - SESSION_SECONDS <= issued <= now + CLOCK_SKEW_SECONDS:
+                await self.database.execute(
+                    """INSERT INTO practice_first_sessions(session_hash,started_at,completed,revoked)
+                       VALUES (?,?,0,0) ON CONFLICT(session_hash) DO NOTHING""", (digest, now),
+                )
             row = await self.database.fetch_one(
                 "SELECT started_at,revoked FROM practice_first_sessions WHERE session_hash=?", (digest,),
             )
@@ -126,7 +146,7 @@ class FirstSessionService:
             """DELETE FROM practice_first_sessions WHERE session_hash IN (
                SELECT session_hash FROM practice_first_sessions
                WHERE (revoked=1 AND started_at<?) OR started_at<? ORDER BY started_at LIMIT 500)""",
-            (now - SESSION_SECONDS, now - RETENTION_SECONDS),
+            (now - SESSION_SECONDS - CLOCK_SKEW_SECONDS, now - RETENTION_SECONDS),
         )
         await self.database.execute("DELETE FROM practice_measurement_windows WHERE window_start<?", (now - 86400,))
 

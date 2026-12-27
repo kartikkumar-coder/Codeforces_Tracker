@@ -49,7 +49,7 @@ def main() -> None:
         elif path == "/api/general/first-session":
             body = json.loads(request.post_data or "{}")
             assert request.method == "POST" and set(body) == {"session", "event", "consent"}
-            assert body["consent"] is True and len(body["session"]) == 64
+            assert body["consent"] is True and body["session"].startswith("v2") and len(body["session"]) == 66
             assert "cookie" not in request.headers and "referer" not in request.headers
             events.append(body)
             route.fulfill(status=204)
@@ -88,8 +88,13 @@ def main() -> None:
                 panel.get_by_role("button", name="Cancel measurement").click()
                 assert not events
                 agree.click()
-                page.get_by_role("button", name="Start today’s plan").first.click()
+                with page.expect_response(lambda response: response.url.endswith("/api/general/first-session")):
+                    page.get_by_role("button", name="Start today’s plan").first.click()
                 expect(panel.get_by_text("Measurement is enabled for this session.")).to_be_visible()
+                page.reload(wait_until="networkidle")
+                expect(panel.get_by_text("Measurement is paused after returning to Practice.")).to_be_visible()
+                assert [event["event"] for event in events] == ["started"]
+                panel.get_by_role("button", name="Resume measurement").click()
                 plan = page.get_by_role("region", name="Today’s training plan")
                 while plan.get_by_role("button", name="Mark done").count():
                     plan.get_by_role("button", name="Mark done").first.click()

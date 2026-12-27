@@ -16,7 +16,9 @@ export function FirstSessionMeasurement({ measurement: m, started }: Props) {
     {m.view === 'idle' && <button type="button" className={action} onClick={m.arm}>Agree to measure my next session</button>}
     {m.view === 'armed' && <p role="status">Measurement is ready when you start a plan with a practice problem.</p>}
     {m.session?.phase === 'active' && <p role="status">{m.session.completedSent ? 'Completion recorded.'
-      : m.expired ? 'The four-hour measurement window has ended.' : 'Measurement is enabled for this session.'}</p>}
+      : m.expired ? 'The four-hour measurement window has ended.' : m.view === 'paused'
+        ? 'Measurement is paused after returning to Practice.' : 'Measurement is enabled for this session.'}</p>}
+    {m.view === 'paused' && !m.expired && !m.session?.completedSent && <button type="button" className={action} onClick={m.resume}>Resume measurement</button>}
     {m.session?.phase === 'revoking' && <p role="status">Removal is pending.</p>}
     {m.view === 'removed' && <p role="status">Measurement removed.</p>}
     {(m.view === 'armed' || m.session?.phase === 'active') && <button type="button" className={action} onClick={m.stop}>

@@ -4,7 +4,7 @@ import {
   sendMeasurement, type MeasurementSession,
 } from '@/features/practice/model/firstSessionMeasurement';
 
-type View = 'idle' | 'armed' | 'claimed' | 'removed' | 'blocked';
+type View = 'idle' | 'armed' | 'claimed' | 'paused' | 'removed' | 'blocked';
 interface Snapshot { view: View; session: MeasurementSession | null; error: string | null }
 
 function readSnapshot(eligible: boolean): Snapshot {
@@ -17,7 +17,9 @@ function readSnapshot(eligible: boolean): Snapshot {
     if (claim && !claimed) return { view: 'blocked', session: null, error: 'Measurement storage could not be read safely.' };
     if (raw && (!session || !claimed)) return { view: 'blocked', session: null, error: 'Measurement storage could not be read safely.' };
     if (claim === 'revoked' && session) session = { ...session, phase: 'revoking' };
-    return { view: claimed ? 'claimed' : 'idle', session, error: null };
+    // A failed withdrawal may be impossible to persist. Never resume collection
+    // automatically after a reload, even if an older consent record survives.
+    return { view: session?.phase === 'active' ? 'paused' : claimed ? 'claimed' : 'idle', session, error: null };
   } catch { return { view: 'blocked', session: null, error: 'Browser storage is unavailable. Measurement stays off.' }; }
 }
 
@@ -33,7 +35,9 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
       else window.sessionStorage.removeItem(MEASUREMENT_SESSION);
       publish(next); return true;
     } catch {
-      publish({ ...current.current, error: 'Measurement storage is unavailable. No further events will be sent.' });
+      // Keep the pending transition in memory for a retry, while retaining the
+      // token if removing the stored session failed.
+      publish({ ...(next.session ? next : current.current), error: 'Measurement storage is unavailable. No further events will be sent.' });
       return false;
     }
   }, [publish]);
@@ -50,7 +54,7 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     if (!eligible || !hasPractice || current.current.view !== 'armed') return;
     try {
       if (window.localStorage.getItem(MEASUREMENT_CLAIM)) { publish({ view: 'claimed', session: null, error: null }); return; }
-      const session: MeasurementSession = { token: newMeasurementToken(), planCreatedAt: createdAt, phase: 'active',
+      const session: MeasurementSession = { token: newMeasurementToken(createdAt), planCreatedAt: createdAt, phase: 'active',
         startedSent: false, completionWanted: false, completedSent: false };
       window.sessionStorage.setItem(MEASUREMENT_SESSION, JSON.stringify(session));
       window.localStorage.setItem(MEASUREMENT_CLAIM, '1');
@@ -66,7 +70,7 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     if (!eligible) return;
     const old = current.current;
     if (!old.session) { publish({ view: 'idle', session: null, error: null }); return; }
-    const next = { ...old, session: { ...old.session, phase: 'revoking' as const }, error: null };
+    const next: Snapshot = { ...old, view: 'claimed', session: { ...old.session, phase: 'revoking' }, error: null };
     // Remember withdrawal before sending anything. A reloaded tab must only retry removal.
     try {
       if (window.localStorage.getItem(MEASUREMENT_CLAIM) !== null) window.localStorage.setItem(MEASUREMENT_CLAIM, 'revoked');
@@ -74,6 +78,15 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     try { window.sessionStorage.setItem(MEASUREMENT_SESSION, JSON.stringify(next.session)); } catch { /* revoke in memory */ }
     publish(next);
   }, [eligible, publish]);
+
+  const resume = useCallback(() => {
+    const old = current.current;
+    if (!eligible || old.view !== 'paused' || !old.session) return;
+    try {
+      if (window.localStorage.getItem(MEASUREMENT_CLAIM) !== '1') { stop(); return; }
+      publish({ ...old, view: 'claimed', error: null });
+    } catch { publish({ ...old, error: 'Browser storage is unavailable. Measurement stays paused.' }); }
+  }, [eligible, publish, stop]);
 
   useEffect(() => {
     if (!eligible) return;
@@ -97,14 +110,14 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
 
   useEffect(() => {
     const s = snapshot.session;
-    if (!eligible || !s || current.current.session !== s || s.phase !== 'active' || s.completionWanted || !complete || s.planCreatedAt !== planCreatedAt
+    if (!eligible || snapshot.view === 'paused' || !s || current.current.session !== s || s.phase !== 'active' || s.completionWanted || !complete || s.planCreatedAt !== planCreatedAt
       || Date.now() - s.planCreatedAt > MEASUREMENT_WINDOW) return;
     save({ ...current.current, session: { ...s, completionWanted: true } });
-  }, [eligible, planCreatedAt, complete, snapshot.session, save]);
+  }, [eligible, planCreatedAt, complete, snapshot.view, snapshot.session, save]);
 
   useEffect(() => {
     const s = snapshot.session;
-    if (!eligible || !s || current.current.session !== s || snapshot.error) return;
+    if (!eligible || snapshot.view === 'paused' || !s || current.current.session !== s || snapshot.error) return;
     if (s.phase === 'active') {
       try {
         if (window.localStorage.getItem(MEASUREMENT_CLAIM) !== '1') { stop(); return; }
@@ -131,11 +144,14 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
         ? 'Could not remove the measurement yet. Retry removal.' : 'Measurement could not be sent. You can retry or stop it.' });
     });
     return () => { active = false; controller.abort(); };
-  }, [eligible, snapshot.session, snapshot.error, attempt, publish, save, stop]);
+  }, [eligible, snapshot.view, snapshot.session, snapshot.error, attempt, publish, save, stop]);
 
   const retry = useCallback(() => {
-    if (eligible && current.current.session) { publish({ ...current.current, error: null }); setAttempt(n => n + 1); }
-  }, [eligible, publish]);
+    if (!eligible || !current.current.session) return;
+    if (current.current.session.phase === 'revoking') publish({ ...current.current, error: null });
+    else if (!save({ ...current.current, error: null })) return;
+    setAttempt(n => n + 1);
+  }, [eligible, publish, save]);
   const expired = !!snapshot.session && clock - snapshot.session.planCreatedAt > MEASUREMENT_WINDOW;
-  return { ...snapshot, expired, arm, start, stop, retry };
+  return { ...snapshot, expired, arm, start, stop, resume, retry };
 }

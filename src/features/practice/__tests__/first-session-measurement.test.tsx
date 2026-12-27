@@ -96,6 +96,52 @@ describe('optional first session measurement', () => {
     expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started', 'revoked']);
   });
 
+  it('does not resume collection after an unpersisted withdrawal and reload', async () => {
+    const first = renderHook(() => useFirstSessionMeasurement(true, now, false));
+    act(() => first.result.current.arm());
+    act(() => first.result.current.start(now, true));
+    await waitFor(() => expect(first.result.current.session?.startedSent).toBe(true));
+    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('storage unavailable'); });
+    vi.mocked(measurement.sendMeasurement).mockRejectedValueOnce(new Error('offline'));
+    act(() => first.result.current.stop());
+    await waitFor(() => expect(first.result.current.error).toMatch(/remove/));
+    first.unmount();
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+    const reloaded = renderHook(() => useFirstSessionMeasurement(true, now, true));
+    expect(reloaded.result.current.view).toBe('paused');
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started', 'revoked']);
+    act(() => reloaded.result.current.stop());
+    await waitFor(() => expect(reloaded.result.current.view).toBe('removed'));
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started', 'revoked', 'revoked']);
+  });
+
+  it('requires an explicit resume for pending events restored in a tab', async () => {
+    storage.set(measurement.MEASUREMENT_CLAIM, '1');
+    storage.set(measurement.MEASUREMENT_SESSION, JSON.stringify({ token: 'a'.repeat(64), planCreatedAt: now,
+      phase: 'active', startedSent: false, completionWanted: false, completedSent: false }));
+    const restored = renderHook(() => useFirstSessionMeasurement(true, now, true));
+    expect(restored.result.current.view).toBe('paused');
+    expect(measurement.sendMeasurement).not.toHaveBeenCalled();
+    act(() => restored.result.current.resume());
+    await waitFor(() => expect(restored.result.current.session?.completedSent).toBe(true));
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started', 'completed']);
+  });
+
+  it('persists a failed completion transition before retrying its event', async () => {
+    const { result, rerender } = renderHook(({ complete }) => useFirstSessionMeasurement(true, now, complete),
+      { initialProps: { complete: false } });
+    act(() => result.current.arm());
+    act(() => result.current.start(now, true));
+    await waitFor(() => expect(result.current.session?.startedSent).toBe(true));
+    vi.mocked(sessionStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    rerender({ complete: true });
+    await waitFor(() => expect(result.current.error).toMatch(/storage/));
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started']);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.session?.completedSent).toBe(true));
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[1])).toEqual(['started', 'completed']);
+  });
+
   it('fails closed on unavailable storage, another tab claim, and expired sessions', async () => {
     const first = renderHook(() => useFirstSessionMeasurement(true, null, false));
     act(() => first.result.current.arm());
@@ -129,5 +175,15 @@ describe('optional first session measurement', () => {
     expect(url).toBe('/api/general/first-session');
     expect(options).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'same-origin' });
     expect(JSON.parse(options!.body as string)).toEqual({ session: 'a'.repeat(64), event: 'started', consent: true });
+  });
+
+  it('generates a versioned, time-bounded token with fresh random bytes', () => {
+    vi.mocked(measurement.newMeasurementToken).mockRestore();
+    const first = measurement.newMeasurementToken(now);
+    const second = measurement.newMeasurementToken(now);
+    expect(first).toMatch(/^v2[a-f0-9]{64}$/);
+    expect(first.slice(2, 10)).toBe(Math.floor(now / 1000).toString(16));
+    expect(second).not.toBe(first);
+    expect(() => measurement.newMeasurementToken(-1)).toThrow();
   });
 });

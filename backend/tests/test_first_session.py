@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import runpy
 import sqlite3
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 import backend.routes.first_session as routes
 import backend.services.first_session as service_module
 from backend.services.first_session import (
-    LOCAL_LIMIT, MAX_BODY, RETENTION_SECONDS, SESSION_SECONDS, FirstSessionService,
+    CLOCK_SKEW_SECONDS, LOCAL_LIMIT, MAX_BODY, RETENTION_SECONDS, SESSION_SECONDS, FirstSessionService,
     LocalMeasurementLimiter, MeasurementInput,
 )
 from backend.storage import SqliteDatabase
@@ -21,7 +22,11 @@ from d1_fakes import d1_environment, migrated_connection
 from main import app
 
 NOW = 1_800_000_000
-TOKEN = "a" * 64
+def token_at(now: int, suffix: str = "a") -> str:
+    return "v2" + f"{now:08x}" + suffix * 56
+
+
+TOKEN = token_at(NOW)
 URL = "/api/general/first-session"
 VALID = {"session": TOKEN, "event": "started", "consent": True}
 
@@ -39,10 +44,10 @@ async def test_sqlite_d1_dedup_revocation_expiry_and_retention(tmp_path: Path, m
         assert await service.record(event("started"), NOW + 1)
         assert await service.record(event("completed"), NOW + 2)
         assert await service.record(event("completed"), NOW + 3)
-        assert not await service.record(event("completed", "b" * 64), NOW + 3)
+        assert not await service.record(event("completed", token_at(NOW, "b")), NOW + 3)
         assert not await service.record(event("completed"), NOW + SESSION_SECONDS + 1)
-        assert await service.record(event("revoked", "b" * 64), NOW + 4)
-        assert not await service.record(event("started", "b" * 64), NOW + 5)
+        assert await service.record(event("revoked", token_at(NOW, "b")), NOW + 4)
+        assert not await service.record(event("started", token_at(NOW, "b")), NOW + 5)
         assert await service.record(event("revoked"), NOW + 6)
         assert not await service.record(event("completed"), NOW + 7)
         rows = await service.database.fetch_all("SELECT * FROM practice_first_sessions ORDER BY session_hash")
@@ -51,13 +56,38 @@ async def test_sqlite_d1_dedup_revocation_expiry_and_retention(tmp_path: Path, m
         assert all(row["session_hash"] != TOKEN for row in rows)
         assert sum(await asyncio.gather(*(service.reserve(NOW) for _ in range(8)))) == 3
         assert await service.reserve(NOW + 3600)
-        assert await service.record(event("started", "c" * 64), NOW + RETENTION_SECONDS + 10)
+        assert await service.record(event("started", token_at(NOW + RETENTION_SECONDS + 10, "c")), NOW + RETENTION_SECONDS + 10)
         await service.prune(NOW + RETENTION_SECONDS + 10)
         remaining = await service.database.fetch_all("SELECT * FROM practice_first_sessions")
         assert len(remaining) == 1 and remaining[0]["revoked"] == 0
         assert await service.database.fetch_all("SELECT * FROM practice_measurement_windows") == []
 
     await exercise(FirstSessionService(SqliteDatabase(str(tmp_path / "first.db"))))
+    async with d1_environment(migrated_connection()) as d1:
+        await exercise(FirstSessionService(d1))
+
+
+@pytest.mark.anyio
+async def test_expired_revocation_cannot_be_replayed_after_pruning(tmp_path: Path) -> None:
+    async def exercise(service: FirstSessionService) -> None:
+        future = token_at(NOW + CLOCK_SKEW_SECONDS, "b")
+        legacy = "d" * 64
+        assert not await service.record(event("started", legacy), NOW)
+        await service.database.execute(
+            "INSERT INTO practice_first_sessions(session_hash,started_at,completed,revoked) VALUES (?,?,0,0)",
+            (hashlib.sha256(legacy.encode()).hexdigest(), NOW),
+        )
+        assert await service.record(event("started", legacy), NOW)
+        assert await service.revoke_existing(legacy)
+        assert await service.record(event("revoked", future), NOW)
+        await service.prune(NOW + SESSION_SECONDS + CLOCK_SKEW_SECONDS + 1)
+        assert await service.database.fetch_all("SELECT * FROM practice_first_sessions") == []
+        assert not await service.record(event("started", future), NOW + SESSION_SECONDS + CLOCK_SKEW_SECONDS + 1)
+        assert not await service.record(event("started", legacy), NOW + SESSION_SECONDS + CLOCK_SKEW_SECONDS + 1)
+        assert not await service.record(event("started", token_at(NOW + CLOCK_SKEW_SECONDS + 2)), NOW)
+        assert await service.database.fetch_all("SELECT * FROM practice_first_sessions") == []
+
+    await exercise(FirstSessionService(SqliteDatabase(str(tmp_path / "replay.db"))))
     async with d1_environment(migrated_connection()) as d1:
         await exercise(FirstSessionService(d1))
 
@@ -94,6 +124,18 @@ def test_consent_privacy_and_limits(client, caplog: pytest.LogCaptureFixture) ->
     assert http.post(URL, content="text").status_code == 415
     assert http.post(URL, json={**VALID, "event": "revoked"}).status_code == 204
     assert http.post(URL, json=VALID).status_code == 409
+
+
+def test_known_withdrawal_works_when_creation_quota_is_full(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    http, service = client
+    monkeypatch.setattr(service_module, "GLOBAL_LIMIT", 1)
+    assert http.post(URL, json=VALID).status_code == 204
+    assert http.post(URL, json={**VALID, "event": "completed"}).status_code == 429
+    assert http.post(URL, json={**VALID, "event": "revoked"}).status_code == 204
+    assert http.post(URL, json={**VALID, "event": "revoked"}).status_code == 204
+    assert http.post(URL, json={**VALID, "session": token_at(NOW, "b"), "event": "revoked"}).status_code == 429
+    rows = asyncio.run(service.database.fetch_all("SELECT completed,revoked FROM practice_first_sessions"))
+    assert len(rows) == 1 and rows[0]["completed"] == 0 and rows[0]["revoked"] == 1
 
 
 def test_local_limit_expires_and_is_bounded() -> None:

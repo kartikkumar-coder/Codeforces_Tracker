@@ -16,7 +16,7 @@ export function parseMeasurementSession(raw: string | null): MeasurementSession 
   if (!raw) return null;
   try {
     const s = JSON.parse(raw) as Partial<MeasurementSession>;
-    if (!s || typeof s.token !== 'string' || !/^[a-f0-9]{64}$/.test(s.token)
+    if (!s || typeof s.token !== 'string' || !/^(?:v2)?[a-f0-9]{64}$/.test(s.token)
       || !Number.isSafeInteger(s.planCreatedAt) || s.planCreatedAt! < 0
       || (s.phase !== 'active' && s.phase !== 'revoking') || typeof s.startedSent !== 'boolean'
       || typeof s.completionWanted !== 'boolean' || typeof s.completedSent !== 'boolean'
@@ -26,9 +26,11 @@ export function parseMeasurementSession(raw: string | null): MeasurementSession 
   } catch { return null; }
 }
 
-export function newMeasurementToken(): string {
-  const bytes = window.crypto.getRandomValues(new Uint8Array(32));
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+export function newMeasurementToken(createdAt: number): string {
+  const seconds = Math.floor(createdAt / 1000);
+  if (!Number.isSafeInteger(seconds) || seconds < 0 || seconds > 0xffffffff) throw new Error('Invalid session time.');
+  const bytes = window.crypto.getRandomValues(new Uint8Array(28));
+  return 'v2' + seconds.toString(16).padStart(8, '0') + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** The request deliberately omits cookies, referrer and every learning/profile field. */
