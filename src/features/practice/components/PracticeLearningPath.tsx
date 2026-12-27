@@ -9,7 +9,7 @@ import { TrainingDashboard } from '@/features/practice/components/TrainingDashbo
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
-import { createReview, gradeReview, reviewKey, type ReviewGrade, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
+import { createReview, gradeReview, reviewKey, updateReviewSchedule, type ReviewGrade, type ReviewProblem, type ReviewSource, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
 import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
@@ -354,13 +354,19 @@ function LearningPath({
     setNow(time);
     training.update(current => {
       const card = current.cards.find(item => reviewKey(item.problem) === key);
-      if (!card || card.revision !== revision) return current;
+      if (!card || card.revision !== revision || card.pausedAt != null) return current;
       const plan = current.plan;
       const task = plan?.tasks.find(item => item.kind === 'review' && item.problem && reviewKey(item.problem) === key);
       return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, time, revision) : item),
         reviewHistory: recordReview(current.reviewHistory, card, value, time),
         plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
     });
+  };
+  const scheduleReview = (key: string, action: ReviewScheduleAction, revision: number) => {
+    const time = Date.now();
+    setNow(time);
+    training.update(current => ({ ...current, cards: current.cards.map(card =>
+      reviewKey(card.problem) === key ? updateReviewSchedule(card, action, time, revision) : card) }));
   };
   const removeReview = (key: string) => training.update(current => ({ ...current,
     cards: current.cards.filter(card => reviewKey(card.problem) !== key), dismissed: [...new Set([...current.dismissed, key])] }));
@@ -407,7 +413,8 @@ function LearningPath({
       <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
-        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview} />
+        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
+        problems={problems} submissions={submissions} onSchedule={scheduleReview} />
       <details className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
