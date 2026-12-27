@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from backend.config import get_settings
-from backend.security.password_hash import PBKDF2_ITERATIONS, hash_password, verify_password
+from backend.security.password_hash import PBKDF2_ITERATIONS, hash_password, password_needs_rehash, verify_password
 from backend.storage import Database, InvalidDatabaseArgumentError, InvalidRowError
 from backend.storage import D1Database, SqliteDatabase, row_as_int
 
@@ -76,7 +76,7 @@ PASSWORD_POLICY_MESSAGE: Final = (
     f"Password must be between {MIN_PASSWORD_LENGTH} and {MAX_PASSWORD_LENGTH} characters."
 )
 DUMMY_PASSWORD_HASH: Final = (
-    "pbkdf2_sha256$8000$Y2YtZHVtbXktc2FsdC0xNg==$1huU+nOYFiZ4ILR7gl3q0nDgJ6R5kBxcFzppJua6f+s="
+    "pbkdf2_sha256$100000$Y2YtZHVtbXktc2FsdC0xNg==$3SYIEVNBNEyh666l/J/CMw+9GmPLp+hNSbzi6cW4zM8="
 )
 
 
@@ -252,14 +252,17 @@ class AuthService:
             is_admin=is_admin,
             created_at=self._clock(),
         )
-        await self.database.execute(
+        inserted = await self.database.execute(
             "INSERT INTO users (id, email, password_hash, is_admin, created_at, last_login_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
             (
                 account.id, account.email, await hash_password(password),
                 int(account.is_admin), account.created_at, None,
             ),
         )
+        if not inserted.rowcount:
+            # Another registration can win after the initial existence check.
+            raise AuthError(409, "An account with that email already exists.")
         return account
 
     async def register(self, email: str, password: str) -> Account:
@@ -272,8 +275,23 @@ class AuthService:
         stored = await self._find_stored_account(email)
         stored_hash = stored[1] if stored is not None else await _dummy_password_hash()
         password_matches = await verify_password(password, stored_hash)
+        if stored is not None and not password_matches and password_needs_rehash(stored_hash):
+            # Legacy hashes are cheaper to verify. Pad failed attempts so their
+            # accounts are less distinguishable from unknown addresses.
+            await verify_password(password, DUMMY_PASSWORD_HASH)
         if stored is None or not password_matches:
             raise InvalidCredentialsError
+
+        if password_needs_rehash(stored_hash):
+            # Never overwrite a password changed by a concurrent reset.
+            upgraded_hash = await hash_password(password)
+            updated = await self.database.execute(
+                "UPDATE users SET password_hash=? WHERE id=? AND password_hash=?",
+                (upgraded_hash, stored[0].id, stored_hash),
+            )
+            if not updated.rowcount:
+                raise InvalidCredentialsError
+            stored_hash = upgraded_hash
 
         return await self.create_session(stored[0], expected_hash=stored_hash)
 
@@ -331,13 +349,22 @@ class AuthService:
         expires_at = _read_timestamp(row, "session_expires_at")
         absolute_expires_at = _read_timestamp(row, "session_created_at") + ttl_seconds
         if now >= expires_at or now >= absolute_expires_at:
-            await self.database.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            await self.database.execute(
+                "DELETE FROM sessions WHERE id = ? AND (expires_at <= ? OR created_at <= ?)",
+                (session_id, now, now - ttl_seconds),
+            )
             return None
 
         refreshed_expires_at = now + ttl_seconds
-        await self.database.execute(
-            "UPDATE sessions SET expires_at = ? WHERE id = ?", (refreshed_expires_at, session_id)
+        # A logout, password reset, or account removal may have revoked this
+        # session after the read. Authenticate only if the live row still exists.
+        refreshed = await self.database.execute(
+            "UPDATE sessions SET expires_at = ? WHERE id = ? AND expires_at > ? AND created_at > ? "
+            "AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id AND users.is_admin = ?)",
+            (refreshed_expires_at, session_id, now, now - ttl_seconds, row_as_int(row, "is_admin")),
         )
+        if not refreshed.rowcount:
+            return None
         return Session(id=session_id, account=_read_account(row), expires_at=refreshed_expires_at)
 
     async def provision_admin(self, email: str, password: str) -> Account:

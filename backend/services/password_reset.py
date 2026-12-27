@@ -15,6 +15,11 @@ RATE_WINDOW = 15 * 60
 RATE_LIMIT = 15
 
 
+def retry_after(window_seconds: int = RATE_WINDOW) -> int:
+    """Return the remaining seconds in the current fixed window."""
+    return window_seconds - int(now_seconds()) % window_seconds
+
+
 def token_hash(token: str) -> str:
     """Store only a digest of the high-entropy recovery token."""
     return hashlib.sha256(token.encode()).hexdigest()
@@ -28,7 +33,11 @@ async def allow_attempt(
     window = now - now % window_seconds
     bucket = token_hash(action + ":" + address)
     db = auth.database
-    await db.execute("DELETE FROM password_reset_limits WHERE window_start < ?", (now - 86400,))
+    await db.execute(
+        """DELETE FROM password_reset_limits WHERE bucket IN (
+           SELECT bucket FROM password_reset_limits WHERE window_start < ? LIMIT 100)""",
+        (now - 86400,),
+    )
     result = await db.execute(
         """INSERT INTO password_reset_limits (bucket, window_start, hits) VALUES (?, ?, 1)
            ON CONFLICT(bucket) DO UPDATE SET
@@ -44,7 +53,11 @@ async def issue_token(auth: AuthService, email: str) -> tuple[str, str] | None:
     """Issue at most one token per account per cooldown, invalidating older links."""
     db = auth.database
     now = now_seconds()
-    await db.execute("DELETE FROM password_reset_tokens WHERE expires_at<=?", (now,))
+    await db.execute(
+        """DELETE FROM password_reset_tokens WHERE user_id IN (
+           SELECT user_id FROM password_reset_tokens WHERE expires_at<=? LIMIT 100)""",
+        (now,),
+    )
     row = await db.fetch_one("SELECT id, email FROM users WHERE email=? COLLATE NOCASE", (email,))
     if row is None:
         return None

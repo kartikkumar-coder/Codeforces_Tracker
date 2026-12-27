@@ -7,6 +7,7 @@ format is identical everywhere.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -20,10 +21,11 @@ __all__ = [
     "PBKDF2_ITERATIONS",
     "InvalidPasswordHashError",
     "hash_password",
+    "password_needs_rehash",
     "verify_password",
 ]
 
-PBKDF2_ITERATIONS: Final = 8_000
+PBKDF2_ITERATIONS: Final = 100_000
 _ALGORITHM: Final = "pbkdf2_sha256"
 _SALT_BYTES: Final = 16
 _KEY_BYTES: Final = 32
@@ -203,7 +205,7 @@ async def _derive(password: bytes, salt: bytes, iterations: int) -> bytes:
     """Derive password bytes natively or through the Worker crypto API."""
     if sys.platform == "emscripten":
         return await _derive_worker(password, salt, iterations)
-    return _derive_native(password, salt, iterations)
+    return await asyncio.to_thread(_derive_native, password, salt, iterations)
 
 
 async def hash_password(password: str) -> str:
@@ -211,6 +213,14 @@ async def hash_password(password: str) -> str:
     salt = secrets.token_bytes(_SALT_BYTES)
     digest = await _derive(password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
     return _encode_stored_hash(PBKDF2_ITERATIONS, salt, digest)
+
+
+def password_needs_rehash(stored_hash: str) -> bool:
+    """Report whether a verified legacy hash uses fewer rounds than the current policy."""
+    try:
+        return _parse_stored_hash(stored_hash).iterations < PBKDF2_ITERATIONS
+    except InvalidPasswordHashError:
+        return False
 
 
 async def verify_password(password: str, stored_hash: str) -> bool:
