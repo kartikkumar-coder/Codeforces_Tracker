@@ -31,6 +31,17 @@ afterEach(() => {
 });
 
 describe('Practice page', () => {
+  it('explains a stale problem list and retries until a fresh list arrives', async () => {
+    const getProblems = vi.spyOn(cfApi, 'getProblems')
+      .mockResolvedValueOnce({ problems: PROBLEMS, problemStatistics: [], stale: true })
+      .mockResolvedValue({ problems: PROBLEMS, problemStatistics: [] });
+    render(<PracticeHarness accountId={null} handle="" rating={800} submissions={null} canLoadOlder={false} />);
+    expect(await screen.findByText(/Showing a previously cached problem list/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry problems' }));
+    await waitFor(() => expect(screen.queryByText(/Showing a previously cached problem list/)).not.toBeInTheDocument());
+    expect(getProblems).toHaveBeenCalledTimes(2);
+  });
+
   it('separates study and problems by mastery level and remembers study marks per topic', async () => {
     const storage = new Map<string, string>();
     vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);

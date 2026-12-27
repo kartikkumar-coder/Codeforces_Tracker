@@ -137,7 +137,7 @@ function isCancellation(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   if ('__CANCEL__' in error && error.__CANCEL__ === true) return true;
   if ('code' in error && error.code === 'ERR_CANCELED') return true;
-  if ('name' in error && error.name === 'CanceledError') return true;
+  if ('name' in error && (error.name === 'CanceledError' || error.name === 'AbortError')) return true;
   return false;
 }
 
@@ -146,7 +146,8 @@ class CFApi {
   private cache: Map<string, { data: unknown; timestamp: number }> = new Map();
   private readonly CACHE_DURATION: number;
   private readonly CACHE_MAX_ENTRIES: number;
-  private inflightRequests: Map<string, Promise<unknown>> = new Map();
+  private inflightRequests = new Map<string, Promise<{ data: unknown; stale: boolean }>>();
+  private cacheGeneration = 0;
   private readonly staleProfileResources = new Map<string, Set<'profile' | 'rating' | 'submissions'>>();
 
   constructor(config: Partial<CFApiConfig> = {}) {
@@ -249,10 +250,10 @@ class CFApi {
     params: Record<string, unknown>,
     retryCount = 0,
     signal?: AbortSignal
-  ): Promise<T> {
+  ): Promise<{ data: T; stale: boolean }> {
     try {
       const response = await this.client.get<T>(url, { params, signal });
-      return response.data;
+      return { data: response.data, stale: String(response.headers['x-cf-stale'] ?? '') === '1' };
     } catch (error) {
       if (isCancellation(error)) throw error;
       const failedStatus =
@@ -270,37 +271,42 @@ class CFApi {
     }
   }
 
-  private async request<T>(
+  private async requestResult<T>(
     url: string,
     params: Record<string, unknown> = {},
     signal?: AbortSignal
-  ): Promise<T> {
+  ): Promise<{ data: T; stale: boolean }> {
+    if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
     const cacheKey = this.getCacheKey('GET', url, params);
     const cached = this.getFromCache<T>(cacheKey);
-    if (cached.hit) return cached.data as T;
+    if (cached.hit) return { data: cached.data as T, stale: false };
 
-    const existing = this.inflightRequests.get(cacheKey);
-    if (existing) return existing as Promise<T>;
-
-    const promise = this.requestWithRetry<APIResponse<T>>(url, params, 0, signal) as Promise<APIResponse<T>>;
-    this.inflightRequests.set(cacheKey, promise);
-
-    try {
-      const result = await promise;
-      if (!result.success) {
-        throw new Error(result.error || 'API request failed');
-      }
-      if (result.data === undefined) {
-        throw new Error('API request failed: response contained no data');
-      }
-      this.setCache(cacheKey, result.data);
-      return result.data;
-    } catch (error) {
+    // A caller's abort signal must never cancel another caller's request.
+    const existing = signal ? undefined : this.inflightRequests.get(cacheKey);
+    if (existing) return existing as Promise<{ data: T; stale: boolean }>;
+    const generation = this.cacheGeneration;
+    const promise = (async () => {
+      const { data: result, stale } = await this.requestWithRetry<APIResponse<T>>(url, params, 0, signal);
+      if (!result.success) throw new Error(result.error || 'API request failed');
+      if (result.data === undefined) throw new Error('API request failed: response contained no data');
+      // Stale responses must remain retryable, and invalidated requests cannot refill the cache.
+      if (!stale && !signal && generation === this.cacheGeneration) this.setCache(cacheKey, result.data);
+      return { data: result.data, stale };
+    })().catch((error: unknown) => {
       if (isCancellation(error)) throw error;
       throw toApiError(error);
+    });
+    if (!signal) this.inflightRequests.set(cacheKey, promise);
+
+    try {
+      return await promise;
     } finally {
-      this.inflightRequests.delete(cacheKey);
+      if (this.inflightRequests.get(cacheKey) === promise) this.inflightRequests.delete(cacheKey);
     }
+  }
+
+  private async request<T>(url: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+    return (await this.requestResult<T>(url, params, signal)).data;
   }
 
   private async post<T>(url: string, params: Record<string, unknown> = {}): Promise<T> {
@@ -796,8 +802,9 @@ class CFApi {
     };
   }
 
-  async getProblems(): Promise<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }> {
-    return this.request<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems');
+  async getProblems(): Promise<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }>; stale?: boolean }> {
+    const { data, stale } = await this.requestResult<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems');
+    return stale ? { ...data, stale: true } : data;
   }
 
   async getProblem(contestId: number, index: string): Promise<CFProblem> {
@@ -832,14 +839,20 @@ class CFApi {
   }
 
   clearCache(): void {
+    this.cacheGeneration++;
     this.cache.clear();
+    this.inflightRequests.clear();
   }
 
   invalidateCache(pattern: string): void {
+    this.cacheGeneration++;
     for (const key of this.cache.keys()) {
       if (key.includes(pattern)) {
         this.cache.delete(key);
       }
+    }
+    for (const key of this.inflightRequests.keys()) {
+      if (key.includes(pattern)) this.inflightRequests.delete(key);
     }
   }
 }

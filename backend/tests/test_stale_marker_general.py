@@ -11,7 +11,35 @@ from fastapi.testclient import TestClient
 
 import backend.services.cf_api as cf_api_module
 from backend.services.cache import CacheService
+from backend.services.pacing import PacerQuotaExhausted
 from main import app
+
+
+class ExhaustedPacer:
+    """Simulate a spent upstream budget without issuing a network request."""
+
+    async def acquire(self) -> None:
+        raise PacerQuotaExhausted("budget spent")
+
+
+def test_uncached_budget_exhaustion_returns_503(
+    cache_service: CacheService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cache miss during exhaustion is a service error rather than a 500."""
+    monkeypatch.setattr(cf_api_module, "cache_service", cache_service)
+    monkeypatch.setattr(cf_api_module.cf_api_service, "pacer", ExhaustedPacer())
+    def unexpected_request(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("No upstream request should be made")
+    mock = httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request))
+    monkeypatch.setattr(cf_api_module.cf_api_service, "client", mock)
+    client = TestClient(app)
+    try:
+        response = client.get("/api/general/problems")
+    finally:
+        client.close()
+        anyio.run(mock.aclose)
+    assert response.status_code == 503
+    assert "budget" in response.json()["detail"]
 
 
 @contextmanager

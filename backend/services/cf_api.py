@@ -142,14 +142,16 @@ class CodeforcesAPIService:
                 f"Serving stale cached data for {endpoint} after an upstream refusal"
             )
             return stale
-        except PacerQuotaExhausted:
+        except PacerQuotaExhausted as error:
             # The shared upstream budget is gone. Serve what we have; never
             # bypass the pacer to catch up, and never issue an upstream call.
-            if not use_cache:
-                raise
-            stale = await cache_service.get_expired(cache_key)
+            stale = await cache_service.get_expired(cache_key) if use_cache else None
             if stale is None:
-                raise
+                raise CodeforcesAPIError(
+                    "Codeforces request budget is temporarily exhausted",
+                    status_code=503,
+                    upstream_refusal=True,
+                ) from error
             self._mark_stale()
             logger.warning(
                 f"Serving stale cached data for {endpoint}: upstream budget spent"

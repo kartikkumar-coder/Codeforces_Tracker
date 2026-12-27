@@ -189,6 +189,16 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
           </Button>
         </div>
       )}
+      {problemsetQuery.data?.stale && !problemsetQuery.error && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4">
+          <p className="text-sm text-[rgb(var(--muted-foreground))]">
+            Codeforces is temporarily unavailable. Showing a previously cached problem list, so recent problems may be missing.
+          </p>
+          <Button type="button" variant="outline" size="sm" disabled={problemsetQuery.isFetching} onClick={() => void problemsetQuery.refetch()}>
+            <RefreshCw aria-hidden="true" className="size-4" /> Retry problems
+          </Button>
+        </div>
+      )}
 
       <PracticeLearningPath
         initialTopic={requestedTopic(window.location.pathname, window.location.search)}

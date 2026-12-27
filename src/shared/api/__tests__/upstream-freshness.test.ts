@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cfApi } from '@/shared/api/api';
+import { ApiError } from '@/shared/api/apiError';
+import { createAxiosMock, type MockResponse } from '@/testing/mocks/axiosMock';
+
+const mocks = vi.hoisted(() => ({ current: null as ReturnType<typeof createAxiosMock> | null }));
+vi.mock('axios', async () => {
+  const { createAxiosMock: create } = await import('@/testing/mocks/axiosMock');
+  mocks.current = create();
+  return { default: mocks.current.axios };
+});
+function mock() {
+  if (!mocks.current) throw new Error('Missing Axios mock');
+  return mocks.current.state;
+}
+function deferred() {
+  let resolve!: (value: MockResponse) => void;
+  const promise = new Promise<MockResponse>(done => { resolve = done; });
+  return { promise, resolve };
+}
+const pool = { problems: [{ contestId: 1, index: 'A', name: 'Fixture' }], problemStatistics: [] };
+const response = (stale = false): MockResponse => ({ status: 200, data: { success: true, data: pool },
+  headers: stale ? { 'x-cf-stale': '1' } : {} });
+
+beforeEach(() => { mock().reset(); cfApi.clearCache(); });
+
+describe('upstream freshness', () => {
+  it('returns the payload to every concurrent caller', async () => {
+    const pending = deferred();
+    mock().handle = () => pending.promise;
+    const first = cfApi.getProblems();
+    const second = cfApi.getProblems();
+    pending.resolve(response());
+    expect(await Promise.all([first, second])).toEqual([pool, pool]);
+    expect(mock().requests).toHaveLength(1);
+  });
+
+  it('exposes stale problemsets and allows an immediate retry to reach the backend', async () => {
+    let calls = 0;
+    mock().handle = () => response(calls++ === 0);
+    expect(await cfApi.getProblems()).toMatchObject({ ...pool, stale: true });
+    expect(await cfApi.getProblems()).toEqual(pool);
+    expect(mock().requests).toHaveLength(2);
+  });
+
+  it('does not repopulate the cache with an invalidated in-flight response', async () => {
+    const pending = deferred();
+    let calls = 0;
+    mock().handle = () => calls++ === 0 ? pending.promise : response();
+    const first = cfApi.getProblems();
+    cfApi.clearCache();
+    const second = cfApi.getProblems();
+    pending.resolve({ ...response(), data: { success: true, data: { problems: [], problemStatistics: [] } } });
+    await Promise.all([first, second]);
+    expect(await cfApi.getProblems()).toEqual(pool);
+    expect(mock().requests).toHaveLength(2);
+  });
+
+  it('shares normalized failures and permits a subsequent retry', async () => {
+    const pending = deferred();
+    let calls = 0;
+    mock().handle = () => calls++ === 0 ? pending.promise : response();
+    const first = cfApi.getProblems();
+    const second = cfApi.getProblems();
+    pending.resolve({ status: 200, data: { success: false, error: 'Fixture failure' } });
+    const results = await Promise.allSettled([first, second]);
+    for (const result of results) {
+      expect(result.status).toBe('rejected');
+      if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(ApiError);
+    }
+    expect(await cfApi.getProblems()).toEqual(pool);
+    expect(mock().requests).toHaveLength(2);
+  });
+
+  it('keeps independently cancellable callers separate', async () => {
+    const pending = deferred();
+    let calls = 0;
+    mock().handle = () => calls++ === 0 ? pending.promise : response();
+    const signal = new AbortController();
+    const first = cfApi.getProblemStatement(1, 'A', signal.signal);
+    const second = cfApi.getProblemStatement(1, 'A');
+    await second;
+    pending.resolve(response(true));
+    await first;
+    expect(mock().requests).toHaveLength(2);
+    await cfApi.getProblemStatement(1, 'A');
+    expect(mock().requests).toHaveLength(2);
+    signal.abort();
+    await expect(cfApi.getProblemStatement(1, 'A', signal.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
