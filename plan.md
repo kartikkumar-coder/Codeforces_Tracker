@@ -98,9 +98,11 @@ Connect goals, results and upcoming work with optional reminders and quiet hours
 
 See the [Phase 13 guide](docs/phase-13-weekly-dashboard.md).
 
-## Phase 14 — Optional peer study (planned)
+## Phase 14 — Optional peer study (implemented)
 
 Add voluntary challenges and shareable goals with explicit access controls and private notes.
+
+See the [Phase 14 guide](docs/phase-14-peer-study.md).
 
 ## Phase 15 — Reliability and performance (planned)
 

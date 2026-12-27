@@ -22,6 +22,10 @@ vi.mock('@/shared/api/api', () => ({
   },
 }));
 
+vi.mock('@/features/account/components/PeerStudyPanel', () => ({
+  PeerStudyPanel: () => null,
+}));
+
 const TOURIST: CFUser = {
   handle: 'tourist',
   contribution: 0,

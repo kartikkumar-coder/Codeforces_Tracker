@@ -4,6 +4,7 @@ import { Badge } from '@/shared/components/ui/Badge';
 import { Button } from '@/shared/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card';
 import { FriendRow } from '@/features/account/components/FriendRow';
+import { PeerStudyPanel } from '@/features/account/components/PeerStudyPanel';
 import type { FriendStatsState } from '@/features/account/components/FriendDetails';
 import { Input } from '@/shared/components/ui/Input';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
@@ -516,6 +517,9 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
               </section>
             </CardContent>
           </Card>
+          {isSignedIn && scope && currentListState.status === 'loaded' && (
+            <PeerStudyPanel key={scope} account={scope} friends={friends.map(friend => friend.handle)} />
+          )}
         </>
       )}
     </div>
