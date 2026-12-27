@@ -1,6 +1,7 @@
 """Generate a private, text-only study report from a validated synced snapshot."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -22,9 +23,12 @@ _WEEK_CHECKS = (
 )
 
 
-def practice_report(handle: str, state: dict, revision: int, now_ms: int) -> str:
+def practice_report(handle: str, state: dict, revision: int, now_ms: int,
+                    public_origin: str | None = None) -> str:
     """Summarize the learner's own evidence without exposing journal notes."""
     document = TrainingDocument.model_validate(state)
+    # Only include links that can be safely embedded in Markdown.
+    origin = public_origin if public_origin and re.fullmatch(r"https://[A-Za-z0-9.-]+(?::443)?", public_origin) else None
     training = document.training
     history = training.reviewHistory
     cutoff = now_ms - 28 * 86_400_000
@@ -72,6 +76,7 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int) -> str
                          f"{due_topics[topic]} due reviews, {recent_topics[topic]} recent reviews.")
     else:
         lines.append("No topic evidence is available yet. Choose a foundation topic and record your first review.")
+    lines.extend(["", "The order prioritizes a saved topic goal, unresolved journal entries and due reviews, then lower recent review counts."])
     lines.extend(["", "## Next session", ""])
     if due:
         card = due[0]
@@ -99,17 +104,29 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int) -> str
     review = study
     practice = budget - study - review
     focus = topics or ["implementation"]
+    assigned_reviews: Counter[str] = Counter()
     lines.extend(["", "## Four-week study plan", "",
                   f"Suggested weekly time is {budget} minutes"
                   + (" from your goal." if goal else " using one saved session as a starting budget."),
                   "Adjust the schedule when your available time changes.", ""])
     for week, check in enumerate(_WEEK_CHECKS, 1):
-        topic = focus[(week - 1) % len(focus)].replace("-", " ")
+        topic_id = focus[(week - 1) % len(focus)]
+        topic_label = topic_id.replace("-", " ")
+        lesson = f"[{topic_label}]({origin}/topics/{topic_id}/)" if origin else topic_label
+        topic_due = [card for card in due if card.topicId == topic_id]
+        index = assigned_reviews[topic_id]
+        review_task = "Recall a previous approach before opening its explanation."
+        if index < len(topic_due):
+            problem = topic_due[index].problem
+            review_task = (f"Recall [{problem.contestId}{problem.index}]"
+                           f"(https://codeforces.com/contest/{problem.contestId}/problem/{problem.index}) "
+                           "before opening its explanation.")
+            assigned_reviews[topic_id] += 1
         lines.extend([
-            f"### Week {week} — {topic}", "",
-            f"- Study ({study} min) — Work through one example and explain why it works.",
-            f"- Review ({review} min) — Recall a previous approach before opening its explanation.",
-            f"- Practice ({practice} min) — Solve a related {topic} problem. {check}",
+            f"### Week {week} — {topic_label}", "",
+            f"- Study ({study} min) — Work through the {lesson} lesson and explain its key idea.",
+            f"- Review ({review} min) — {review_task}",
+            f"- Practice ({practice} min) — Solve a related {topic_label} problem. {check}",
             "- If stuck, record the first mistake and revisit the approach in your next session.", "",
         ])
     if categories:

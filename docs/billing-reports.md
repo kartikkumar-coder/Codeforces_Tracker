@@ -4,7 +4,9 @@ The report offer is disabled by default. The free learning workspace remains
 available without payment. A one-time purchase unlocks downloadable Markdown
 reports for the purchasing account's synced Practice profiles. Reports use
 review priorities, self-rated review history and saved goals to build a
-four-week study plan. They omit journal notes and do not predict ratings or earnings.
+four-week study plan. The plan links to public topic lessons and assigns distinct
+due problems from the learner's own records when available. It explains the
+ranking and omits journal notes. It does not predict ratings or earnings.
 
 ## Before activation
 

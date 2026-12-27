@@ -199,6 +199,18 @@ def test_report_uses_only_synced_evidence_and_omits_notes() -> None:
     assert "No recent reviews" in practice_report("empty", state(), 1, 1000)
 
 
+def test_report_links_lessons_and_distinct_due_reviews_without_unsafe_origins() -> None:
+    cards = [{"problem": {"contestId": contest, "index": "A", "name": "Example"},
+              "topicId": "graphs", "source": "manual", "stage": 0, "dueAt": contest,
+              "lastReviewedAt": None, "revision": 0} for contest in (200, 300)]
+    report = practice_report("tourist", state(cards=cards), 2, 1000, "https://tracker.example")
+    assert report.count("https://tracker.example/topics/graphs/") == 4
+    assert report.count("https://codeforces.com/contest/200/problem/A") == 3
+    assert report.count("https://codeforces.com/contest/300/problem/A") == 2
+    unsafe = practice_report("tourist", state(cards=cards), 2, 1000, "https://bad.example)/unsafe")
+    assert "bad.example" not in unsafe
+
+
 def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from backend.services.auth import USERS_SCHEMA_SQL
 

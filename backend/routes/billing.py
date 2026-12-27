@@ -104,7 +104,8 @@ async def report(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9
     if snapshot.state is None:
         raise HTTPException(404, "No synced Practice profile found.", headers=PRIVATE)
     try:
-        content = practice_report(handle, snapshot.state, snapshot.revision, int(now_seconds() * 1000))
+        content = practice_report(handle, snapshot.state, snapshot.revision, int(now_seconds() * 1000),
+                                  public_origin=config.origin if config else None)
     except (ValidationError, ValueError, OverflowError) as exc:
         raise HTTPException(409, "The synced profile could not be read. Sync it again.", headers=PRIVATE) from exc
     return Response(content, media_type="text/plain", headers={
