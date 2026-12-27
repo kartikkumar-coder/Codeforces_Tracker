@@ -13,7 +13,8 @@ from playwright.sync_api import expect, sync_playwright
 
 class StaticHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if not Path(self.translate_path(self.path)).is_file():
+        target = Path(self.translate_path(self.path))
+        if not target.is_file() and not (target.is_dir() and (target / "index.html").is_file()):
             self.path = "/index.html"
         super().do_GET()
 
@@ -75,6 +76,25 @@ def main():
                 expect(page.get_by_role("region", name="Example learning session")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
+                starter = page.get_by_role("link", name="New to competitive programming? Start here")
+                starter.focus()
+                page.keyboard.press("Enter")
+                starter_region = page.get_by_role("region", name="Start here if you’re new")
+                expect(starter_region).to_be_visible()
+                assert page.url.endswith("/topics/#start-here")
+                expect(starter_region.get_by_role("link")).to_have_count(3)
+                first_lesson = starter_region.get_by_role("link", name="Implementation")
+                first_lesson.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_visible()
+                expect(page.get_by_role("link", name="Practice Implementation")).to_have_attribute("href", "/practice?topic=implementation")
+                page.go_back(wait_until="networkidle")
+                starter_region.get_by_role("link", name="Brute force").click()
+                page.get_by_role("link", name="Practice Brute force").click()
+                expect(page.get_by_label("Choose a topic")).to_have_value("brute-force")
+                assert page.url.endswith("/practice?topic=brute-force")
+                page.goto(origin, wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Build a better practice routine.")).to_be_visible()
                 if args.screenshots:
                     directory = Path(args.screenshots)
                     directory.mkdir(parents=True, exist_ok=True)
@@ -106,8 +126,17 @@ def main():
                 expect(page.get_by_label("Codeforces handle")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: public entry, keyboard pricing, recovery access, reload, Practice, history, lookup, reduced motion")
+                print(f"PASS {width}x{height}: public entry, beginner path, topic handoff, keyboard pricing, recovery access, reload, Practice, history, lookup, reduced motion")
                 context.close()
+            static_context = browser.new_context(java_script_enabled=False, service_workers="block")
+            static_context.route("**/*", route_request)
+            static_page = static_context.new_page()
+            static_page.goto(origin + "/topics/#start-here", wait_until="networkidle")
+            static_page.get_by_role("region", name="Start here if you’re new").get_by_role("link", name="Implementation").click()
+            expect(static_page.get_by_role("heading", name="Worked example")).to_be_visible()
+            expect(static_page.get_by_role("link", name="Practice Implementation")).to_have_attribute("href", "/practice?topic=implementation")
+            static_context.close()
+            print("PASS generated beginner path and lesson without JavaScript")
             browser.close()
         assert not writes, writes
         print("PASS no API writes; external requests blocked")

@@ -1,5 +1,5 @@
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { parseTopicRoute, publicTopic, topicGroups, topicPath } from '@/features/public/topics/publicTopics';
+import { beginnerTopics, parseTopicRoute, publicTopic, topicGroups, topicPath } from '@/features/public/topics/publicTopics';
 
 export function PublicTopicSite({ pathname }: { pathname: string }) {
   const route = parseTopicRoute(pathname);
@@ -23,6 +23,13 @@ export function PublicTopicSite({ pathname }: { pathname: string }) {
         {route?.kind === 'index' ? <>
           <h1>Competitive programming topics</h1>
           <p className="topic-intro">Explore the curriculum by stage. Each lesson includes an explanation, a worked example and a way to continue into Practice.</p>
+          <section className="topic-starter" id="start-here" aria-labelledby="topic-starter-title">
+            <h2 id="topic-starter-title">Start here if you’re new</h2>
+            <p>Try these foundations in order. Each lesson links to matching practice problems.</p>
+            <ol>{beginnerTopics().map(topic => <li key={topic.id}>
+              <a href={topicPath(topic.id)}>{topic.title}</a><span>{topic.goal}</span>
+            </li>)}</ol>
+          </section>
           {topicGroups().map(({ stage, topics }) => <section className="topic-group" key={stage} aria-label={stage}>
             <h2>{stage}</h2>
             <ul className="topic-grid">{topics.map(topic => <li key={topic.id}>

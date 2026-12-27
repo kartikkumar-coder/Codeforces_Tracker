@@ -18,6 +18,11 @@ body { margin: 0; background: #f5f6fb; color: #20243a; }
 .topic-main h3 { font-size: 1.2rem; margin: 0 0 10px; }
 .topic-main p { margin: 0 0 12px; }
 .topic-intro { color: var(--muted); font-size: 1.16rem; max-width: 65ch; margin-top: 16px !important; }
+.topic-starter { margin-top: 28px; padding: clamp(18px, 3vw, 28px); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; scroll-margin-top: 16px; }
+.topic-starter ol { margin: 14px 0 0; list-style: decimal; }
+.topic-starter li { padding: 4px 0 4px 3px; }
+.topic-starter li a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 650; }
+.topic-starter li span { display: block; color: var(--muted); }
 .topic-group { margin-top: 34px; }
 .topic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .topic-grid a { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; text-decoration: none; }

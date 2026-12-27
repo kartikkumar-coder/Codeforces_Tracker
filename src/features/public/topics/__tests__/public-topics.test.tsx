@@ -1,10 +1,25 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { parseTopicRoute, publicTopic, topicGroups, topicMetadata, topicPath } from '@/features/public/topics/publicTopics';
+import { beginnerTopics, parseTopicRoute, publicTopic, topicGroups, topicMetadata, topicPath } from '@/features/public/topics/publicTopics';
 import { PublicTopicSite } from '@/features/public/topics/PublicTopicSite';
 
 describe('public curriculum', () => {
+  it('offers a real beginner route with prerequisites already introduced', () => {
+    const starters = beginnerTopics();
+    expect(starters.map(topic => topic.id)).toEqual(['implementation', 'brute-force', 'sorting']);
+    const introduced = new Set<string>();
+    for (const topic of starters) {
+      expect(topic.prerequisites.every(id => introduced.has(id))).toBe(true);
+      introduced.add(topic.id);
+    }
+    render(<PublicTopicSite pathname="/topics/" />);
+    const section = screen.getByRole('region', { name: 'Start here if you’re new' });
+    expect(section).toHaveAttribute('id', 'start-here');
+    expect(within(section).getAllByRole('link').map(link => link.getAttribute('href')))
+      .toEqual(starters.map(topic => topicPath(topic.id)));
+  });
+
   it('has a complete, uniquely addressable lesson and metadata for every curated topic', () => {
     const ids = new Set(PRACTICE_TOPICS.map(topic => topic.id));
     expect(ids.size).toBe(PRACTICE_TOPICS.length);

@@ -20,6 +20,7 @@ describe('public entry', () => {
     fireEvent.click(pricing);
     expect(navigate.mock.calls).toEqual([['practice'], ['pricing']]);
     expect(screen.getByRole('link', { name: 'Look up a Codeforces profile' })).toHaveAttribute('href', '#profile-discovery');
+    expect(screen.getByRole('link', { name: /New to competitive programming/ })).toHaveAttribute('href', '/topics/#start-here');
   });
 
   it('preserves native modified link clicks', () => {

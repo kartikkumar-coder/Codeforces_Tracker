@@ -40,6 +40,7 @@ export function PublicLanding({ onNavigate }: PublicLandingProps) {
             <Search size={16} aria-hidden="true" /> Look up a Codeforces profile
           </a>
           <a className="public-profile-link" href="/topics/">Browse topic lessons</a>
+          <a className="public-profile-link" href="/topics/#start-here">New to competitive programming? Start here</a>
         </div>
       </div>
       <section className="public-session" aria-labelledby="public-session-title">

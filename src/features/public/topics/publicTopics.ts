@@ -8,6 +8,16 @@ export function topicPath(id: string): string {
   return `/topics/${id}/`;
 }
 
+/** A suggested first pass through the foundations, in prerequisite order. */
+export const BEGINNER_TOPIC_IDS = ['implementation', 'brute-force', 'sorting'] as const;
+
+export function beginnerTopics(): PracticeTopic[] {
+  return BEGINNER_TOPIC_IDS.flatMap(id => {
+    const topic = PRACTICE_TOPICS.find(item => item.id === id);
+    return topic ? [topic] : [];
+  });
+}
+
 /** Only exact curated slugs can select a public lesson. */
 export function parseTopicRoute(pathname: string): TopicRoute | null {
   if (pathname === '/topics' || pathname === '/topics/') return { kind: 'index' };
