@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { cfApi } from '@/shared/api/api';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { CONTEST_MINUTES, contestElapsed, contestProblems, contestStorageKey, createContestSession, observeContest,
-  transitionContest, type ContestMinutes, type ContestSession } from '@/features/practice/model/contestTraining';
+import { acknowledgeContestCheckpoint, CHECKPOINT_MINUTES, CONTEST_GOALS, CONTEST_MINUTES, contestCheckpoint, contestElapsed,
+  contestProblems, contestStorageKey, contestStrategyReview, createContestSession, focusContestProblem, observeContest,
+  transitionContest, type CheckpointMinutes, type ContestGoal, type ContestMinutes, type ContestSession } from '@/features/practice/model/contestTraining';
 import { useContestStore } from '@/features/practice/model/useContestStore';
 import { reviewKey, type ReviewProblem } from '@/features/practice/model/reviewScheduler';
 import { solvePath } from '@/app/navigation';
@@ -12,6 +13,8 @@ import type { CFProblem, CFSubmission } from '@/shared/types';
 const control = 'min-h-11 rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-sm text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]';
 const button = control + ' font-medium text-[rgb(var(--primary))] disabled:cursor-not-allowed disabled:opacity-60';
 const title = (id: string) => PRACTICE_TOPICS.find(topic => topic.id === id)?.title ?? id;
+const goalLabels: Record<ContestGoal, string> = { none: 'No strategy goal', 'easy-first': 'Solve accessible problems first',
+  'time-box': 'Limit time spent when stuck', balanced: 'Balance progress and time' };
 const formatTime = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -31,6 +34,8 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
   const [search, setSearch] = useState('');
   const [contestId, setContestId] = useState<number | null>(null);
   const [minutes, setMinutes] = useState<ContestMinutes>(120);
+  const [goal, setGoal] = useState<ContestGoal>('none');
+  const [checkpoint, setCheckpoint] = useState<CheckpointMinutes>(15);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState('');
@@ -94,7 +99,8 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
     if (!chosen || !choices.length) return;
     const time = Date.now();
     const id = globalThis.crypto?.randomUUID?.() ?? `${time}-${Math.random().toString(36).slice(2)}`;
-    const created = createContestSession(id, chosen.id, chosen.name, minutes, choices.slice(0, 12), time);
+    const created = createContestSession(id, chosen.id, chosen.name, minutes, choices.slice(0, 12), time,
+      { goal, checkpointMinutes: checkpoint });
     if (!created) { setNotice('This contest could not be started.'); return; }
     let unavailable = false;
     const saved = update(current => {
@@ -130,6 +136,15 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
     const saved = update(current => ({ ...current, sessions: current.sessions.filter(item => item.id !== id || item.status !== 'finished') }));
     if (saved) { setSelectedId(null); setNotice('Finished session removed.'); }
   };
+  const focusProblem = (key: string | null) => {
+    if (!session) return;
+    changeSession(session.id, session.revision, current => focusContestProblem(current, key, Date.now()));
+    setNow(Date.now());
+  };
+  const acknowledge = () => {
+    if (!session) return;
+    changeSession(session.id, session.revision, current => acknowledgeContestCheckpoint(current, Date.now()));
+  };
   const refresh = async () => {
     if (!onRefreshHistory) return;
     const ok = await onRefreshHistory();
@@ -137,6 +152,14 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
   };
   const solvedDuring = session ? session.problems.filter(p => session.evidence.some(e => e.key === reviewKey(p.problem) && e.acceptedDuring)).length : 0;
   const selfDuring = session ? session.selfSolved.filter(key => !session.evidence.some(e => e.key === key && e.acceptedDuring)).length : 0;
+  const work = session?.strategy?.work;
+  const currentWork = work?.[work.length - 1];
+  const checkpointDue = session ? contestCheckpoint(session, now) : 0;
+  const review = session ? contestStrategyReview(session) : [];
+  const acceptedOrder = [...review].filter(item => item.acceptedAt !== null)
+    .sort((a, b) => a.acceptedAt! - b.acceptedAt! || a.key.localeCompare(b.key));
+  const judgedUpsolves = session?.evidence.filter(e => e.acceptedAfter && !e.acceptedDuring).length ?? 0;
+  const reportedUpsolves = session?.selfUpsolved.filter(key => !session.evidence.some(e => e.key === key && (e.acceptedDuring || e.acceptedAfter))).length ?? 0;
 
   return <section aria-labelledby="contest-preparation-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <div><h3 id="contest-preparation-title" className="font-display text-xl font-semibold">Contest preparation</h3>
@@ -162,6 +185,11 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
       </>}
       <label className="block">Time limit<select className={control + ' block w-full'} value={minutes} onChange={e => setMinutes(Number(e.target.value) as ContestMinutes)}>
         {CONTEST_MINUTES.map(m => <option key={m} value={m}>{m} minutes</option>)}</select></label>
+      <label className="block">Strategy goal<select className={control + ' block w-full'} value={goal} onChange={e => setGoal(e.target.value as ContestGoal)}>
+        {CONTEST_GOALS.map(g => <option key={g} value={g}>{goalLabels[g]}</option>)}</select></label>
+      <label className="block">Time checkpoint<select className={control + ' block w-full'} value={checkpoint}
+        onChange={e => setCheckpoint(Number(e.target.value) as CheckpointMinutes)}>
+        {CHECKPOINT_MINUTES.map(m => <option key={m} value={m}>{m ? `Every ${m} minutes` : 'Off'}</option>)}</select></label>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Previously solved problems may appear. The timer continues while you visit the solver.</p>
       <div className="flex flex-wrap gap-2"><button className={button} type="button" disabled={!chosen || !choices.length || problemsLoading || problemsFailed || !!error} onClick={start}>Start timed session</button>
         <button className={button} type="button" onClick={() => setSetup(false)}>Cancel setup</button></div>
@@ -173,6 +201,24 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
       <h4 ref={heading} tabIndex={-1} className="font-semibold">{session.name} · {session.status}</h4>
       <p aria-label="Time remaining" className="font-mono text-2xl tabular-nums">{formatTime(session.minutes * 60_000 - contestElapsed(session, now))}</p>
       <p className="text-sm">{solvedDuring} judged during session · {selfDuring} self-reported during session · {session.problems.length} problems</p>
+      {session.strategy && <p className="text-sm">Strategy goal · {goalLabels[session.strategy.goal]}</p>}
+      {session.status === 'running' && work && work.length >= 200 && <p className="text-sm">The time log has reached its limit. Finish this session to start a new log.</p>}
+      {session.status === 'running' && session.strategy && checkpointDue > session.strategy.acknowledged && <div role="status" className="space-y-2">
+        <p>Time checkpoint reached. Reconsider your next problem and remaining time.</p>
+        <button className={button} type="button" onClick={acknowledge}>Acknowledge checkpoint</button>
+      </div>}
+      {session.status === 'finished' && <div className="space-y-2">
+        <h5 className="font-semibold">Strategy review</h5>
+        <p className="text-sm">{judgedUpsolves} judged after session · {reportedUpsolves} self-reported upsolves</p>
+        {session.strategy ? <>
+          <p className="text-sm">Tracked problem order and time. Time is recorded only while you explicitly track a problem.</p>
+          {review.length ? <ol className="list-decimal space-y-1 pl-5 text-sm">{review.map(item => <li key={item.key}>
+            {item.key} · {formatTime(item.milliseconds)} tracked{item.firstFocus === Infinity ? ' · no tracked visit' : ''}</li>)}</ol>
+            : <p className="text-sm">No problem time or judged acceptance recorded.</p>}
+          <p className="text-sm">Judged acceptance order {acceptedOrder.length ? acceptedOrder.map(item => item.key).join(' → ') : 'unavailable'}.
+            {' '}Submissions within the same second may have an uncertain order.</p>
+        </> : <p className="text-sm">This older session has no strategy timing. Existing results remain available below.</p>}
+      </div>}
       <div className="flex flex-wrap gap-2">
         {session.status === 'running' && <button className={button} type="button" onClick={() => transition('pause')}>Pause timer</button>}
         {session.status === 'paused' && <button className={button} type="button" onClick={() => transition('resume')}>Resume timer</button>}
@@ -194,6 +240,10 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
         return <li key={key} className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-3 text-sm">
           <a className="text-[rgb(var(--primary))] underline" href={solvePath(problem.contestId, problem.index)} target="_blank" rel="noreferrer">{problem.index} · {problem.name} (open solver in new tab)</a>
           <p>{status}</p>
+          {session.status === 'running' && session.strategy && <button className={button} type="button"
+            disabled={session.strategy.work.length >= 200 && !(currentWork?.end === null && currentWork.key === key)}
+            onClick={() => focusProblem(currentWork?.end === null && currentWork.key === key ? null : key)}>
+            {currentWork?.end === null && currentWork.key === key ? 'Stop tracking time' : 'Track time on ' + problem.index}</button>}
           {session.status !== 'finished' && !evidence?.acceptedDuring && <button className={button} type="button" onClick={() => toggleSelf(key, 'selfSolved')}>
             {session.selfSolved.includes(key) ? 'Undo self-report' : 'Mark solved locally'}</button>}
           {session.status === 'finished' && !during && <>
