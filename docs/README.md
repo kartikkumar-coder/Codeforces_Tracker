@@ -7,6 +7,7 @@
 | [Password recovery](password-recovery.md) | Recovery flow and email setup |
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
 | [Notifications](notifications.md) | Preferences, scheduling and email delivery |
+| [Topic recall checkpoints](topic-recall-checkpoints.md) | Practice recall, revisit suggestions and local data |
 | [Browser companion](../browser-extension/README.md) | Optional official Codeforces submissions |
 
 [Historical workspace review](archive/workspace-review.md) records an earlier verification run.

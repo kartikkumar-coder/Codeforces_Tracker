@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
 import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
 import { ProgressInsightsPanel } from '@/features/practice/components/ProgressInsights';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
@@ -56,6 +57,7 @@ interface PracticeLearningPathProps {
 }
 
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
+const CheckpointReviewQueue = lazy(() => import('@/features/practice/components/CheckpointReviewQueue'));
 
 function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
   topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
@@ -411,6 +413,12 @@ function LearningPath({
       </div>
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
+      <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>
+        <Suspense fallback={null}>
+          <CheckpointReviewQueue key={storageKey} learningKey={storageKey} skippedTopicIds={preferences.skipped}
+            onOpen={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
+        </Suspense>
+      </AsyncErrorBoundary>
       <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
@@ -566,7 +574,7 @@ function LearningPath({
           className="mt-2 text-sm text-[rgb(var(--primary))] underline">Return to recommended topic</button>}
 
         <div className="mt-6">
-          <TopicMasteryPanel topic={topic} mastery={mastery} level={level}
+          <TopicMasteryPanel topic={topic} learningKey={storageKey} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
             onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
