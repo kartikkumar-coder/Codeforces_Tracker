@@ -3,8 +3,17 @@ import { fireEvent, render, screen, within } from '@/testing/setup';
 import TopicStudyReader from '@/features/practice/components/TopicStudyReader';
 import { INTERACTIVE_LESSONS } from '@/features/practice/study/interactive';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
+import { MASTERY_LEVELS } from '@/features/practice/model/mastery';
+import { MASTERY_STUDY } from '@/features/practice/model/masteryStudy';
+import { STUDY_REASONING } from '@/features/practice/study/reasoning';
 
 describe('interactive study', () => {
+  it('has guided examples and reasoning for every topic and level', () => {
+    for (const topic of PRACTICE_TOPICS) for (const { id: level } of MASTERY_LEVELS) {
+      expect(MASTERY_STUDY[topic.id][level].example.length).toBeGreaterThan(0);
+      expect(STUDY_REASONING[topic.id].checks[level].explanation.length).toBeGreaterThan(20);
+    }
+  });
   it('provides valid distinct choices and explanations for supported topics', () => {
     for (const [topic, levels] of Object.entries(INTERACTIVE_LESSONS)) {
       expect(PRACTICE_TOPICS.some(item => item.id === topic)).toBe(true);
@@ -47,9 +56,17 @@ describe('interactive study', () => {
     expect(within(next).getByRole('button', { name: 'Check answer' })).toBeDisabled();
   });
 
-  it('retains the existing reader for topics without an interactive example', () => {
-    render(<TopicStudyReader topicId="sorting" level="advanced" studied={false} onStudied={vi.fn()} onPractice={vi.fn()} />);
+  it('guides the remaining topics and levels with authored examples and reasoning', () => {
+    const studied = vi.fn();
+    const { rerender } = render(<TopicStudyReader topicId="sorting" level="advanced" studied={false} onStudied={studied} onPractice={vi.fn()} />);
     expect(screen.queryByRole('region', { name: 'Interactive example' })).toBeNull();
+    const guided = screen.getByRole('region', { name: 'Guided example' });
+    fireEvent.click(within(guided).getByRole('button', { name: 'Show next step' }));
+    fireEvent.change(within(guided).getByLabelText('Your reasoning (optional)'), { target: { value: 'My approach' } });
+    fireEvent.click(within(guided).getByText('Show reasoning'));
+    expect(studied).not.toHaveBeenCalled();
+    rerender(<TopicStudyReader topicId="sorting" level="proficient" studied={false} onStudied={studied} onPractice={vi.fn()} />);
+    expect(screen.getByLabelText('Your reasoning (optional)')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Practice this level' })).toBeInTheDocument();
   });
 });
