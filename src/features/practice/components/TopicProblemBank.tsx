@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Button } from '@/shared/components/ui/Button';
 import type { PracticeTopic } from '@/features/practice/model/curriculum';
-import { MASTERY_LEVELS, masteryBand, masteryRange, type MasteryLevel } from '@/features/practice/model/mastery';
-import { getTopicProblemBank, type PracticeRecord, type TopicBankProblem, type TopicProblemStatus } from '@/features/practice/model/learning';
+import { MASTERY_LEVELS, masteryRange, type MasteryLevel } from '@/features/practice/model/mastery';
+import { type PracticeRecord, type TopicBankProblem, type TopicProblemStatus } from '@/features/practice/model/learning';
+import { getProblemDiscovery } from '@/features/practice/model/problemDiscovery';
 import { reviewKey, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import type { CFProblem, CFSubmission } from '@/shared/types';
@@ -19,6 +20,7 @@ interface TopicProblemBankProps {
   target: number;
   problems: readonly CFProblem[];
   submissions: readonly CFSubmission[] | null;
+  historyIncomplete?: boolean;
   queued: readonly Pick<CFProblem, 'contestId' | 'index'>[];
   records: readonly PracticeRecord[];
   canSave: boolean;
@@ -31,24 +33,27 @@ interface TopicProblemBankProps {
 }
 
 export function TopicProblemBank({
-  topic, level, target, problems, submissions, queued, records, canSave, saving, onSave, onRecord, reviewKeys, onReview, onLog,
+  topic, level, target, problems, submissions, historyIncomplete = false, queued, records, canSave, saving, onSave, onRecord, reviewKeys, onReview, onLog,
 }: TopicProblemBankProps) {
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState('remaining');
+  const [difficulty, setDifficulty] = useState('any');
   const [page, setPage] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const bank = useMemo(() => getTopicProblemBank(topic, target, problems, submissions ?? [], queued, records),
-    [topic, target, problems, submissions, queued, records]);
+  const bank = useMemo(() => getProblemDiscovery({ topic, level, target, problems, submissions: submissions ?? [], queued, records }),
+    [topic, level, target, problems, submissions, queued, records]);
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return bank.filter(({ problem, status: state }) => {
       const id = String(problem.contestId) + problem.index;
       if (query && !id.toLowerCase().includes(query) && !problem.name.toLowerCase().includes(query)) return false;
-      if (masteryBand(topic, problem.rating) !== level) return false;
+      if (difficulty === 'near' && Math.abs(problem.rating - target) > 100) return false;
+      if (difficulty === 'easier' && problem.rating >= target) return false;
+      if (difficulty === 'harder' && problem.rating <= target) return false;
       const complete = state === 'solved' || state === 'practiced';
       return status === 'all' || (status === 'complete' ? complete : !complete);
     });
-  }, [bank, search, level, status, topic]);
+  }, [bank, search, difficulty, target, status]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const start = currentPage * PAGE_SIZE;
@@ -71,13 +76,13 @@ export function TopicProblemBank({
           {topic.title} problem bank
         </h4>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-          {MASTERY_LEVELS.find(item => item.id === level)?.label} · Rating {masteryRange(topic, level)}. Uncompleted problems near your target appear first.
+          {MASTERY_LEVELS.find(item => item.id === level)?.label} · Rating {masteryRange(topic, level)}. Results stay within this level and favor your target, saved problems and variety.
         </p>
-        {submissions === null && <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-          Codeforces history is unavailable, so completion may be incomplete.
+        {(submissions === null || historyIncomplete) && <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
+          Codeforces history is unavailable or incomplete, so completion and attempt labels may be incomplete.
         </p>}
       </div>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)]">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_minmax(0,12rem)]">
         <label className="text-sm font-medium text-[rgb(var(--foreground))]">
           Search problems
           <input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }}
@@ -87,9 +92,19 @@ export function TopicProblemBank({
           Progress
           <select value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}
             className="mt-1 min-h-11 w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base">
-            <option value="all">All problems</option>
             <option value="remaining">Not completed</option>
+            <option value="all">All problems</option>
             <option value="complete">Completed</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium text-[rgb(var(--foreground))]">
+          Difficulty relative to target
+          <select value={difficulty} onChange={event => { setDifficulty(event.target.value); setPage(0); }}
+            className="mt-1 min-h-11 w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-base">
+            <option value="any">Any in level</option>
+            <option value="near">Within 100 points</option>
+            <option value="easier">Below target</option>
+            <option value="harder">Above target</option>
           </select>
         </label>
       </div>
@@ -98,7 +113,7 @@ export function TopicProblemBank({
           : 'No matching problems'}
       </p>
       {filtered.length > 0 && <ul className="divide-y divide-[rgb(var(--card-border))] border-y border-[rgb(var(--card-border))]">
-        {filtered.slice(start, start + PAGE_SIZE).map(({ problem, status: state }) => (
+        {filtered.slice(start, start + PAGE_SIZE).map(({ problem, status: state, reason }) => (
           <li key={problem.contestId + '/' + problem.index} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0">
               <a href={solvePath(problem.contestId, problem.index)} target="_blank" rel="noreferrer"
@@ -109,6 +124,7 @@ export function TopicProblemBank({
               <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
                 Rating {problem.rating.toLocaleString()} · {statusLabels[state]}
               </p>
+              <p className="mt-1 text-xs text-[rgb(var(--muted-foreground))]">{reason}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canSave && <Button type="button" variant="outline" size="sm" disabled={state === 'saved' || saving || state === 'solved'}

@@ -62,9 +62,11 @@ Add worked examples, short checks and explanations to the existing study materia
 
 See the [Phase 7 guide](docs/phase-7-interactive-lessons.md).
 
-## Phase 8 — Better problem discovery (planned)
+## Phase 8 — Better problem discovery (implemented)
 
 Rank a broad problem pool with explanations, filters and manual overrides. Handle incomplete history honestly.
+
+See the [Phase 8 guide](docs/phase-8-problem-discovery.md).
 
 ## Phase 9 — Guided solving (planned)
 

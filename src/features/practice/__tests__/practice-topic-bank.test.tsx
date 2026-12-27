@@ -54,9 +54,9 @@ describe('topic problem bank', () => {
     const save = vi.fn();
     const { rerender } = render(<TopicProblemBank topic={dp} level="foundation" target={1400} problems={problems} submissions={[accepted(problems[0])]}
       queued={[]} records={[]} canSave saving={false} onSave={save} onRecord={record} reviewKeys={new Set()} onReview={vi.fn()} onLog={vi.fn()} />);
-    expect(screen.getByText('Showing 1–20 of 45')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1–20 of 44')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(screen.getByText('Showing 21–40 of 45')).toBeInTheDocument();
+    expect(screen.getByText('Showing 21–40 of 44')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /30000A/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Progress'), { target: { value: 'complete' } });
     expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument();
@@ -74,5 +74,22 @@ describe('topic problem bank', () => {
     fireEvent.change(screen.getByLabelText('Search problems'), { target: { value: '' } });
     expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /30000A/ })).toBeInTheDocument();
+  });
+
+  it('hides completed problems by default and lets learners override difficulty and history filters', () => {
+    const solved = problem(40001, 1300);
+    const easier = problem(40002, 1300);
+    const harder = problem(40003, 1400);
+    render(<TopicProblemBank topic={dp} level="foundation" target={1300} problems={[solved, easier, harder]}
+      submissions={[accepted(solved)]} historyIncomplete queued={[]} records={[]} canSave={false} saving={false}
+      onSave={vi.fn()} onRecord={vi.fn()} reviewKeys={new Set()} onReview={vi.fn()} onLog={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: /40001A/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/history is unavailable or incomplete/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Difficulty relative to target'), { target: { value: 'harder' } });
+    expect(screen.getByRole('link', { name: /40003A/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /40002A/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Difficulty relative to target'), { target: { value: 'any' } });
+    fireEvent.change(screen.getByLabelText('Progress'), { target: { value: 'all' } });
+    expect(screen.getByRole('link', { name: /40001A/ })).toBeInTheDocument();
   });
 });
