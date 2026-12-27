@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
   vi.mocked(localStorage.removeItem).mockImplementation(key => { storage.delete(key); });
   vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
+  vi.spyOn(cfApi, 'getContests').mockResolvedValue([]);
 });
 afterEach(() => { vi.restoreAllMocks(); });
 

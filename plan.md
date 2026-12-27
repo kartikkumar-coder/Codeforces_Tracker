@@ -92,9 +92,11 @@ Improve C++, Python and Java templates, examples and feedback within the existin
 
 See the [Phase 12 guide](docs/phase-12-language-practice.md).
 
-## Phase 13 — Weekly dashboard and reminders (planned)
+## Phase 13 — Weekly dashboard and reminders (implemented)
 
 Connect goals, results and upcoming work with optional reminders and quiet hours.
+
+See the [Phase 13 guide](docs/phase-13-weekly-dashboard.md).
 
 ## Phase 14 — Optional peer study (planned)
 

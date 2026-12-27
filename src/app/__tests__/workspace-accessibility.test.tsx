@@ -44,6 +44,7 @@ describe('workspace accessibility', () => {
   });
 
   it('exposes coherent metric values and a keyboard accessible practice target', async () => {
+    vi.spyOn(cfApi, 'getContests').mockResolvedValue([]);
     vi.spyOn(cfApi, 'getProblems').mockResolvedValue({
       problems: [{ contestId: 2001, index: 'A', name: 'Example', type: 'PROGRAMMING', rating: 3400, tags: ['math'] }],
       problemStatistics: [],
