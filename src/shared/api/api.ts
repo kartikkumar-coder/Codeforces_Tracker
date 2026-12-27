@@ -412,7 +412,20 @@ class CFApi {
       const response = await this.client.post<AccountResponseWire>('/auth/login', { email, password });
       return this.mapAccountUser(response.data.user);
     } catch (error) {
-      throw this.toAccountError(error, 'That email and password do not match.');
+      const accountError = this.toAccountError(error, 'That email and password do not match.');
+      if (accountError.status === 429) {
+        const cause = accountError.cause;
+        const retryHeader = axios.isAxiosError(cause) ? cause.response?.headers['retry-after'] : undefined;
+        const seconds = typeof retryHeader === 'string' && /^\d+$/.test(retryHeader) ? Number(retryHeader) : 0;
+        const wait = seconds > 0 && seconds <= 86400
+          ? ` Try again in ${Math.ceil(seconds / 60)} minute${seconds > 60 ? 's' : ''}.`
+          : ' Please wait before trying again.';
+        throw new ApiError({
+          kind: 'rate-limited', status: 429, cause: error,
+          message: `Too many sign-in attempts.${wait} If you forgot your password, you can reset it.`,
+        });
+      }
+      throw accountError;
     }
   }
 

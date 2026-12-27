@@ -40,7 +40,7 @@ from backend.services.account_data import (
 )
 from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
-from backend.services import password_reset
+from backend.services import login_throttle, password_reset
 from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
 from backend.services.training_sync import (
     MAX_REQUEST_BYTES,
@@ -174,7 +174,7 @@ class ResetConfirmation(BaseModel):
     password: str = Field(min_length=8, max_length=256)
 
 
-def _reset_address(request: Request) -> str:
+def _auth_address(request: Request) -> str:
     """Trust the edge address only inside the Worker runtime."""
     if sys.platform == "emscripten":
         return request.headers.get("cf-connecting-ip") or "unknown"
@@ -185,7 +185,7 @@ def _reset_address(request: Request) -> str:
 async def forgot_password(payload: ResetRequest, request: Request, response: Response) -> dict[str, bool]:
     """Send a recovery link without disclosing whether an account exists."""
     response.headers["Cache-Control"] = "no-store"
-    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "request"):
+    if not await password_reset.allow_attempt(auth_service, _auth_address(request), "request"):
         raise HTTPException(429, "Too many attempts. Please try again later.")
     if not email_configured():
         raise HTTPException(503, "Password recovery email is temporarily unavailable.")
@@ -221,7 +221,7 @@ async def confirm_password_reset(
 ) -> dict[str, bool]:
     """Consume a recovery link and revoke all existing account sessions."""
     response.headers["Cache-Control"] = "no-store"
-    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "confirm"):
+    if not await password_reset.allow_attempt(auth_service, _auth_address(request), "confirm"):
         raise HTTPException(429, "Too many attempts. Please try again later.")
     if not await password_reset.reset_password(auth_service, payload.token, payload.password):
         raise HTTPException(400, "This reset link is invalid or has expired. Request a new one.")
@@ -308,12 +308,27 @@ async def register(payload: Credentials, response: Response) -> AccountResponse:
 
 
 @router.post("/login", response_model=AccountResponse)
-async def login(payload: Credentials, response: Response) -> AccountResponse:
+async def login(payload: Credentials, request: Request, response: Response) -> AccountResponse:
     """Verify credentials and issue a session."""
+    # Reject oversized inputs before invoking the password derivation function.
+    if not payload.email.strip() or len(payload.email) > 254 or len(payload.password) > 256:
+        raise HTTPException(401, "Incorrect email or password.", headers=_PRIVATE_HEADERS)
+    reservation = await login_throttle.reserve(auth_service, _auth_address(request), payload.email)
+    if reservation is None:
+        raise HTTPException(
+            429, "Too many sign-in attempts. Please try again later.",
+            headers={**_PRIVATE_HEADERS, "Retry-After": str(login_throttle.retry_after())},
+        )
     try:
         session = await auth_service.login(payload.email, payload.password)
     except AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail, headers=_PRIVATE_HEADERS) from exc
+    try:
+        await login_throttle.release_success(auth_service, reservation)
+    except Exception as exc:
+        # The session already exists. A failed refund must not strand the user.
+        logger.warning("Sign-in budget refund failed (%s)", type(exc).__name__)
+    response.headers.update(_PRIVATE_HEADERS)
     _set_session_cookie(response, session)
     return AccountResponse(user=_account_wire(session.account))
 

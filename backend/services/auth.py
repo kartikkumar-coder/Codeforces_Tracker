@@ -23,6 +23,12 @@ PASSWORD_RESET_SCHEMA: Final = (
     "CREATE INDEX IF NOT EXISTS idx_password_reset_limits_window ON password_reset_limits(window_start)",
 )
 
+LOGIN_THROTTLE_SCHEMA: Final = (
+    """CREATE TABLE IF NOT EXISTS login_attempt_limits (
+       bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, hits INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_login_attempt_limits_window ON login_attempt_limits(window_start)",
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -59,7 +65,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)
 
 ACCOUNT_SCHEMA_STATEMENTS: Final = (
     USERS_SCHEMA_SQL, SESSIONS_SCHEMA_SQL, SESSIONS_INDEX_SQL, SESSIONS_USER_INDEX_SQL,
-    *PASSWORD_RESET_SCHEMA,
+    *PASSWORD_RESET_SCHEMA, *LOGIN_THROTTLE_SCHEMA,
 )
 
 MIN_PASSWORD_LENGTH: Final = 8

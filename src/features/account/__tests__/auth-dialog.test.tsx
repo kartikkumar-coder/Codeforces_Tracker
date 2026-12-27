@@ -111,6 +111,20 @@ describe('the sign-in and sign-up view', () => {
     expect(login?.body).toEqual({ email: 'tracked@example.com', password: 'correct horse' });
   });
 
+  it('explains the sign-in wait and keeps password recovery available', async () => {
+    mock().state.handle = () => ({
+      status: 429, data: { detail: 'Too many sign-in attempts.' }, headers: { 'retry-after': '420' },
+    });
+    openDialog();
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'tracked@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'wrong password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Try again in 7 minutes/);
+    expect(screen.getByLabelText(/Email/)).toHaveValue('tracked@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+  });
+
   it('signs up with the email and password', async () => {
     openDialog();
 
