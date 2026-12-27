@@ -56,9 +56,11 @@ See the [Phase 5 guide](docs/phase-5-progress-insights.md) for metric definition
 
 See the [Phase 6 guide](docs/phase-6-practice-home.md).
 
-## Phase 7 — Interactive concept lessons (planned)
+## Phase 7 — Interactive concept lessons (implemented)
 
 Add worked examples, short checks and explanations to the existing study material. Keep quiz results separate from judged mastery.
+
+See the [Phase 7 guide](docs/phase-7-interactive-lessons.md).
 
 ## Phase 8 — Better problem discovery (planned)
 

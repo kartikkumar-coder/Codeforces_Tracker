@@ -4,6 +4,9 @@ import { MASTERY_LEVELS, type MasteryLevel } from '@/features/practice/model/mas
 import { STUDY_REASONING } from '@/features/practice/study/reasoning';
 import { STUDY_LABS } from '@/features/practice/study/labs';
 import { STUDY_REFERENCES } from '@/features/practice/study/references';
+import { INTERACTIVE_LESSONS } from '@/features/practice/study/interactive';
+import { InteractiveStudy } from '@/features/practice/components/InteractiveStudy';
+import { GuidedReasoning } from '@/features/practice/components/GuidedReasoning';
 
 interface TopicStudyReaderProps {
   topicId: string;
@@ -19,6 +22,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
   const deepDives = level === 'advanced' ? DEEP_STUDY[topicId] : [];
   const reasoning = STUDY_REASONING[topicId];
   const check = reasoning?.checks[level];
+  const interactive = INTERACTIVE_LESSONS[topicId]?.[level];
   const lab = level === 'advanced' ? STUDY_LABS[topicId] : undefined;
   const reference = level === 'advanced' ? STUDY_REFERENCES[topicId] : undefined;
   const copyReference = async () => {
@@ -53,13 +57,14 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           {chapter.steps.map(step => <li key={step}>{step}</li>)}
         </ol>
       </section>
-      <section className="rounded-lg border border-[rgb(var(--card-border))] p-4">
+      {interactive || !check ? <section className="rounded-lg border border-[rgb(var(--card-border))] p-4">
         <h6 className="font-semibold">Worked example</h6>
         <p className="mt-1">{chapter.example[0]}</p>
         <ol className="mt-1 list-decimal space-y-1 pl-5 text-[rgb(var(--muted-foreground))]">
           {chapter.example.slice(1).map(step => <li key={step}>{step}</li>)}
         </ol>
-      </section>
+      </section> : <GuidedReasoning key={topicId + ':' + level} example={chapter.example} check={check} />}
+      {interactive && <InteractiveStudy key={topicId + ':' + level} lesson={interactive} />}
       {chapter.code && <section>
         <h6 className="font-semibold">Implementation outline</h6>
         <p className="text-[rgb(var(--muted-foreground))]">Language-neutral pseudocode</p>
@@ -92,7 +97,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           <p className="text-[rgb(var(--muted-foreground))]">{dive.takeaway}</p>
         </div>)}
       </section>}
-      {check && <section className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-4">
+      {check && interactive && <section className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-4">
         <h6 className="font-semibold">Check your reasoning</h6>
         <p>{check.prompt}</p>
         <p className="text-[rgb(var(--muted-foreground))]">Work out your answer before opening the explanation.</p>
