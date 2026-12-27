@@ -29,7 +29,8 @@ export default function CheckpointReviewQueue({ learningKey, skippedTopicIds, on
   useEffect(() => {
     const refresh = () => { setEntries(readEntries(learningKey)); setNow(Date.now()); };
     const storage = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith(learningKey + ':checkpoint-v1:')) refresh();
+      if (event.key === null || event.key.startsWith(learningKey + ':checkpoint-v1:')
+        || event.key.startsWith(learningKey + ':checkpoint-v2:')) refresh();
     };
     window.addEventListener('storage', storage);
     window.addEventListener(CHECKPOINT_UPDATED_EVENT, refresh);

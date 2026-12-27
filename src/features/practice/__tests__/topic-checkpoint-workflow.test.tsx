@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@/testing/setup';
 import TopicRecallCheckpoint from '@/features/practice/components/TopicRecallCheckpoint';
-import { checkpointStorageKey, getCheckpointQuestions } from '@/features/practice/model/topicCheckpoint';
+import { checkpointStorageKey, getCheckpointQuestions, readCheckpoint, selectCheckpointSession, type CheckpointVariant } from '@/features/practice/model/topicCheckpoint';
 
 const store = new Map<string, string>();
 const onReview = vi.fn();
@@ -18,8 +18,14 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 function complete(topicId: string, wrong = -1) {
-  const questions = getCheckpointQuestions(topicId);
+  const progress = readCheckpoint(checkpointStorageKey('profile:a', topicId)).progress;
+  const variant = selectCheckpointSession(progress, time).variant;
   fireEvent.click(screen.getByRole('button', { name: /Start checkpoint|Take checkpoint again|Try again/ }));
+  answerQuestions(topicId, variant, wrong);
+}
+
+function answerQuestions(topicId: string, variant: CheckpointVariant, wrong = -1) {
+  const questions = getCheckpointQuestions(topicId, variant);
   questions.forEach((question, index) => {
     const group = screen.getByRole('group', { name: question.prompt });
     const choice = index === wrong ? (question.correctIndex + 1) % 3 : question.correctIndex;
@@ -90,5 +96,22 @@ describe('topic recall workflow', () => {
       firstPassAt: time - 86_400_000, lastRecallAt: null }));
     act(() => window.dispatchEvent(new StorageEvent('storage', { key })));
     expect(screen.getByText(/Your repeat check is due/)).toBeInTheDocument();
+  });
+
+  it('freezes the form at start and uses alternate questions only for due retrieval', () => {
+    render(checkpoint());
+    complete('graphs');
+    const key = checkpointStorageKey('profile:a', 'graphs');
+    time += 86_400_000 - 1;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Review practice')).toBeInTheDocument();
+    time += 2;
+    answerQuestions('graphs', 'A');
+    expect(JSON.parse(store.get(key)!).lastRecallAt).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText(/Spaced retrieval · alternate question set/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: getCheckpointQuestions('graphs', 'B')[0].prompt })).toBeInTheDocument();
+    answerQuestions('graphs', 'B');
+    expect(JSON.parse(store.get(key)!)).toMatchObject({ anchorVariant: 'B', lastRecallAt: time });
   });
 });

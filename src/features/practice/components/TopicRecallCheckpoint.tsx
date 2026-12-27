@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  checkpointNextDue, checkpointStorageKey, getCheckpointQuestions, readCheckpoint, saveCheckpoint,
-  type CheckpointProgress, type CheckpointQuestion,
+  checkpointNextDue, checkpointStorageKey, legacyCheckpointStorageKey, getCheckpointQuestions, readCheckpoint, saveCheckpoint,
+  selectCheckpointSession, type CheckpointProgress, type CheckpointQuestion, type CheckpointSession,
 } from '@/features/practice/model/topicCheckpoint';
 
 interface TopicRecallCheckpointProps {
@@ -26,6 +26,7 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
   const [error, setError] = useState(initial.error);
   const [now, setNow] = useState(Date.now);
   const [mode, setMode] = useState<'idle' | 'question' | 'result'>('idle');
+  const [session, setSession] = useState<CheckpointSession | null>(null);
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
@@ -35,7 +36,7 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
   const startButton = useRef<HTMLButtonElement>(null);
   const previousMode = useRef(mode);
   const id = useId();
-  const questions = getCheckpointQuestions(topicId);
+  const questions = getCheckpointQuestions(topicId, session?.variant ?? 'A');
   const question = questions[index];
   const due = checkpointNextDue(progress);
   const isDue = due !== null && now >= due;
@@ -50,14 +51,14 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key !== key && event.key !== null) return;
+      if (event.key !== key && event.key !== legacyCheckpointStorageKey(learningKey, topicId) && event.key !== null) return;
       const saved = readCheckpoint(key);
       if (!saved.error) setProgress(saved.progress);
       setError(saved.error);
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, [key]);
+  }, [key, learningKey, topicId]);
 
   useEffect(() => {
     if (mode !== 'idle') heading.current?.focus();
@@ -66,10 +67,12 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
   }, [mode, index]);
 
   const start = () => {
+    setSession(selectCheckpointSession(progress, Date.now()));
     setIndex(0); setChoice(null); setChecked(false); setCorrect(0); setMissed([]); setMode('question');
   };
   const finish = () => {
-    const result = saveCheckpoint(key, progress, correct, Date.now());
+    if (!session) return;
+    const result = saveCheckpoint(key, progress, correct, Date.now(), session);
     setProgress(result.progress); setError(result.error); setNow(Date.now()); setMode('result');
   };
 
@@ -86,10 +89,16 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
         {due === null ? 'Review the guide and try again.' : isDue ? 'Your repeat check is due.'
           : 'Next repeat check ' + dueLabel(due) + '.'}
       </p>}
+      {progress?.legacy && <p className="text-xs text-[rgb(var(--muted-foreground))]">
+        Earlier checks used the original questions. Due repeats now use a different question set.
+      </p>}
       <button ref={startButton} type="button" className={action} onClick={start}>{progress ? 'Take checkpoint again' : 'Start checkpoint'}</button>
     </>}
     {mode === 'question' && question && <div className="space-y-3">
       <h6 ref={heading} tabIndex={-1} className="font-semibold">Question {index + 1} of {questions.length}</h6>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">
+        {session?.kind === 'spaced' ? 'Spaced retrieval · alternate question set' : session?.kind === 'retry' ? 'Review practice' : 'First check'}
+      </p>
       <fieldset disabled={checked} className="space-y-1">
         <legend>{question.prompt}</legend>
         {question.options.map((option, i) => <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2">
@@ -129,7 +138,7 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
       </div>
     </div>}
     <p className="text-xs text-[rgb(var(--muted-foreground))]">
-      Repeat checks use the same questions. Use fresh problems to verify you can apply the idea independently.
+      Due repeats alternate between two question sets. Early retries do not advance the review schedule. Use fresh problems to verify independent application.
     </p>
   </section>;
 }

@@ -216,6 +216,33 @@ def main():
                 expect(revisit.get_by_text("Implementation · Review missed ideas")).to_be_visible()
                 page.reload(wait_until="networkidle")
                 expect(revisit.get_by_text("Implementation · Review missed ideas")).to_be_visible()
+                # Simulate an existing v1 browser record and verify a due repeat uses the alternate form.
+                page.evaluate("""() => {
+                  const key = Object.keys(localStorage).find(k => k.endsWith(':checkpoint-v2:implementation'));
+                  if (!key) throw new Error('Missing checkpoint fixture');
+                  const oldKey = key.replace(':checkpoint-v2:', ':checkpoint-v1:');
+                  const at = Date.now() - 86400001;
+                  localStorage.removeItem(key);
+                  localStorage.setItem(oldKey, JSON.stringify({version: 1, lastAttemptAt: at,
+                    lastCorrect: 3, firstPassAt: at, lastRecallAt: null}));
+                }""")
+                page.reload(wait_until="networkidle")
+                expect(revisit.get_by_text("Implementation · Repeat check due")).to_be_visible()
+                revisit.get_by_role("button", name="Open Implementation").click()
+                page.get_by_role("button", name="Jump to recall checkpoint").click()
+                checkpoint.get_by_role("button", name="Take checkpoint again").click()
+                expect(checkpoint.get_by_text("Spaced retrieval · alternate question set")).to_be_visible()
+                for index, answer in enumerate(["7", "0", "Remove, then insert"]):
+                    checkpoint.get_by_role("radio", name=answer, exact=True).check()
+                    checkpoint.get_by_role("button", name="Check answer").click()
+                    checkpoint.get_by_role("button", name="Finish checkpoint" if index == 2 else "Next question").click()
+                expect(checkpoint.get_by_role("heading", name="Checkpoint result · 3 of 3 correct")).to_be_visible()
+                assert page.evaluate("""() => {
+                  const key = Object.keys(localStorage).find(k => k.endsWith(':checkpoint-v2:implementation'));
+                  const data = JSON.parse(localStorage.getItem(key));
+                  return data.anchorVariant === 'B' && data.lastRecallAt !== null && data.legacy &&
+                    !!localStorage.getItem(key.replace(':checkpoint-v2:', ':checkpoint-v1:'));
+                }""")
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
