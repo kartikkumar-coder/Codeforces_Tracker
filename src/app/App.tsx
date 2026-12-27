@@ -5,7 +5,8 @@ import { SciFiHeader } from '@/app/components/SciFiHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useMotionVisibility } from '@/shared/hooks/useMotionPolicy';
 import { cfApi } from '@/shared/api/api';
-import { claimLegacyTarget, practiceTargetScope, readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
+import { practiceTargetScope } from '@/features/practice/model/targets';
+import { usePracticeTargets } from '@/features/practice/model/usePracticeTargets';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
@@ -103,7 +104,7 @@ function AppContent() {
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
   const [ratingStatus, setRatingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [submissionError, setSubmissionError] = useState(false);
-  const [practiceTargets, setPracticeTargets] = useState<ReadonlyMap<string, number>>(readPracticeTargets);
+  const { targets: practiceTargets, error: targetStorageError, setTarget, claim: claimTarget, retry: retryTargetStorage } = usePracticeTargets();
   const [contests, setContests] = useState<CFContest[]>([]);
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
@@ -118,12 +119,9 @@ function AppContent() {
   const retryInFlightRef = useRef(false);
   const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
 
-  useEffect(() => { writePracticeTargets(practiceTargets); }, [practiceTargets]);
   useEffect(() => {
-    if (accountId && currentUser) {
-      setPracticeTargets(current => claimLegacyTarget(current, accountId, currentUser.handle));
-    }
-  }, [accountId, currentUser]);
+    if (accountId && currentUser) claimTarget(accountId, currentUser.handle);
+  }, [accountId, currentUser, claimTarget]);
 
   const navigate = useCallback((page: Page, replace = false) => {
     setCurrentPage(page);
@@ -646,7 +644,11 @@ function AppContent() {
         if (isDataLoading || stats === null) return familyLoadingState;
         return <Consistency stats={stats} submissions={submissions} ratingHistory={ratingHistory} />;
       case 'practice':
-        return (
+        return (<>
+          {targetStorageError && <div role="alert" className="mb-4 space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+            <p>{targetStorageError}</p>
+            <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryTargetStorage}>Retry difficulty storage</button>
+          </div>}
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening Practice…</div>}>
             <Practice
               key={currentUser?.handle ?? 'guest'}
@@ -655,15 +657,7 @@ function AppContent() {
               rating={currentUser?.rating ?? 0}
               selectedTarget={practiceTargets.get(practiceTargetScope(accountId, currentUser?.handle ?? ''))
                 ?? (currentUser ? practiceTargets.get(currentUser.handle) : undefined) ?? null}
-              onTargetChange={(target) => setPracticeTargets((current) => {
-                const next = new Map(current);
-                const handle = currentUser?.handle ?? '';
-                const key = practiceTargetScope(accountId, handle);
-                next.delete(handle);
-                if (target === null) next.delete(key);
-                else next.set(key, target);
-                return next;
-              })}
+              onTargetChange={target => setTarget(accountId, currentUser?.handle ?? '', target)}
               submissions={currentUser && submissionsAvailable ? submissions : null}
               submissionsLoading={isSubmissionHistoryLoading}
               onRetryHistory={() => void retrySubmissionHistory()}
@@ -672,7 +666,7 @@ function AppContent() {
               canLoadOlder={nextSubmissionOffset !== null}
             />
           </Suspense>
-        );
+        </>);
       case 'problems':
         if (!currentUser) return searchPage;
         if (submissionError) return submissionFailureState;
