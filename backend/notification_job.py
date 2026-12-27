@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 
 from backend.services import cf_api_service
 from backend.services.notification_email import email_configured, send_email
+from backend.services.practice_reminders import practice_reminder_key
 from backend.services.notifications import (
-    NotificationPreferences, notification_service, now_seconds, preferences_from_row,
+    PREFERENCE_SELECT, NotificationPreferences, notification_service, now_seconds, preferences_from_row,
 )
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,10 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
     if prefs.new_features:
         for key, title, body, href in FEATURES:
             await service.create_event(user_id, "feature:" + key, "new_features", title, body, href)
+    if prefs.practice_reminder:
+        key = practice_reminder_key(now, prefs.time_zone, prefs.practice_hour, prefs.quiet_start, prefs.quiet_end)
+        if key:
+            await service.create_practice_reminder(user_id, key, now, prefs)
     if not prefs.handle:
         return
     date = datetime.fromtimestamp(now, timezone.utc)
@@ -144,8 +149,7 @@ async def run_notifications() -> None:
     cursor_row = await db.fetch_one("SELECT cursor FROM notification_scan WHERE id=1")
     cursor = str(cursor_row["cursor"]) if cursor_row else ""
     rows = await db.fetch_all(
-        """SELECT * FROM notification_preferences WHERE user_id > ?
-           ORDER BY user_id LIMIT ?""", (cursor, SCAN_SIZE),
+        PREFERENCE_SELECT + " WHERE p.user_id > ? ORDER BY p.user_id LIMIT ?", (cursor, SCAN_SIZE),
     )
     now = now_seconds()
     await _contest_reminders(now)

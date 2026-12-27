@@ -15,6 +15,7 @@ const options = [
   { key: 'rating_change', label: 'Rating changes', description: 'An alert when a recent contest updates your rating.' },
   { key: 'streak_reminder', label: 'Streak reminders', description: 'A daily reminder when yesterday’s solving streak is at risk.' },
   { key: 'weekly_summary', label: 'Weekly summary', description: 'A weekly summary of recent submissions and accepted problems.' },
+  { key: 'practice_reminder', label: 'Weekly practice reminder', description: 'An in-app link to your weekly practice dashboard.' },
   { key: 'new_features', label: 'New features', description: 'Occasional announcements about tracker updates.' },
 ] as const;
 
@@ -109,8 +110,27 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
           onChange={event => update('reminder_hour', Number(event.target.value))}>
           {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00 UTC</option>)}
         </select>
-        <p>Scheduled checks run every 15 minutes. Times use UTC.</p>
+        <p>Existing activity reminders and summaries use UTC. Scheduled checks run every 15 minutes.</p>
       </div>
+      {prefs.practice_reminder && <fieldset className="notification-settings__field">
+        <legend>Weekly practice reminder</legend>
+        <label htmlFor="practice-reminder-zone">Time zone</label>
+        <input id="practice-reminder-zone" value={prefs.time_zone} maxLength={64}
+          onChange={event => update('time_zone', event.target.value)} />
+        <Button type="button" variant="outline" size="sm" onClick={() => {
+          const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          if (zone) update('time_zone', zone);
+        }}>Use this device’s time zone</Button>
+        {([
+          ['practice_hour', 'Monday reminder time'], ['quiet_start', 'Quiet hours start'], ['quiet_end', 'Quiet hours end'],
+        ] as const).map(([key, label]) => <div key={key}>
+          <label htmlFor={'practice-' + key}>{label}</label>
+          <select id={'practice-' + key} value={prefs[key]} onChange={event => update(key, Number(event.target.value))}>
+            {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00</option>)}
+          </select>
+        </div>)}
+        <p>Times use the selected zone. Equal quiet hours turn quiet hours off. A delayed reminder is sent after quiet hours.</p>
+      </fieldset>}
       <section className="notification-settings__delivery">
         <h3><Mail size={17} aria-hidden="true" /> Weekly email</h3>
         {!settings.email_available ? <p>Email delivery is unavailable until the server’s email provider is configured.</p> :

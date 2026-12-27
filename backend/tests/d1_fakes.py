@@ -43,6 +43,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0005_notifications.sql",
     MIGRATIONS_DIR / "0006_password_reset.sql",
     MIGRATIONS_DIR / "0007_training_sync.sql",
+    MIGRATIONS_DIR / "0008_practice_reminders.sql",
 )
 
 
