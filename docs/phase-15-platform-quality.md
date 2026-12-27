@@ -16,7 +16,7 @@ The comparison used the same checkout, dependencies and Vite configuration befor
 | --- | ---: | ---: |
 | Entry chunk | 1,269,644 B | 365,616 B |
 | Initial static closure | 1,278,555 B | 511,835 B |
-| Initial static closure, gzip | 372,000 B | 155,897 B |
+| Initial static closure, gzip | 372,001 B | 155,890 B |
 | Solve chunk | 663,238 B | 664,247 B |
 
 The initial static closure shrank by 60.0% uncompressed and 58.1% gzipped. The previous entry warning included Recharts. Its code is now deferred with analytics routes. Solve still exceeds Vite's default 500 kB warning threshold, chiefly because it contains CodeMirror and language parsers. The editor is only fetched on opening Solve. Splitting further could reduce the individual chunk warning while adding requests and increasing the cost of switching languages. No warning threshold was raised.
