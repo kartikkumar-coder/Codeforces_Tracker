@@ -5,6 +5,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card';
 import { Badge } from '@/shared/components/ui/Badge';
 import { SolutionEditor } from '@/features/solve/components/SolutionEditor';
+import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
 import type { SolutionLanguage } from '@/features/solve/model/solutionLanguage';
 import { cfApi } from '@/shared/api/api';
 import { ApiError } from '@/shared/api/apiError';
@@ -32,6 +33,7 @@ interface CustomTest {
 interface SolveProps {
   target: SolveTarget;
   handle: string;
+  accountId?: string | null;
   onBack: () => void;
   onRefreshSubmissions: () => void;
 }
@@ -106,7 +108,7 @@ async function loadProblemStatement(target: SolveTarget) {
   }
 }
 
-export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolveProps) {
+export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmissions }: SolveProps) {
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
@@ -301,12 +303,17 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
           </Card>
 
           <div className="solve-panes grid items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <div className="min-w-0 space-y-5">
             <Card className="min-w-0">
               <CardHeader><CardTitle>Problem statement</CardTitle></CardHeader>
               <CardContent>
                 <ProblemStatement html={problemQuery.data.statement_html} className="cf-problem-statement max-h-[72vh] min-h-80 overflow-auto rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] p-4 sm:p-6" />
               </CardContent>
             </Card>
+
+            <SolveGuidance key={JSON.stringify([accountId, handle.toLowerCase(), problemId(target)])} target={target} name={problemQuery.data.name}
+              accountId={accountId} handle={handle} onBack={onBack} />
+            </div>
 
             <div className="min-w-0 space-y-5">
               <Card>
@@ -367,9 +374,15 @@ export function Solve({ target, handle, onBack, onRefreshSubmissions }: SolvePro
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {problemQuery.data.samples.map((sample, index) => (
-                    <div key={`sample-${index}`} className="grid gap-3 sm:grid-cols-2">
+                    <div key={`sample-${index}`} className="space-y-2">
+                      <div className="grid gap-3 sm:grid-cols-2">
                       <label className="text-xs font-medium text-[rgb(var(--muted-foreground))]">Sample {index + 1} input<textarea readOnly value={sample.input} className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
                       <label className="text-xs font-medium text-[rgb(var(--muted-foreground))]">Expected output<textarea readOnly value={sample.output} className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                      </div>
+                      <button type="button" className="text-xs text-[rgb(var(--primary))] underline" onClick={() =>
+                        setCustomTests(current => [...current, { id: crypto.randomUUID(), input: sample.input, expected: sample.output }])}>
+                        Copy sample {index + 1} to a custom test
+                      </button>
                     </div>
                   ))}
                   {customTests.map((test, index) => (

@@ -64,6 +64,18 @@ afterEach(() => {
 });
 
 describe('in-site problem solver', () => {
+  it('copies a public sample into a new editable custom test without replacing existing tests', async () => {
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByPlaceholderText('Paste custom input'), { target: { value: 'custom input' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy sample 1 to a custom test' }));
+    const inputs = screen.getAllByPlaceholderText('Paste custom input');
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]).toHaveValue('custom input');
+    expect(inputs[1]).toHaveValue('1 2\n');
+    expect(screen.getAllByPlaceholderText('Optional expected output')[1]).toHaveValue('3\n');
+  });
+
   it('allows guest editing while requiring a profile for official submission', async () => {
     renderWithProviders(<Solve target={TARGET} handle="" onBack={vi.fn()} onRefreshSubmissions={vi.fn()} />);
     await screen.findByRole('heading', { name: 'First Problem' });

@@ -656,6 +656,7 @@ function AppContent() {
             <Solve
               key={solveTarget.contestId + '-' + solveTarget.index}
               target={solveTarget}
+              accountId={accountId}
               handle={currentUser?.handle ?? ''}
               onBack={() => navigate('practice')}
               onRefreshSubmissions={handlePostSubmitRefresh}
