@@ -7,6 +7,8 @@ import { STUDY_REFERENCES } from '@/features/practice/study/references';
 import { INTERACTIVE_LESSONS } from '@/features/practice/study/interactive';
 import { InteractiveStudy } from '@/features/practice/components/InteractiveStudy';
 import { GuidedReasoning } from '@/features/practice/components/GuidedReasoning';
+import { AlgorithmWalkthrough } from '@/features/practice/components/AlgorithmWalkthrough';
+import { WALKTHROUGH_TOPICS } from '@/features/practice/study/walkthroughs';
 
 interface TopicStudyReaderProps {
   topicId: string;
@@ -23,6 +25,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
   const reasoning = STUDY_REASONING[topicId];
   const check = reasoning?.checks[level];
   const interactive = INTERACTIVE_LESSONS[topicId]?.[level];
+  const walkthrough = WALKTHROUGH_TOPICS.find(topic => topic === topicId);
   const lab = level === 'advanced' ? STUDY_LABS[topicId] : undefined;
   const reference = level === 'advanced' ? STUDY_REFERENCES[topicId] : undefined;
   const copyReference = async () => {
@@ -57,6 +60,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           {chapter.steps.map(step => <li key={step}>{step}</li>)}
         </ol>
       </section>
+      {walkthrough && <AlgorithmWalkthrough key={walkthrough} topic={walkthrough} />}
       {interactive || !check ? <section className="rounded-lg border border-[rgb(var(--card-border))] p-4">
         <h6 className="font-semibold">Worked example</h6>
         <p className="mt-1">{chapter.example[0]}</p>
