@@ -42,7 +42,8 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
         </section>
         <section>
           <h2>Manage your data</h2>
-          <p>Use Practice sync controls to remove a synced training copy. Settings includes cache controls and a download of the viewed Codeforces profile. The Send feedback button in the header accepts product reports and does not provide a reply channel.</p>
+          <p>Use Practice sync controls to remove a synced training copy. Signed-in users can delete their CF Tracker account from Settings after confirming their password. Browser-local data can remain on this device. Settings also includes cache controls and a download of the viewed Codeforces profile.</p>
+          <p>The Send feedback button in the header accepts product reports and does not provide a reply channel.</p>
         </section>
       </div>
     </article>

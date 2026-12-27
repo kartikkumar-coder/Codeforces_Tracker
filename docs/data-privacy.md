@@ -25,3 +25,6 @@ for payment records and operational considerations.
 The Settings profile download contains the viewed Codeforces profile. It is not
 a complete account or Practice export. Cache clearing removes cached API data.
 Practice backup and sync controls manage training data separately.
+Account deletion requires the current password and removes account-owned server
+data. Browser-local records may remain. See [Account deletion](account-deletion.md)
+for exceptions, pending payments and migration details.
