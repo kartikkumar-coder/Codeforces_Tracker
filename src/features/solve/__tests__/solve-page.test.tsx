@@ -76,6 +76,20 @@ describe('in-site problem solver', () => {
     expect(screen.getAllByPlaceholderText('Optional expected output')[1]).toHaveValue('3\n');
   });
 
+  it('keeps the active draft when comparing another language reference', async () => {
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    const editor = screen.getByLabelText('Solution code');
+    fireEvent.change(editor, { target: { value: 'int main() { return 42; }' } });
+    fireEvent.change(screen.getByLabelText('Reference language'), { target: { value: 'java17' } });
+    expect(editor).toHaveValue('int main() { return 42; }');
+    expect(screen.getByLabelText('Language')).toHaveValue('cpp17');
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'java17' } });
+    expect((editor as HTMLTextAreaElement).value).toContain('public class Main');
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'cpp17' } });
+    expect(editor).toHaveValue('int main() { return 42; }');
+  });
+
   it('allows guest editing while requiring a profile for official submission', async () => {
     renderWithProviders(<Solve target={TARGET} handle="" onBack={vi.fn()} onRefreshSubmissions={vi.fn()} />);
     await screen.findByRole('heading', { name: 'First Problem' });

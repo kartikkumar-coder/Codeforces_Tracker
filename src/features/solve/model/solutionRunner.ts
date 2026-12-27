@@ -26,6 +26,20 @@ export function compareProgramOutput(actual: string, expected: string): boolean 
   return normalize(actual) === normalize(expected);
 }
 
+/** Explain the same whitespace-insensitive comparison used by the local runner. */
+export function describeTestResult(result: LocalTestResult): string {
+  if (result.verdict === 'error') return 'The program exited with an error. Check standard error and the input format.';
+  if (result.verdict === 'ran') return 'Output captured without an expected answer. Add one to check the result.';
+  if (result.verdict === 'passed') return 'Output matches the expected tokens.';
+  const tokens = (value: string) => value.trim().split(/\s+/).filter(Boolean);
+  const actual = tokens(result.actual);
+  const expected = tokens(result.expected);
+  let index = 0;
+  while (index < actual.length && index < expected.length && actual[index] === expected[index]) index++;
+  const excerpt = (value: string | undefined) => value === undefined ? '(end of output)' : JSON.stringify(value.slice(0, 80));
+  return `First differing token ${index + 1} · expected ${excerpt(expected[index])}, received ${excerpt(actual[index])}.`;
+}
+
 export function runLocalTests(
   language: SolutionLanguage,
   source: string,
@@ -73,8 +87,8 @@ export function runLocalTests(
         const verdict = hasRuntimeError
           ? 'error'
           : !expectedOutputProvided ? 'ran'
-            : compareProgramOutput(message.result.actual, message.result.expected) ? 'passed' : 'failed';
-        results.push({ ...message.result, label: caseInfo.label, verdict });
+            : compareProgramOutput(message.result.actual, caseInfo.expected) ? 'passed' : 'failed';
+        results.push({ ...message.result, input: caseInfo.input, expected: caseInfo.expected, label: caseInfo.label, verdict });
       }
       if (message.type === 'complete') finish();
     });
