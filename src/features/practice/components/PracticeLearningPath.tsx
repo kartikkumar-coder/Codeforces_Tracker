@@ -9,6 +9,8 @@ import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPa
 import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
 import { ReturnPracticePanel } from '@/features/practice/components/ReturnPracticePanel';
+import { FirstSessionMeasurement } from '@/features/practice/components/FirstSessionMeasurement';
+import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSessionMeasurement';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
@@ -261,6 +263,9 @@ function LearningPath({
         && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
   }).map(task => task.id) : [];
   const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
+  const measurementEligible = accountId === null && !handle && !hasProfile;
+  const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
+    !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
   const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0
@@ -414,8 +419,14 @@ function LearningPath({
   const startPlan = () => {
     const time = Date.now();
     setNow(time);
-    training.update(current => ({ ...current, plan: buildDailyPlan({ topicId: topic.id, level, target: planTarget,
-      minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards }) }));
+    let hasPractice = false;
+    const saved = training.update(current => {
+      const next = buildDailyPlan({ topicId: topic.id, level, target: planTarget,
+        minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards });
+      hasPractice = next.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
+      return { ...current, plan: next };
+    });
+    if (saved && !activePlan) measurement.start(time, hasPractice);
   };
   const toggleTask = (id: string) => training.update(current => {
     if (!current.plan || !activePlan || current.plan.createdAt !== activePlan.createdAt || !current.plan.tasks.some(task => task.id === id)) return current;
@@ -462,6 +473,7 @@ function LearningPath({
           </div>
         </div>
       </div>
+      {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson}
         onComplete={completeTask} />

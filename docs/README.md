@@ -14,6 +14,7 @@
 | [Editor loading](editor-loading.md) | Language loading, recovery and bundle measurements |
 | [Product feedback](product-feedback.md) | Consent, retention and operator review |
 | [Data and privacy](data-privacy.md) | Public data explanations and launch review |
+| [First-session measurement](first-session-measurement.md) | Optional guest funnel, retention and reporting |
 | [Notifications](notifications.md) | Preferences, scheduling and email delivery |
 | [Local training backup](training-backup.md) | Private file export, preview and local restore |
 | [Topic recall checkpoints](topic-recall-checkpoints.md) | Practice recall, revisit suggestions and local data |

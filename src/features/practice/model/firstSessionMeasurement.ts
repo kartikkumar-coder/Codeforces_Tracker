@@ -1,0 +1,40 @@
+export const MEASUREMENT_CLAIM = 'cf-tracker-first-session-claimed-v1';
+export const MEASUREMENT_SESSION = 'cf-tracker-first-session-consent-v1';
+export const MEASUREMENT_WINDOW = 4 * 60 * 60 * 1000;
+
+export interface MeasurementSession {
+  token: string;
+  planCreatedAt: number;
+  phase: 'active' | 'revoking';
+  startedSent: boolean;
+  completionWanted: boolean;
+  completedSent: boolean;
+}
+export type MeasurementEvent = 'started' | 'completed' | 'revoked';
+
+export function parseMeasurementSession(raw: string | null): MeasurementSession | null {
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(raw) as Partial<MeasurementSession>;
+    if (!s || typeof s.token !== 'string' || !/^[a-f0-9]{64}$/.test(s.token)
+      || !Number.isSafeInteger(s.planCreatedAt) || s.planCreatedAt! < 0
+      || (s.phase !== 'active' && s.phase !== 'revoking') || typeof s.startedSent !== 'boolean'
+      || typeof s.completionWanted !== 'boolean' || typeof s.completedSent !== 'boolean'
+      || (s.completedSent && (!s.startedSent || !s.completionWanted))) return null;
+    return { token: s.token, planCreatedAt: s.planCreatedAt!, phase: s.phase, startedSent: s.startedSent,
+      completionWanted: s.completionWanted, completedSent: s.completedSent };
+  } catch { return null; }
+}
+
+export function newMeasurementToken(): string {
+  const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The request deliberately omits cookies, referrer and every learning/profile field. */
+export async function sendMeasurement(token: string, event: MeasurementEvent, signal: AbortSignal): Promise<number> {
+  const response = await fetch('/api/general/first-session', { method: 'POST', credentials: 'omit',
+    referrerPolicy: 'no-referrer', mode: 'same-origin', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: token, event, consent: true }) });
+  return response.status;
+}

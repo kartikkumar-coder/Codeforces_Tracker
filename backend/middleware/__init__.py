@@ -25,7 +25,7 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Feedback must never enter application request logs with client metadata.
-        if request.url.path.rstrip("/") == "/api/general/feedback":
+        if request.url.path.rstrip("/") in {"/api/general/feedback", "/api/general/first-session"}:
             return await call_next(request)
         start_time = time.time()
 
@@ -122,7 +122,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # Skip rate limiting for health checks
-        if request.url.path in self.EXEMPT_PATHS or request.url.path.rstrip("/") == "/api/general/feedback":
+        if request.url.path in self.EXEMPT_PATHS or request.url.path.rstrip("/") in {
+            "/api/general/feedback", "/api/general/first-session",
+        }:
             return await call_next(request)
 
         # The bucket is the client address alone, so a client cannot dodge the
