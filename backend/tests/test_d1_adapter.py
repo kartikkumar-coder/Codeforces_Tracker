@@ -181,6 +181,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "password_reset_limits",
         "training_sync",
         "practice_reminder_preferences",
+        "study_challenges",
     }
 
     async with d1_environment(connection) as d1:
