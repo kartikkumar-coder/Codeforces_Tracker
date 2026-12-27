@@ -45,6 +45,7 @@ const Friends = lazy(() => import('@/features/account/Friends').then(({ Friends:
 const Settings = lazy(() => import('@/features/settings/Settings').then(({ Settings: page }) => ({ default: page })));
 const Practice = lazy(() => import('@/features/practice/Practice').then(({ Practice: page }) => ({ default: page })));
 const Solve = lazy(() => import('@/features/solve/Solve').then(({ Solve: page }) => ({ default: page })));
+const ReportOffer = lazy(() => import('@/features/billing/ReportOffer').then(({ ReportOffer: component }) => ({ default: component })));
 
 
 const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends']);
@@ -686,7 +687,8 @@ function AppContent() {
       case 'settings':
         return <Settings user={currentUser} onLogout={handleLogout} onClearCache={handleClearCache} />;
       case 'pricing':
-        return <PricingPage onNavigate={handleNavigate} accountAvailable={accountAvailable} workspaceAvailable={Boolean(currentUser)} />;
+        return <PricingPage onNavigate={handleNavigate} accountAvailable={accountAvailable} workspaceAvailable={Boolean(currentUser)}
+          offer={<Suspense fallback={null}><ReportOffer /></Suspense>} />;
       case 'search':
       default:
         return searchPage;

@@ -46,6 +46,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0008_practice_reminders.sql",
     MIGRATIONS_DIR / "0009_peer_study.sql",
     MIGRATIONS_DIR / "0010_login_attempt_limits.sql",
+    MIGRATIONS_DIR / "0011_billing_reports.sql",
 )
 
 

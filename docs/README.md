@@ -6,6 +6,8 @@
 | [Deployment](deployment.md) | Cloudflare operations, migrations and rollback |
 | [Password recovery](password-recovery.md) | Recovery flow and email setup |
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
+| [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
+| [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
 | [Notifications](notifications.md) | Preferences, scheduling and email delivery |
 | [Topic recall checkpoints](topic-recall-checkpoints.md) | Practice recall, revisit suggestions and local data |
 | [Browser companion](../browser-extension/README.md) | Optional official Codeforces submissions |

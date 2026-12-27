@@ -183,6 +183,11 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "training_sync",
         "practice_reminder_preferences",
         "study_challenges",
+        "billing_checkouts",
+        "billing_purchases",
+        "billing_restrictions",
+        "billing_disputes",
+        "billing_limits",
     }
 
     async with d1_environment(connection) as d1:

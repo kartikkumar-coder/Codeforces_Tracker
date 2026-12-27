@@ -1,5 +1,8 @@
 # Practice training roadmap
 
+For the next product and commercial priorities, see the
+[product growth roadmap](docs/product-growth-roadmap.md).
+
 ## Phase 1 — Daily training (implemented)
 
 - Provide a stable daily checklist for 30, 60 or 90 minute sessions using the selected topic, level and rating.

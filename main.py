@@ -19,6 +19,7 @@ from backend.middleware import CurrentSession, require_admin, setup_middleware
 from backend.routes import auth_router, users_router, general_router
 from backend.routes.notifications import router as notifications_router
 from backend.routes.peer_study import router as peer_study_router
+from backend.routes.billing import router as billing_router
 from backend.services.peer_study import peer_study_service
 from backend.services.notifications import notification_service
 from backend.notification_job import local_notification_loop
@@ -103,6 +104,7 @@ app.include_router(general_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(peer_study_router, prefix="/api")
+app.include_router(billing_router, prefix="/api")
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent

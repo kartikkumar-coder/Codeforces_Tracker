@@ -43,7 +43,7 @@ export function PricingPage({ onNavigate, accountAvailable = false, workspaceAva
           <p>Training sync is opt-in. Diagnostic answers and insight preferences stay in this browser.</p>
           {!accountAvailable && <button type="button" className="public-action public-action--secondary" onClick={openAuthDialog}>Sign in to your account</button>}
         </section>
-        {offer && <section className="public-plan-offer" aria-label="Paid options">{offer}</section>}
+        {offer}
       </div>
     </div>
   );
