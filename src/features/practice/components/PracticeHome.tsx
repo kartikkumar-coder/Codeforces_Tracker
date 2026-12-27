@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import { Button } from '@/shared/components/ui/Button';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
@@ -13,6 +13,7 @@ interface Props {
   canStart: boolean;
   onStart: () => void;
   onLesson: (topicId: string, level: MasteryLevel) => void;
+  onComplete: (id: string) => boolean;
 }
 
 function focusTask(id?: string) {
@@ -21,10 +22,28 @@ function focusTask(id?: string) {
   element?.scrollIntoView?.({ block: 'center' });
 }
 
-export function PracticeHome({ plan, started, completed, canStart, onStart, onLesson }: Props) {
+export function PracticeHome({ plan, started, completed, canStart, onStart, onLesson, onComplete }: Props) {
   const next = started ? nextTrainingTask(plan, completed) : undefined;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useRef<string | null>(null);
+  const [error, setError] = useState('');
   const topic = PRACTICE_TOPICS.find(item => item.id === (next?.topicId ?? plan.topicId));
   const count = plan.tasks.filter(task => completed.includes(task.id)).length;
+  useEffect(() => {
+    if (focusAfter.current && focusAfter.current !== next?.id) {
+      focusAfter.current = null;
+      heading.current?.focus();
+    }
+  }, [next?.id]);
+  function complete() {
+    if (!next || next.kind === 'review') return;
+    focusAfter.current = next.id;
+    setError('');
+    if (!onComplete(next.id)) {
+      focusAfter.current = null;
+      setError('The checklist could not be confirmed. Check the current plan and browser storage.');
+    }
+  }
   const openProblem = (event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -32,7 +51,7 @@ export function PracticeHome({ plan, started, completed, canStart, onStart, onLe
   };
   return <section aria-labelledby="practice-home-title" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <p className="text-sm font-medium text-[rgb(var(--primary))]">Your next action</p>
-    <h2 id="practice-home-title" className="font-display text-2xl font-semibold text-[rgb(var(--foreground))]">
+    <h2 ref={heading} id="practice-home-title" tabIndex={-1} className="font-display text-2xl font-semibold text-[rgb(var(--foreground))]">
       {!started ? 'Start today’s session' : !next ? 'Today’s session is complete' : next.kind === 'study' ? `Study ${topic?.title ?? 'the next lesson'}`
         : next.kind === 'review' ? `Review ${next.problem?.name ?? 'a problem'}` : `Solve ${next.problem?.name ?? 'a problem'}`}
     </h2>
@@ -48,6 +67,13 @@ export function PracticeHome({ plan, started, completed, canStart, onStart, onLe
     {started && next && (next.kind === 'practice' || next.kind === 'stretch') && next.problem &&
       <a href={solvePath(next.problem.contestId, next.problem.index)} onClick={event => openProblem(event, next.problem!.contestId, next.problem!.index)}
         className="inline-flex min-h-11 items-center font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">Continue solving</a>}
+    {started && next && next.kind !== 'review' && <div className="space-y-1">
+      <Button type="button" variant="outline" onClick={complete}>
+        {next.kind === 'study' ? 'Mark study task done' : 'Mark practice task done'}
+      </Button>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">Updates the checklist only. Codeforces verdicts and mastery remain separate.</p>
+    </div>}
+    {error && <p role="alert" className="text-sm text-[rgb(var(--destructive-text))]">{error}</p>}
     {started && !next && <Button type="button" variant="outline" onClick={() => focusTask()}>Review today’s plan</Button>}
     {!started && <button type="button" className="ml-3 min-h-11 text-sm text-[rgb(var(--primary))] underline" onClick={() => onLesson(plan.topicId, plan.level)}>Open lesson</button>}
   </section>;

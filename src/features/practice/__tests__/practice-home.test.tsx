@@ -16,17 +16,18 @@ const plan: DailyPlan = { date: '2026-12-27', createdAt: 1, topicId: 'implementa
 describe('Practice home', () => {
   it('starts the saved checklist only on request and offers a lesson while loading', () => {
     const onStart = vi.fn(), onLesson = vi.fn();
-    const { rerender } = render(<PracticeHome plan={plan} started={false} completed={[]} canStart={false} onStart={onStart} onLesson={onLesson} />);
+    const onComplete = vi.fn(() => true);
+    const { rerender } = render(<PracticeHome plan={plan} started={false} completed={[]} canStart={false} onStart={onStart} onLesson={onLesson} onComplete={onComplete} />);
     expect(screen.getByRole('button', { name: 'Start today’s plan' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Open lesson' }));
     expect(onLesson).toHaveBeenCalledWith('implementation', 'foundation');
-    rerender(<PracticeHome plan={plan} started={false} completed={[]} canStart onStart={onStart} onLesson={onLesson} />);
+    rerender(<PracticeHome plan={plan} started={false} completed={[]} canStart onStart={onStart} onLesson={onLesson} onComplete={onComplete} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start today’s plan' }));
     expect(onStart).toHaveBeenCalledOnce();
   });
 
   it('resumes the first unfinished task and handles completion', () => {
-    const props = { plan, started: true, canStart: true, onStart: vi.fn(), onLesson: vi.fn() };
+    const props = { plan, started: true, canStart: true, onStart: vi.fn(), onLesson: vi.fn(), onComplete: vi.fn(() => true) };
     const { rerender } = render(<PracticeHome {...props} completed={[]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Continue lesson' }));
     expect(props.onLesson).toHaveBeenCalledWith('implementation', 'foundation');
@@ -37,5 +38,20 @@ describe('Practice home', () => {
     rerender(<PracticeHome {...props} completed={plan.tasks.map(t => t.id)} />);
     expect(screen.getByText('Today’s session is complete')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review today’s plan' })).toBeEnabled();
+  });
+
+  it('confirms checklist-only tasks, focuses the next step and reports failed saves', () => {
+    const onComplete = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const props = { plan, started: true, canStart: true, onStart: vi.fn(), onLesson: vi.fn(), onComplete };
+    const { rerender } = render(<PracticeHome {...props} completed={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark study task done' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be confirmed');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark study task done' }));
+    expect(onComplete).toHaveBeenLastCalledWith(plan.tasks[0].id);
+    rerender(<PracticeHome {...props} completed={[plan.tasks[0].id]} />);
+    expect(screen.getByRole('heading', { name: 'Review Example' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /Mark .* task done/ })).not.toBeInTheDocument();
+    rerender(<PracticeHome {...props} completed={[plan.tasks[0].id, plan.tasks[1].id]} />);
+    expect(screen.getByRole('button', { name: 'Mark practice task done' })).toBeVisible();
   });
 });

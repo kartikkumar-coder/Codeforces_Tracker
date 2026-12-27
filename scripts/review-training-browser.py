@@ -86,7 +86,7 @@ def main():
                     version: 1, minutes: 60, dismissed: [], journal: [], plan: null,
                     cards: [{problem: {contestId: 2000, index: 'A', name: 'Review fixture', rating: 1200},
                       topicId: 'implementation', source: 'manual', stage: 0,
-                      dueAt: Date.now() - 9 * 86400000, lastReviewedAt: Date.now() - 10 * 86400000, revision: 1}]
+                      dueAt: Date.now() - 2 * 86400000, lastReviewedAt: Date.now() - 10 * 86400000, revision: 1}]
                   }));
                 })();""")
                 page = context.new_page()

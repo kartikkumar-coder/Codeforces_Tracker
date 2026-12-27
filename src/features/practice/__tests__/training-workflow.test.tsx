@@ -32,6 +32,23 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('marks a daily task once without changing mastery or undoing a newer tab’s completion', async () => {
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const home = screen.getByRole('region', { name: 'Start today’s session' });
+    fireEvent.click(within(home).getByRole('button', { name: 'Start today’s plan' }));
+    const mark = screen.getByRole('button', { name: 'Mark study task done' });
+    const snapshot = read();
+    const task = snapshot.plan!.tasks[0];
+    storage.set(key, JSON.stringify({ ...snapshot, plan: { ...snapshot.plan, done: [task.id] } }));
+    fireEvent.click(mark);
+    expect(read().plan?.done).toEqual([task.id]);
+    expect(read().plan?.target).toBe(1700);
+    expect(changeTarget).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be confirmed');
+  });
+
   it('opens an explicitly linked topic without changing the saved difficulty', async () => {
     const targetChange = vi.fn();
     window.history.replaceState({}, '', '/practice?topic=prefix-sums&source=lesson');

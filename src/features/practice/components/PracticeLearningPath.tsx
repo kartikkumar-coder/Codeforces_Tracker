@@ -422,6 +422,18 @@ function LearningPath({
     return { ...current, plan: { ...current.plan, done: current.plan.done.includes(id)
       ? current.plan.done.filter(item => item !== id) : [...current.plan.done, id] } };
   });
+  const completeTask = (id: string) => {
+    let applied = false;
+    const saved = training.update(current => {
+      const currentPlan = current.plan;
+      const task = currentPlan?.tasks.find(item => item.id === id);
+      if (!currentPlan || !activePlan || currentPlan.createdAt !== activePlan.createdAt || currentPlan.date !== activePlan.date
+        || !task || task.kind === 'review' || currentPlan.done.includes(id)) return current;
+      applied = true;
+      return { ...current, plan: { ...currentPlan, done: [...currentPlan.done, id] } };
+    }, true);
+    return applied && saved;
+  };
   const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
     updateTopicRequest(topicId);
     setPreferences(current => ({ ...current, selectedTopic: topicId }));
@@ -451,7 +463,8 @@ function LearningPath({
         </div>
       </div>
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
+        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson}
+        onComplete={completeTask} />
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
         onLesson={openLesson} onGrade={grade} />
