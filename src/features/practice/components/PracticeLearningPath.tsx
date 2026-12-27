@@ -263,6 +263,9 @@ function LearningPath({
   const measurementEligible = accountId === null && !handle && !hasProfile;
   const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
     !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
+  const canStartFull = !problemsLoading && !problemsFailed && !submissionsLoading && dailySuggestions.length > 0;
+  const lessonOnlyAvailable = !activePlan && !problemsLoading && !submissionsLoading && (problemsFailed || !dailySuggestions.length);
+  const canUpgrade = !!activePlan && canStartFull && !activePlan.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
   const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0
@@ -407,13 +410,15 @@ function LearningPath({
   };
   const removeReview = (key: string) => training.update(current => ({ ...current,
     cards: current.cards.filter(card => reviewKey(card.problem) !== key), dismissed: [...new Set([...current.dismissed, key])] }));
-  const startPlan = () => {
+  const startPlan = (lessonOnly: boolean) => {
     const time = Date.now();
     setNow(time);
     let hasPractice = false;
     const saved = training.update(current => {
+      const currentPlan = current.plan?.date === localDay(time) ? current.plan : null;
+      if ((currentPlan?.createdAt ?? null) !== (activePlan?.createdAt ?? null)) return current;
       const next = buildDailyPlan({ topicId: topic.id, level, target: planTarget,
-        minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards });
+        minutes: current.minutes, now: time, suggestions: lessonOnly ? [] : dailySuggestions, cards: lessonOnly ? [] : current.cards });
       hasPractice = next.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
       return { ...current, plan: next };
     });
@@ -470,8 +475,11 @@ function LearningPath({
       </div>}
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson}
-        onComplete={completeTask} />
+        canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}
+        lessonOnlyAvailable={lessonOnlyAvailable} canUpgrade={canUpgrade} onStartLessonOnly={() => startPlan(true)}
+        blockedReason={lessonOnlyAvailable ? problemsFailed
+          ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
+          : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
         onLesson={openLesson} onGrade={grade} />
@@ -481,10 +489,10 @@ function LearningPath({
             onOpen={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
         </Suspense>
       </AsyncErrorBoundary>
-      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
+      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged || canUpgrade} minutes={training.state.minutes}
+        canStart={canStartFull} cards={training.state.cards} now={now}
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
-        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
+        onStart={() => startPlan(false)} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
         problems={problems} submissions={submissions} onSchedule={scheduleReview} />
       <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
         submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}

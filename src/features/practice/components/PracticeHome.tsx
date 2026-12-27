@@ -11,6 +11,10 @@ interface Props {
   started: boolean;
   completed: readonly string[];
   canStart: boolean;
+  lessonOnlyAvailable?: boolean;
+  canUpgrade?: boolean;
+  blockedReason?: string;
+  onStartLessonOnly?: () => void;
   onStart: () => void;
   onLesson: (topicId: string, level: MasteryLevel) => void;
   onComplete: (id: string) => boolean;
@@ -22,7 +26,7 @@ function focusTask(id?: string) {
   element?.scrollIntoView?.({ block: 'center' });
 }
 
-export function PracticeHome({ plan, started, completed, canStart, onStart, onLesson, onComplete }: Props) {
+export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
   const next = started ? nextTrainingTask(plan, completed) : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfter = useRef<string | null>(null);
@@ -61,7 +65,11 @@ export function PracticeHome({ plan, started, completed, canStart, onStart, onLe
     </p>
     {next && <p className="text-sm">{next.reason}</p>}
     {!started && <Button type="button" disabled={!canStart} onClick={onStart}>Start today’s plan</Button>}
-    {!started && !canStart && <p role="status" className="text-sm">Waiting for practice data. You can still open the lesson.</p>}
+    {!started && !canStart && <p role="status" className="text-sm">{blockedReason ?? 'Waiting for practice data. You can still open the lesson.'}</p>}
+    {!started && lessonOnlyAvailable && onStartLessonOnly && <div className="space-y-1">
+      <Button type="button" variant="outline" onClick={onStartLessonOnly}>Start lesson-only session</Button>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">This checklist contains the lesson only. You can rebuild it when problems are available.</p>
+    </div>}
     {started && next?.kind === 'study' && <Button type="button" onClick={() => onLesson(next.topicId, next.level)}>Continue lesson</Button>}
     {started && next?.kind === 'review' && <Button type="button" onClick={() => focusTask(next.id)}>Continue review</Button>}
     {started && next && (next.kind === 'practice' || next.kind === 'stretch') && next.problem &&
@@ -74,6 +82,10 @@ export function PracticeHome({ plan, started, completed, canStart, onStart, onLe
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Updates the checklist only. Codeforces verdicts and mastery remain separate.</p>
     </div>}
     {error && <p role="alert" className="text-sm text-[rgb(var(--destructive-text))]">{error}</p>}
+    {started && canUpgrade && <div className="space-y-1">
+      <p className="text-sm">Matching problems are available. Rebuilding replaces the current checklist.</p>
+      <Button type="button" variant="outline" onClick={() => focusTask()}>Review plan options</Button>
+    </div>}
     {started && !next && <Button type="button" variant="outline" onClick={() => focusTask()}>Review today’s plan</Button>}
     {!started && <button type="button" className="ml-3 min-h-11 text-sm text-[rgb(var(--primary))] underline" onClick={() => onLesson(plan.topicId, plan.level)}>Open lesson</button>}
   </section>;

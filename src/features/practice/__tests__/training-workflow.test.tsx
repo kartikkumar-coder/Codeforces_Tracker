@@ -227,6 +227,25 @@ describe('training workflow', () => {
     expect(screen.getByLabelText('Session length')).toHaveValue('90');
   });
 
+  it('offers an explicit lesson-only fallback and upgrades only after confirmation', async () => {
+    vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
+    render(<Practice {...props} />);
+    const retry = await screen.findByRole('button', { name: 'Retry problems' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start lesson-only session' }));
+    expect(read().plan?.tasks.map(task => task.kind)).toEqual(['study']);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark study task done' }));
+    const original = read().plan!;
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: 'Review plan options' });
+    expect(read().plan).toEqual(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Review plan options' }));
+    expect(screen.getByRole('heading', { name: 'Today’s training plan' })).toHaveFocus();
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Rebuild today’s plan' }));
+    expect(read().plan).toEqual(original);
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Confirm rebuild' }));
+    expect(read().plan?.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch')).toBe(true);
+  });
+
   it('recovers from a failed problem set without starting an incomplete plan', async () => {
     vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
     render(<Practice {...props} />);

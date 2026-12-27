@@ -38,6 +38,7 @@ def main():
     thread.start()
     origin = f"http://127.0.0.1:{server.server_port}"
     writes = []
+    problems_unavailable = False
     problems = [
         {"contestId": 2100 + i, "index": "A", "name": f"Exercise {rating}",
          "type": "PROGRAMMING", "rating": rating, "tags": ["implementation"]}
@@ -57,7 +58,10 @@ def main():
             if url.path == "/api/auth/me":
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
             elif url.path == "/api/general/problems":
-                route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
+                if problems_unavailable:
+                    route.fulfill(status=503, json={"detail": "Fixture unavailable"})
+                else:
+                    route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
             elif url.path == "/api/general/contests":
                 route.fulfill(json={"success": True, "data": [{"id": 2100, "name": "Fixture Round", "type": "CF",
                     "phase": "FINISHED", "frozen": False, "duration_seconds": 7200, "start_time_seconds": 1000,
@@ -283,6 +287,33 @@ def main():
                 assert not errors, errors
                 print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, local backup, reload, focus, reduced motion, width")
                 context.close()
+            problems_unavailable = True
+            context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce", service_workers="block")
+            context.route("**/*", route_request)
+            page = context.new_page()
+            page.goto(origin + "/practice", wait_until="domcontentloaded")
+            retry = page.get_by_role("button", name="Retry problems")
+            expect(retry).to_be_visible(timeout=30000)
+            page.get_by_role("button", name="Start lesson-only session").focus()
+            page.keyboard.press("Enter")
+            page.get_by_role("button", name="Mark study task done").click()
+            problems_unavailable = False
+            retry.click()
+            review = page.get_by_role("button", name="Review plan options")
+            expect(review).to_be_visible(timeout=30000)
+            review.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("heading", name="Today’s training plan")).to_be_focused()
+            plan = page.get_by_role("region", name="Today’s training plan")
+            plan.get_by_role("button", name="Rebuild today’s plan").click()
+            plan.get_by_role("button", name="Cancel").click()
+            expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
+            plan.get_by_role("button", name="Rebuild today’s plan").click()
+            plan.get_by_role("button", name="Confirm rebuild").click()
+            expect(page.get_by_role("link", name="Continue solving")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            context.close()
+            print("PASS offline lesson, retry, explicit rebuild and keyboard focus")
             browser.close()
         assert not writes, writes
         print("PASS no API writes")
