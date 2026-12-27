@@ -598,6 +598,7 @@ function LearningPath({
           target={levelTarget}
           problems={problems}
           submissions={submissions}
+          historyIncomplete={canLoadOlder || historyStale}
           queued={queued}
           records={preferences.practiced}
           canSave={accountId !== null}
