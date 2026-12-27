@@ -51,6 +51,22 @@ checkout while preserving access and webhook processing. Keep the matching
 configuration available for existing purchases and outstanding webhooks.
 Test-mode purchases never unlock live-mode access.
 
+For a local environment whose variables are already set, the offline checker
+uses the same configuration validation as the application and prints no values.
+It makes no network requests and does not inspect Worker secrets.
+
+~~~powershell
+python scripts/check-billing-readiness.py
+python scripts/check-billing-readiness.py --require test
+~~~
+
+The second command exits unsuccessfully unless checkout is enabled with valid
+test-mode settings. `--require configured` checks configuration while checkout
+may remain disabled. `--require live` checks the enabled live configuration and
+should only be used in the intended environment. A passing result cannot verify
+that credentials belong together, the origin is reachable or webhooks arrive.
+Use the sandbox verification below for those checks.
+
 Apply migration `0011_billing_reports.sql` through the normal migration process
 before enabling the route in a release. The app initializes the same schema
 for local SQLite. The repository's CI deployment workflow applies D1 migrations
