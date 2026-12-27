@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, LoaderCircle, Play, Plus, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { Badge } from '@/shared/components/ui/Badge';
 import { SolutionEditor } from '@/features/solve/components/SolutionEditor';
 import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
+import { TestCaseCoach } from '@/features/solve/components/TestCaseCoach';
 import { LanguageStudy } from '@/features/solve/components/LanguageStudy';
 import { diagnosticHint, LANGUAGE_NOTES, SOLUTION_LANGUAGES, starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
 import { hasPendingLocalRecord, readLocalRecord, retryPendingLocalRecords, subscribeLocalRecordStatus, writeLocalRecord } from '@/features/solve/model/localRecords';
@@ -104,6 +105,17 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
+  const testFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!testFocus.current) return;
+    document.getElementById('custom-input-' + testFocus.current)?.focus();
+    testFocus.current = null;
+  }, [customTests]);
+  const addGuidedTest = () => {
+    const id = crypto.randomUUID();
+    testFocus.current = id;
+    setCustomTests(current => [...current, { id, input: '', expected: '' }]);
+  };
   const [results, setResults] = useState<LocalTestResult[]>([]);
   const [runnerMessage, setRunnerMessage] = useState('');
   const [runnerError, setRunnerError] = useState('');
@@ -155,7 +167,11 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
     return () => window.removeEventListener('message', receiveStatus);
   }, [onRefreshSubmissions]);
 
-  useEffect(() => () => abortRunRef.current?.abort(), []);
+  useEffect(() => () => {
+    const active = abortRunRef.current;
+    abortRunRef.current = null;
+    active?.abort();
+  }, []);
 
   useEffect(() => {
     const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
@@ -170,6 +186,25 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   }, [customTests, target]);
 
   const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
+
+  // Results belong to the exact source, language and test cases that were run.
+  useLayoutEffect(() => {
+    const active = abortRunRef.current;
+    abortRunRef.current = null;
+    active?.abort();
+    setIsRunning(false);
+    setResults([]);
+    setRunnerError('');
+    setRunnerMessage(active ? 'Run stopped because the solution or tests changed.' : '');
+  }, [language, source, cases]);
+
+  const stopRun = () => {
+    const active = abortRunRef.current;
+    abortRunRef.current = null;
+    active?.abort();
+    setIsRunning(false);
+    setRunnerMessage('Run stopped.');
+  };
 
   const changeLanguage = (value: string) => {
     if (!LANGUAGE_OPTIONS.some((item) => item.value === value)) return;
@@ -195,12 +230,16 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
     setRunnerMessage('Starting the browser runtime…');
     setResults([]);
     try {
-      const runResults = await runLocalTests(language, source, cases, setRunnerMessage, controller.signal);
+      const runResults = await runLocalTests(language, source, cases, message => {
+        if (abortRunRef.current === controller) setRunnerMessage(message);
+      }, controller.signal);
+      if (abortRunRef.current !== controller) return;
       setResults(runResults);
       const passed = runResults.filter((result) => result.verdict === 'passed').length;
       const outputOnly = runResults.filter((result) => result.verdict === 'ran').length;
       setRunnerMessage(`${passed} passed${outputOnly ? ` · ${outputOnly} ran without expected output` : ''}.`);
     } catch (error) {
+      if (abortRunRef.current !== controller) return;
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         const message = error instanceof Error ? error.message : 'The browser runtime failed.';
         const hint = diagnosticHint(language, message);
@@ -208,8 +247,10 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
       }
       setRunnerMessage('');
     } finally {
-      if (abortRunRef.current === controller) abortRunRef.current = null;
-      setIsRunning(false);
+      if (abortRunRef.current === controller) {
+        abortRunRef.current = null;
+        setIsRunning(false);
+      }
     }
   };
 
@@ -319,7 +360,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                     <p className="text-xs text-[rgb(var(--muted-foreground))]">Local draft</p>
                     <div className="flex flex-wrap gap-2">
                       {isRunning
-                        ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={() => abortRunRef.current?.abort()}>Stop run</Button>
+                        ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={stopRun}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
                       <Button type="button" variant="outline" size="sm" disabled={!handle || isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
                         {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
@@ -378,11 +419,12 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                       </button>
                     </div>
                   ))}
+                  <TestCaseCoach onAddTest={addGuidedTest} />
                   {customTests.map((test, index) => (
                     <div key={test.id} className="rounded-xl border border-dashed border-[rgb(var(--card-border))] p-3">
                       <div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-medium text-[rgb(var(--foreground))]">Custom test {index + 1}</p>{customTests.length > 1 && <button type="button" aria-label={`Remove custom test ${index + 1}`} className="rounded p-1 text-[rgb(var(--muted-foreground))] hover:text-[rgb(var(--destructive-text))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]" onClick={() => setCustomTests((current) => current.filter((item) => item.id !== test.id))}><Trash2 className="size-4" aria-hidden="true" /></button>}</div>
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="text-xs text-[rgb(var(--muted-foreground))]">Input<textarea value={test.input} onChange={(event) => changeCustomTest(test.id, 'input', event.target.value)} placeholder="Paste custom input" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
+                        <label className="text-xs text-[rgb(var(--muted-foreground))]">Input<textarea id={'custom-input-' + test.id} value={test.input} onChange={(event) => changeCustomTest(test.id, 'input', event.target.value)} placeholder="Paste custom input" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
                         <label className="text-xs text-[rgb(var(--muted-foreground))]">Expected output<textarea value={test.expected} onChange={(event) => changeCustomTest(test.id, 'expected', event.target.value)} placeholder="Optional expected output" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
                       </div>
                     </div>
