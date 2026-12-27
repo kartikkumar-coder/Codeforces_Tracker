@@ -24,6 +24,9 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         self.settings = get_settings()
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        # Feedback must never enter application request logs with client metadata.
+        if request.url.path.rstrip("/") == "/api/general/feedback":
+            return await call_next(request)
         start_time = time.time()
 
         # Log request
@@ -83,7 +86,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     # The routers are mounted under "/api" (main.py), so the health check
     # answers at "/api/general/health"; "/health" is the app-level copy.
-    EXEMPT_PATHS = frozenset({"/health", "/api/general/health"})
+    # Feedback has its own local and shared limits, without logging client addresses.
+    EXEMPT_PATHS = frozenset({"/health", "/api/general/health", "/api/general/feedback"})
 
     # Cloudflare overwrites this header at the edge, so it is the only address
     # that can be trusted here. A client-supplied "X-Forwarded-For" chain is
@@ -118,7 +122,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # Skip rate limiting for health checks
-        if request.url.path in self.EXEMPT_PATHS:
+        if request.url.path in self.EXEMPT_PATHS or request.url.path.rstrip("/") == "/api/general/feedback":
             return await call_next(request)
 
         # The bucket is the client address alone, so a client cannot dodge the

@@ -16,8 +16,10 @@ from backend.models import (
 )
 from backend.config import get_settings
 from backend.services.problem_statement import ProblemStatementError, get_problem_statement
+from backend.routes.feedback import router as feedback_router
 
 router = APIRouter(prefix="/general", tags=["general"])
+router.include_router(feedback_router)
 
 
 def _apply_cache_headers(response: Response) -> None:

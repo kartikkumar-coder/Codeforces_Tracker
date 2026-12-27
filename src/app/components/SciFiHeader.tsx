@@ -3,6 +3,7 @@ import { Activity, BarChart3, CalendarDays, ChevronRight, CircleDollarSign, Clip
 import { AccountControl } from '@/features/account/components/AccountControl';
 import { AppearanceTrigger } from '@/features/appearance/components/AppearanceTrigger';
 import { NotificationCenter } from '@/features/notifications/components/NotificationCenter';
+import { FeedbackControl } from '@/features/feedback/FeedbackControl';
 import { Avatar } from '@/shared/components/ui/Avatar';
 import type { CFUser } from '@/shared/types';
 
@@ -174,6 +175,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
               <button type="submit" className="sr-only">Search</button>
             </form>
             <AppearanceTrigger />
+            <FeedbackControl />
             <NotificationCenter />
             <AccountControl />
           </div>
