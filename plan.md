@@ -104,9 +104,11 @@ Add voluntary challenges and shareable goals with explicit access controls and p
 
 See the [Phase 14 guide](docs/phase-14-peer-study.md).
 
-## Phase 15 — Reliability and performance (planned)
+## Phase 15 — Reliability and performance (implemented)
 
 Measure and improve loading, recovery, accessibility and security across the learning flows.
+
+See the [Phase 15 guide](docs/phase-15-platform-quality.md).
 
 ## Verification and release
 

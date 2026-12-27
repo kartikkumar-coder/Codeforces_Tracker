@@ -114,6 +114,31 @@ describe('in-site problem solver', () => {
     expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(1 + 2)');
   });
 
+  it('keeps drafts across language switches when storage fails and retries saving', async () => {
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    const save = vi.mocked(localStorage.setItem).getMockImplementation();
+    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('Storage full'); });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'int answer = 42;' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Browser storage is unavailable');
+    const beforeReload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(beforeReload);
+    expect(beforeReload.defaultPrevented).toBe(true);
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'python3' } });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'print(42)' } });
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'cpp17' } });
+    expect(screen.getByLabelText('Solution code')).toHaveValue('int answer = 42;');
+    vi.mocked(localStorage.setItem).mockImplementation(save!);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry saving locally' }));
+    expect(screen.queryByText('Browser storage is unavailable.', { exact: false })).not.toBeInTheDocument();
+    const afterReload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(afterReload);
+    expect(afterReload.defaultPrevented).toBe(false);
+    const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) ?? '{}') as Record<string, string>;
+    expect(drafts[JSON.stringify(['1801-A', 'cpp17'])]).toBe('int answer = 42;');
+    expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(42)');
+  });
+
   it('passes public sample cases to the in-browser runner', async () => {
     const run = vi.spyOn(runner, 'runLocalTests').mockResolvedValue([]);
     renderSolve();

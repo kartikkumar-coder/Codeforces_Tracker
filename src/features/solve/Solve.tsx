@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CircleAlert, Code2, ExternalLink, LoaderCircle, Play, Plus, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
@@ -8,6 +8,7 @@ import { SolutionEditor } from '@/features/solve/components/SolutionEditor';
 import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
 import { LanguageStudy } from '@/features/solve/components/LanguageStudy';
 import { diagnosticHint, LANGUAGE_NOTES, SOLUTION_LANGUAGES, starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
+import { hasPendingLocalRecord, readLocalRecord, retryPendingLocalRecords, subscribeLocalRecordStatus, writeLocalRecord } from '@/features/solve/model/localRecords';
 import { cfApi } from '@/shared/api/api';
 import { ApiError } from '@/shared/api/apiError';
 import { fetchProblemStatementFromReader } from '@/features/solve/model/statementReader';
@@ -44,12 +45,7 @@ function draftKey(target: SolveTarget, language: SolutionLanguage): string {
 }
 
 function readStorageRecord(key: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? '{}');
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
+  return readLocalRecord(key);
 }
 
 function readDraft(target: SolveTarget, language: SolutionLanguage): string {
@@ -104,6 +100,7 @@ async function loadProblemStatement(target: SolveTarget) {
 }
 
 export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmissions }: SolveProps) {
+  const hasUnsavedLocalChanges = useSyncExternalStore(subscribeLocalRecordStatus, hasPendingLocalRecord, hasPendingLocalRecord);
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
@@ -163,21 +160,13 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   useEffect(() => {
     const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
     drafts[draftKey(target, language)] = source;
-    try {
-      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts));
-    } catch {
-      // The draft remains usable in memory even when browser storage is full or blocked.
-    }
+    writeLocalRecord(DRAFT_STORAGE_KEY, drafts);
   }, [language, source, target]);
 
   useEffect(() => {
     const allTests = readStorageRecord(CUSTOM_TEST_STORAGE_KEY);
     allTests[problemId(target)] = customTests;
-    try {
-      window.localStorage.setItem(CUSTOM_TEST_STORAGE_KEY, JSON.stringify(allTests));
-    } catch {
-      // Custom tests remain usable in memory when browser storage is unavailable.
-    }
+    writeLocalRecord(CUSTOM_TEST_STORAGE_KEY, allTests);
   }, [customTests, target]);
 
   const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
@@ -339,6 +328,10 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                   </div>
                   <SolutionEditor language={language} value={source} onChange={setSource} />
                   <LanguageStudy key={language + ':' + problemId(target)} target={target} language={language} />
+                  {hasUnsavedLocalChanges && <div role="alert" className="space-y-1 text-sm text-[rgb(var(--destructive))]">
+                    <p>Browser storage is unavailable. Drafts and tests are held in this tab until saving succeeds.</p>
+                    <button type="button" className="underline" onClick={retryPendingLocalRecords}>Retry saving locally</button>
+                  </div>}
                   {!handle && <p className="text-xs text-[rgb(var(--muted-foreground))]">
                     Local editing and tests work as a guest.{' '}
                     <button type="button" onClick={() => requestNavigation('search')} className="text-[rgb(var(--primary))] underline">Connect a profile to submit</button>
