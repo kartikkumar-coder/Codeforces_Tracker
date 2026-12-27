@@ -62,7 +62,7 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
   return <div className="space-y-5">
     <section aria-labelledby="daily-training-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h2 id="daily-training-title" className="font-display text-2xl font-semibold text-[rgb(var(--foreground))]">Today’s training plan</h2>
+        <div><h2 id="daily-training-title" tabIndex={-1} className="font-display text-2xl font-semibold text-[rgb(var(--foreground))]">Today’s training plan</h2>
           <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">A focused session for your selected topic and difficulty.</p></div>
         <label className="text-sm font-medium">Session length
           <select value={minutes} onChange={event => onMinutes(Number(event.target.value) as TrainingMinutes)}
@@ -79,7 +79,7 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
       <ol className="space-y-3">{plan.tasks.map(task => {
         const done = completed.includes(task.id);
         const card = task.kind === 'review' && task.problem ? cards.find(item => reviewKey(item.problem) === reviewKey(task.problem!)) : undefined;
-        return <li key={task.id} className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
+        return <li key={task.id} id={'training-task-' + task.id} tabIndex={-1} className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
           <p className="text-sm font-semibold capitalize text-[rgb(var(--foreground))]">{task.kind} · {task.minutes} min{started && done ? ' · Complete' : ''}</p>
           {task.problem && <ProblemLink problem={task.problem} />}
           <p className="text-sm text-[rgb(var(--muted-foreground))]">{task.reason}</p>

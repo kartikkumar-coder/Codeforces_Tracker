@@ -6,6 +6,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
 import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPanel';
 import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
+import { PracticeHome } from '@/features/practice/components/PracticeHome';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { createReview, gradeReview, reviewKey, type ReviewGrade, type ReviewProblem, type ReviewSource } from '@/features/practice/model/reviewScheduler';
@@ -381,6 +382,14 @@ function LearningPath({
           </div>
         </div>
       </div>
+      <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
+        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
+      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
+        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
+        completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
+        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview} />
+      <details className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
+      <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
       <ProgressInsightsPanel storageKey={trainingKey + ':insights-v1'} now={now} submissions={submissions}
@@ -403,6 +412,7 @@ function LearningPath({
         onLog={(problem, topicId) => beginJournal(problem, topicId)} />
       <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
         availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
+      </details>
       {goals.error && <p role="alert" className="text-sm">{goals.error}</p>}
       {adaptivePreference.error && <p role="alert" className="text-sm">{adaptivePreference.error}</p>}
       {training.error && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--warning))]/40 p-4 text-sm">
@@ -427,10 +437,6 @@ function LearningPath({
         {submissionsLoading ? 'Loading profile history. Training suggestions may change.' : 'Profile history is unavailable. Suggestions may include previously solved problems.'}{' '}
         {!submissionsLoading && onRetryHistory && <button type="button" className="underline text-[rgb(var(--primary))]" onClick={onRetryHistory}>Retry history</button>}
       </p>}
-      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
-        completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
-        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview} />
       <TrainingJournal entries={training.state.journal} draft={draft} error={journalError} onBegin={() => beginJournal()}
         onDraft={next => {
           if (!next) { draftBaseline.current = null; setJournalError(null); }
