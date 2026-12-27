@@ -112,7 +112,11 @@ def test_sqlite_and_d1_parity(tmp_path: Path) -> None:
     assert native["clear_goal"] == {"state": {**state(), "goal": None}, "revision": 7}
     assert native["old_client"] == {"state": {**state(minutes=30, reviewHistory=review_history()), "goal": None}, "revision": 9}
     assert native["reset_history"] == {"state": {**state(reviewHistory=review_history(events=[])), "goal": None}, "revision": 10}
-    assert native["legacy_pause"]["state"]["training"]["cards"][0]["pausedAt"] == 120
+    legacy_pause = native["legacy_pause"]
+    assert isinstance(legacy_pause, dict)
+    legacy_state = legacy_pause["state"]
+    assert isinstance(legacy_state, dict)
+    assert legacy_state["training"]["cards"][0]["pausedAt"] == 120
 
 
 @pytest.mark.parametrize("invalid", [None, {"since": -1, "events": []}, review_history(events=[{}]),
