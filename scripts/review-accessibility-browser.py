@@ -1,0 +1,172 @@
+"""Run axe against local public, pricing, Practice and Solve fixtures."""
+
+import argparse
+import os
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not Path(self.translate_path(self.path)).is_file():
+            self.path = "/index.html"
+        super().do_GET()
+
+    def log_message(self, _format, *_args):
+        pass
+
+
+@contextmanager
+def serve(dist: Path):
+    if not (dist / "index.html").is_file():
+        raise ValueError("Build the frontend first.")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=str(dist.resolve())))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def review(browser, origin: str, axe: Path) -> list[str]:
+    failures = []
+    writes = []
+
+    def route_request(route):
+        request = route.request
+        path = urlparse(request.url).path
+        if not request.url.startswith(origin + "/"):
+            route.abort()
+        elif path.startswith("/api/"):
+            if request.method != "GET":
+                writes.append(request.method + " " + path)
+                route.abort()
+            elif path == "/api/auth/me":
+                route.fulfill(status=401, json={"detail": "Anonymous fixture"})
+            elif path == "/api/general/health":
+                route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
+            elif path == "/api/general/problems":
+                route.fulfill(json={"success": True, "data": {"problems": [], "problemStatistics": []}})
+            elif path == "/api/general/problems/1801/A/statement":
+                route.fulfill(json={"success": True, "data": {
+                    "contest_id": 1801, "index": "A", "name": "Fixture problem",
+                    "statement_html": "<p>Read two integers.</p>",
+                    "samples": [{"input": "1 2\n", "output": "3\n"}],
+                    "source_url": "https://codeforces.com/problemset/problem/1801/A",
+                }})
+            else:
+                route.fulfill(json={"success": True, "data": []})
+        else:
+            route.continue_()
+
+    def scan(page, label):
+        if not page.evaluate("typeof window.axe !== 'undefined'"):
+            page.add_script_tag(path=str(axe))
+        result = page.evaluate("""async () => await axe.run(document, {
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }
+        })""")
+        for violation in result["violations"]:
+            targets = [str(node["target"]) for node in violation["nodes"]]
+            print(f"{label}: {violation['impact']} {violation['id']} {targets}")
+            if violation["impact"] in ["critical", "serious"]:
+                failures.append(f"{label}: {violation['id']}")
+        print(f"CHECK {label}: {len(result['violations'])} rules with violations")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), label
+
+    for width, height in [(1280, 900), (390, 844)]:
+        for theme in ["light", "dark"]:
+            context = browser.new_context(viewport={"width": width, "height": height},
+                                          reduced_motion="reduce", service_workers="block")
+            context.add_init_script(f"localStorage.setItem('theme', '{theme}');")
+            context.route("**/*", route_request)
+            page = context.new_page()
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            for path, ready in [
+                ("/", "Build a better practice routine."),
+                ("/pricing", "Simple pricing"),
+                ("/practice", "Practice"),
+                ("/solve/1801/A", "Fixture problem"),
+            ]:
+                page.goto(origin + path, wait_until="networkidle")
+                expect(page.get_by_role("heading", name=ready, exact=True)).to_be_visible()
+                label = f"{path} {theme} {width}"
+                scan(page, label)
+                if path == "/pricing":
+                    opener = page.get_by_role("region", name="When you need an account").get_by_role("button", name="Sign in to your account")
+                    opener.focus()
+                    page.keyboard.press("Enter")
+                    dialog = page.get_by_role("dialog")
+                    expect(dialog.get_by_label("Email")).to_be_focused()
+                    scan(page, label + " sign-in")
+                    sign_in_tab = dialog.get_by_role("tab", name="Sign in")
+                    sign_in_tab.focus()
+                    page.keyboard.press("ArrowRight")
+                    expect(dialog.get_by_role("tab", name="Sign up")).to_be_focused()
+                    expect(dialog.get_by_role("tabpanel", name="Sign up")).to_be_visible()
+                    scan(page, label + " sign-up")
+                    page.keyboard.press("Home")
+                    expect(sign_in_tab).to_be_focused()
+                    forgot = dialog.get_by_role("button", name="Forgot password?")
+                    forgot.focus()
+                    page.keyboard.press("Tab")
+                    expect(dialog.get_by_role("button", name="Close account dialog")).to_be_focused()
+                    page.keyboard.press("Shift+Tab")
+                    expect(forgot).to_be_focused()
+                    page.keyboard.press("Enter")
+                    recovery = page.get_by_role("dialog", name="Reset your password")
+                    expect(recovery.get_by_label("Email")).to_be_focused()
+                    scan(page, label + " recovery")
+                    page.keyboard.press("Escape")
+                    expect(opener).to_be_focused()
+                elif path == "/practice":
+                    page.get_by_label("Choose a topic").select_option("graphs")
+                    expect(page.get_by_role("region", name="Study guide")).to_be_visible()
+                    scan(page, label + " graphs")
+                elif path.startswith("/solve/"):
+                    page.get_by_label("Solution code editor").focus()
+                    page.keyboard.press("Escape")
+                    page.keyboard.press("Tab")
+                    expect(page.get_by_label("Solution code editor")).not_to_be_focused()
+            assert not errors, errors
+            context.close()
+    assert not writes, writes
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", default="dist")
+    parser.add_argument("--axe", default="node_modules/axe-core/axe.min.js")
+    parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
+    parser.add_argument("--report-only", action="store_true")
+    args = parser.parse_args()
+    axe = Path(args.axe).resolve()
+    if not axe.is_file():
+        parser.error("Install the project dependencies or supply --axe.")
+    chrome = args.chrome
+    if not chrome and os.name == "nt":
+        candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+        chrome = str(candidate) if candidate.exists() else None
+    with sync_playwright() as playwright, serve(Path(args.dist)) as origin:
+        browser = playwright.chromium.launch(headless=True, executable_path=chrome)
+        try:
+            failures = review(browser, origin, axe)
+        finally:
+            browser.close()
+    print("PASS external requests blocked and no API writes")
+    if failures and not args.report_only:
+        raise SystemExit("Serious or critical violations: " + ", ".join(failures))
+
+
+if __name__ == "__main__":
+    main()

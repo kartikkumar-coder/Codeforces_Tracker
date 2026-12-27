@@ -43,6 +43,46 @@ beforeEach(() => {
 });
 
 describe('the sign-in and sign-up view', () => {
+  it('contains keyboard focus, supports arrow-key tabs, and restores the opener on Escape', () => {
+    render(<><button type="button" onClick={openAuthDialog}>Open account</button><AuthDialog /></>);
+    const opener = screen.getByRole('button', { name: 'Open account' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    const close = screen.getByRole('button', { name: 'Close account dialog' });
+    const forgot = screen.getByRole('button', { name: 'Forgot password?' });
+    forgot.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(forgot).toHaveFocus();
+    const signIn = screen.getByRole('tab', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'typed password' } });
+    signIn.focus();
+    fireEvent.keyDown(signIn, { key: 'Home' });
+    fireEvent.click(signIn);
+    expect(screen.getByLabelText(/Password/)).toHaveValue('typed password');
+    fireEvent.keyDown(signIn, { key: 'ArrowRight' });
+    const signUp = screen.getByRole('tab', { name: 'Sign up' });
+    expect(signUp).toHaveFocus();
+    expect(signUp).toHaveAttribute('aria-selected', 'true');
+    expect(signIn).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: 'Sign up' })).toBeVisible();
+    fireEvent.keyDown(signUp, { key: 'Home' });
+    expect(signIn).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('moves focus to the email field when entering and leaving recovery', () => {
+    openDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+  });
+
   it('opens sign-in from the recovery return link and removes the flag', async () => {
     window.history.replaceState(null, '', '/?signin=1');
     render(<AuthDialog />);
