@@ -17,7 +17,7 @@ from backend.models import CFContest, CFRatingChange, CFSubmission
 from backend.services.notifications import NotificationPreferences, NotificationService
 from backend.services.practice_reminders import practice_reminder_key
 from backend.storage import SqliteDatabase
-from d1_fakes import d1_environment, migrated_connection
+from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from friend_api_fakes import FriendEnv, account_id, signed_in_client
 
 
@@ -120,6 +120,7 @@ def test_email_requires_configuration_verification_and_opt_in(
 @pytest.mark.anyio
 async def test_notification_storage_matches_d1(tmp_path: Path) -> None:
     async def exercise(service: NotificationService) -> tuple[object, ...]:
+        await seed_accounts(service.database, "a", "b")
         prefs = NotificationPreferences(
             handle="tourist", practice_reminder=True, time_zone="America/New_York", practice_hour=17,
             quiet_start=21, quiet_end=8,

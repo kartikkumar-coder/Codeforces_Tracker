@@ -11,7 +11,7 @@ import pytest
 
 from backend.services.account_data import AccountDataService, PracticeItem
 from backend.storage import D1Database, SqliteDatabase
-from backend.tests.d1_fakes import d1_environment, migrated_connection
+from backend.tests.d1_fakes import d1_environment, migrated_connection, seed_accounts
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -91,6 +91,7 @@ def test_practice_queue_works_with_migrated_worker_database() -> None:
         connection = migrated_connection()
         try:
             async with d1_environment(connection) as database:
+                await seed_accounts(database, ACCOUNT_ID)
                 service = AccountDataService(database)
                 item = PracticeItem(contestId=42, index="A", name="Problem", solved=True, solvedAt=2000)
                 await service.save_practice(ACCOUNT_ID, HANDLE, item)
@@ -118,6 +119,7 @@ def test_practice_progress_survives_removal_on_both_databases(tmp_path: Path) ->
         connection = migrated_connection()
         try:
             async with d1_environment(connection) as database:
+                await seed_accounts(database, ACCOUNT_ID)
                 await check(AccountDataService(database))
         finally:
             connection.close()

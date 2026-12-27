@@ -14,7 +14,7 @@ from backend.services.friends import (
     FriendsService,
 )
 from backend.storage import D1BindingUnavailableError, D1Database, SqliteDatabase
-from d1_fakes import d1_environment, migrated_connection
+from d1_fakes import d1_environment, migrated_connection, seed_accounts
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,6 +63,7 @@ async def _friend_outcomes(database: Database) -> dict[str, object]:
     """Exercise the friend service and return every observable outcome."""
     service = FriendsService(database)
     await service.init_db()
+    await seed_accounts(database, ACCOUNT_A, ACCOUNT_B)
 
     outcomes: dict[str, object] = {}
     outcomes["first"] = await service.add_friend(ACCOUNT_A, "Petr")
@@ -130,6 +131,7 @@ async def test_concurrent_inserts_keep_one_row_per_friend() -> None:
     async with d1_environment(connection) as d1:
         service = FriendsService(d1)
         await service.init_db()
+        await seed_accounts(d1, "owner")
 
         outcomes = await _race_adds(service, "owner", ["petr"] * 8)
 
@@ -145,6 +147,7 @@ async def test_concurrent_inserts_never_exceed_the_friend_cap() -> None:
     async with d1_environment(connection) as d1:
         service = FriendsService(d1)
         await service.init_db()
+        await seed_accounts(d1, "owner")
         for index in range(49):
             await service.add_friend("owner", f"friend_{index}")
 
@@ -200,6 +203,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
 
         friends = FriendsService(d1)
         await friends.init_db()
+        await seed_accounts(d1, "owner")
         assert await friends.add_friend("owner", "Petr") == 1
         assert await friends.list_friend_handles("owner") == [("Petr", "petr")]
 

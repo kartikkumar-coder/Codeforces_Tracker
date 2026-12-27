@@ -419,6 +419,30 @@ function AppContent() {
     if (isPage(page)) navigate(page);
   }, [navigate]);
 
+  const clearWorkspace = useCallback(() => {
+    loadGenerationRef.current += 1;
+    pendingRef.current = null;
+    setIsLoading(false);
+    setFriendProfileContext(null);
+    setIsSubmissionHistoryLoading(false);
+    setNextSubmissionOffset(null);
+    olderRequestRef.current = null;
+    setIsLoadingOlder(false);
+    setOlderHistoryError(null);
+    setProfileDataStale(false);
+    setCurrentUser(null);
+    setSubmissions([]);
+    setRatingHistory([]);
+    setSubmissionsAvailable(false);
+    setStats(null);
+    try {
+      localStorage.removeItem('cf-last-handle');
+      localStorage.removeItem('cf-recent-searches');
+    } catch { /* Browser storage may be unavailable. */ }
+    useCacheStore.getState().clear();
+    cfApi.clearCache();
+  }, []);
+
   const handleLogout = useCallback(() => {
     loadGenerationRef.current += 1;
     pendingRef.current = null;
@@ -429,28 +453,10 @@ function AppContent() {
       } catch (error) {
         console.warn('Sign-out request failed', error);
       }
-      loadGenerationRef.current += 1;
-      pendingRef.current = null;
-      setIsLoading(false);
-      setFriendProfileContext(null);
-      setIsSubmissionHistoryLoading(false);
-      setNextSubmissionOffset(null);
-      olderRequestRef.current = null;
-      setIsLoadingOlder(false);
-      setOlderHistoryError(null);
-      setProfileDataStale(false);
-      setCurrentUser(null);
-      setSubmissions([]);
-      setRatingHistory([]);
-      setSubmissionsAvailable(false);
-      setStats(null);
-      localStorage.removeItem('cf-last-handle');
-      localStorage.removeItem('cf-recent-searches');
-      useCacheStore.getState().clear();
-      cfApi.clearCache();
+      clearWorkspace();
       navigate('search', true);
     })();
-  }, [navigate, signOutAccount]);
+  }, [clearWorkspace, navigate, signOutAccount]);
 
   const handleClearCache = useCallback(() => {
     cfApi.clearCache();
@@ -572,6 +578,12 @@ function AppContent() {
     window.addEventListener('cf-tracker:logout', handleLogoutEvent);
     return () => window.removeEventListener('cf-tracker:logout', handleLogoutEvent);
   }, [handleLogout]);
+
+  useEffect(() => {
+    const handleDeletion = () => clearWorkspace();
+    window.addEventListener('cf-tracker:account-deleted', handleDeletion);
+    return () => window.removeEventListener('cf-tracker:account-deleted', handleDeletion);
+  }, [clearWorkspace]);
 
   // Handle refresh event from keyboard shortcuts
   useEffect(() => {

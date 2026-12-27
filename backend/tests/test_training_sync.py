@@ -20,7 +20,7 @@ from backend.services.training_sync import (
     TrainingSyncService,
 )
 from backend.storage import Database, SqliteDatabase
-from d1_fakes import d1_environment, migrated_connection
+from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from friend_api_fakes import FriendEnv, account_id, signed_in_client
 from main import app
 
@@ -61,6 +61,7 @@ def test_legacy_clients_preserve_paused_cards(tmp_path: Path) -> None:
 
 async def outcomes(database: Database) -> dict[str, object]:
     """Exercise the same compare-and-swap sequence against both adapters."""
+    await seed_accounts(database, "a", "b")
     service = TrainingSyncService(database)
     result: dict[str, object] = {}
     result["initial"] = (await service.get("a", "Tourist")).model_dump()

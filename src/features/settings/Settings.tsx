@@ -14,6 +14,7 @@ import { useAccountStore } from '@/shared/state/accountStore';
 import { NotificationSettings } from '@/features/notifications/components/NotificationSettings';
 import { PublicLink } from '@/features/public/PublicLink';
 import { requestNavigation } from '@/app/navigation';
+import { AccountDeletionControl } from '@/features/account/components/AccountDeletionControl';
 
 interface SettingsProps {
   user: CFUser | null;
@@ -265,6 +266,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     </Button>
                   </div>
                 </div>
+                <AccountDeletionControl />
               </CardContent>
             </Card>
               )}

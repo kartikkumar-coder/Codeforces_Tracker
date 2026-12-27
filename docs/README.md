@@ -6,6 +6,7 @@
 | [Deployment](deployment.md) | Cloudflare operations, migrations and rollback |
 | [Password recovery](password-recovery.md) | Recovery flow and email setup |
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
+| [Account deletion](account-deletion.md) | Reauthentication, removal and retention boundaries |
 | [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
 | [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
 | [Product economics](unit-economics.md) | Local scenario estimates and assumptions |

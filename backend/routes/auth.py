@@ -6,10 +6,10 @@ import logging
 import sys
 import time
 from datetime import datetime, timezone
-from typing import Final
+from typing import Final, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.config import get_settings
 from backend.middleware import CurrentSession, require_user
@@ -41,6 +41,7 @@ from backend.services.account_data import (
 from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
 from backend.services import login_throttle, password_reset
+from backend.services.account_deletion import DeletionUnavailableError, delete_account
 from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
 from backend.services.training_sync import (
     MAX_REQUEST_BYTES,
@@ -159,6 +160,50 @@ class Credentials(BaseModel):
 
     email: str
     password: str
+
+
+class DeleteAccountRequest(BaseModel):
+    """Explicit confirmation and current password for irreversible account deletion."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=256)
+    confirmation: Literal["DELETE"]
+
+
+@router.post("/delete-account", status_code=204)
+async def remove_account(request: Request, current: CurrentSession = Depends(require_user)) -> Response:
+    """Delete the signed-in account after reauthentication and explicit confirmation."""
+    if request.headers.get("x-account-id") != current.account.id:
+        raise HTTPException(412, "Account changed. Refresh and try again.", headers=_PRIVATE_HEADERS)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON is required.", headers=_PRIVATE_HEADERS)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(413, "Request is too large.", headers=_PRIVATE_HEADERS)
+        body.extend(chunk)
+    try:
+        payload = DeleteAccountRequest.model_validate_json(bytes(body))
+    except (ValidationError, ValueError, UnicodeError):
+        raise HTTPException(422, "Enter your password and type DELETE to confirm.", headers=_PRIVATE_HEADERS) from None
+    if not await password_reset.allow_attempt(auth_service, current.account.id, "account-delete", limit=5):
+        raise HTTPException(429, "Too many attempts. Try again later.", headers={**_PRIVATE_HEADERS, "Retry-After": "900"})
+    try:
+        result = await delete_account(auth_service, current.account.id, current.session.id, payload.password)
+    except DeletionUnavailableError:
+        raise HTTPException(503, "Account deletion is temporarily unavailable.", headers=_PRIVATE_HEADERS) from None
+    except Exception:
+        # Database or transport failures may contain sensitive values.
+        raise HTTPException(503, "Account deletion could not be confirmed.", headers=_PRIVATE_HEADERS) from None
+    if result == "invalid":
+        raise HTTPException(403, "The current password is incorrect.", headers=_PRIVATE_HEADERS)
+    if result == "pending":
+        raise HTTPException(409, "Resolve your pending checkout before deleting your account.", headers=_PRIVATE_HEADERS)
+    if result == "changed":
+        raise HTTPException(409, "Your session or password changed. Sign in again and retry.", headers=_PRIVATE_HEADERS)
+    # Revoked cookies are inert. Avoid clearing a newer session created while
+    # this request was in flight in another tab.
+    return Response(status_code=204, headers=_PRIVATE_HEADERS)
 
 
 class ResetRequest(BaseModel):

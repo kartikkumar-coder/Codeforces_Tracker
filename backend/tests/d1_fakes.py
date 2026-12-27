@@ -31,7 +31,19 @@ from backend.storage.context import DurableObjectNamespaceBinding, DurableObject
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 
-    from backend.storage import SqlValue
+    from backend.storage import Database, SqlValue
+
+
+async def seed_accounts(database: Database, *ids: str) -> None:
+    """Create synthetic owners for services whose storage rejects orphan writes."""
+    from backend.services.auth import USERS_SCHEMA_SQL
+
+    await database.init_schema((USERS_SCHEMA_SQL,))
+    for user_id in ids:
+        await database.execute(
+            "INSERT OR IGNORE INTO users(id,email,password_hash,created_at) VALUES (?,?,?,?)",
+            (user_id, user_id + "@example.test", "fixture-hash", 1),
+        )
 
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
@@ -48,6 +60,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0010_login_attempt_limits.sql",
     MIGRATIONS_DIR / "0011_billing_reports.sql",
     MIGRATIONS_DIR / "0012_product_feedback.sql",
+    MIGRATIONS_DIR / "0013_account_removal.sql",
 )
 
 

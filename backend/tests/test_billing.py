@@ -21,7 +21,7 @@ from backend.services.billing_provider import BillingConfig, billing_config, che
 from backend.services.practice_report import practice_report
 from backend.services.training_sync import TrainingSyncService
 from backend.storage import Database, SqliteDatabase
-from d1_fakes import d1_environment, migrated_connection
+from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from test_training_sync import goal, review_history, state
 
 CONFIG = BillingConfig("sk_test_example", "whsec_example", "https://tracker.example", 499, False)
@@ -63,6 +63,7 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     await database.init_schema((USERS_SCHEMA_SQL,))
     await database.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES (?,?,?,?)",
                            ("a", "a@example.test", "hash", 0))
+    await seed_accounts(database, "b")
     service = BillingService(database)
     await service.init_db()
     assert (await service.allow_action("a", "confirm", 2))[0]
