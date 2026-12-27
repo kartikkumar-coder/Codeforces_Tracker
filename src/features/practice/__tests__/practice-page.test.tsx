@@ -122,6 +122,8 @@ describe('Practice page', () => {
     expect(target).toHaveValue('auto');
     fireEvent.change(target, { target: { value: '1700' } });
     expect(target).toHaveValue('1700');
+    expect(within(screen.getByRole('region', { name: 'Learning profile' }))
+      .getByText(`Selected difficulty ${(1700).toLocaleString()} · progress saved in this browser`)).toBeInTheDocument();
 
     rerender(<PracticeHarness {...props} handle="beta" rating={3408} />);
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));

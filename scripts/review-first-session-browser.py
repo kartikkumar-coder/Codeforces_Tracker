@@ -82,6 +82,8 @@ def main() -> None:
                 panel = page.get_by_role("region", name="Optional Practice measurement")
                 agree = panel.get_by_role("button", name="Agree to measure my next session")
                 expect(agree).to_be_visible()
+                assert panel.evaluate("""element => Boolean(document.getElementById('practice-home-title')
+                    .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)""")
                 assert not events
                 agree.focus()
                 page.keyboard.press("Enter")

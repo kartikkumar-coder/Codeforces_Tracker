@@ -505,13 +505,13 @@ function LearningPath({
         <p>{preferenceError}</p>
         <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryPreferences}>Retry learning storage</button>
       </div>}
-      {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}
         lessonOnlyAvailable={lessonOnlyAvailable} canUpgrade={canUpgrade} onStartLessonOnly={() => startPlan(true)}
         blockedReason={lessonOnlyAvailable ? problemsFailed
           ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
           : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
+      {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
         onLesson={openLesson} onGrade={grade} />
