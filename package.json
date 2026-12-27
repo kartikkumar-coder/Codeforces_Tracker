@@ -15,6 +15,7 @@
     "test:run": "vitest run",
     "test:study-references": "node scripts/test-study-references.mjs",
     "test:language-examples": "node scripts/test-language-examples.mjs",
+    "economics": "node scripts/unit-economics.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
   },
   "dependencies": {

@@ -8,6 +8,8 @@
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
 | [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
 | [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
+| [Product economics](unit-economics.md) | Local scenario estimates and assumptions |
+| [Editor loading](editor-loading.md) | Language loading, recovery and bundle measurements |
 | [Notifications](notifications.md) | Preferences, scheduling and email delivery |
 | [Topic recall checkpoints](topic-recall-checkpoints.md) | Practice recall, revisit suggestions and local data |
 | [Browser companion](../browser-extension/README.md) | Optional official Codeforces submissions |
