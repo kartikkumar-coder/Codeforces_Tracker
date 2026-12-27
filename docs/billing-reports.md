@@ -107,6 +107,8 @@ The implementation has local controlled tests. A real provider sandbox and the
 deployed Worker must be verified by the owner before launch. No live payment
 or sales activity is implied by the local tests.
 
+See [billing operations](billing-operations.md) for the retained-record aggregate report and its accounting limitations.
+
 ## References
 
 - [Stripe Checkout sessions](https://docs.stripe.com/api/checkout/sessions)

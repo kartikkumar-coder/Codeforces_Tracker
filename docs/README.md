@@ -9,6 +9,7 @@
 | [Account deletion](account-deletion.md) | Reauthentication, removal and retention boundaries |
 | [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
 | [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
+| [Billing operations](billing-operations.md) | Read-only retained-record aggregates and accounting limitations |
 | [Public support](public-support.md) | Public contact configuration and troubleshooting |
 | [Product economics](unit-economics.md) | Local scenario estimates and assumptions |
 | [Editor loading](editor-loading.md) | Language loading, recovery and bundle measurements |
