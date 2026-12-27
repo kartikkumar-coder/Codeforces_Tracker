@@ -24,7 +24,7 @@ const points = [
 describe('RatingChart', () => {
   it('anchors endpoint dates inside the chart bounds', () => {
     const { container } = render(<RatingChart data={points} />);
-    const ticks = Array.from(container.querySelectorAll('text[font-family="JetBrains Mono, monospace"]'));
+    const ticks = Array.from(container.querySelectorAll('text[font-family="JetBrains Mono Variable, monospace"]'));
     expect(ticks.length).toBeGreaterThan(1);
     expect(ticks[0]).toHaveAttribute('text-anchor', 'start');
     expect(ticks.at(-1)).toHaveAttribute('text-anchor', 'end');
@@ -85,7 +85,7 @@ describe('RatingChart', () => {
     const { container } = render(
       <RatingChart data={[{ label: 'First contest', rating: 1500, change: 500, date: 1700000000 }]} />
     );
-    const tick = container.querySelector('text[font-family="JetBrains Mono, monospace"]');
+    const tick = container.querySelector('text[font-family="JetBrains Mono Variable, monospace"]');
     expect(tick).toHaveAttribute('text-anchor', 'start');
     expect(tick).not.toHaveAttribute('text-anchor', 'middle');
   });

@@ -296,7 +296,7 @@ describe('CFApi friend transport', () => {
       );
       await expect(
         cfApi.addFriend('friend')
-      ).rejects.toThrow(new Error(errorCase.message));
+      ).rejects.toThrow(errorCase.message);
     }
 
     axiosMocks.client.delete.mockRejectedValueOnce(
@@ -304,9 +304,7 @@ describe('CFApi friend transport', () => {
     );
     await expect(
       cfApi.removeFriend('friend')
-    ).rejects.toThrow(
-      new Error('This handle is not in the application-level friend list.')
-    );
+    ).rejects.toThrow('This handle is not in the application-level friend list.');
   });
 });
 
@@ -314,9 +312,11 @@ describe('CFApi stats cache', () => {
   it('test_get_user_stats_does_not_cache_a_failed_response', async () => {
     axiosMocks.client.get
       .mockResolvedValueOnce({
+        headers: {},
         data: { success: false, error: 'Stats unavailable' },
       })
       .mockResolvedValueOnce({
+        headers: {},
         data: { success: false, error: 'Stats unavailable' },
       });
 

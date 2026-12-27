@@ -59,6 +59,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set up Java for the browser runner helper tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Run tests
         run: npm run test:run -- --coverage
 
@@ -67,6 +73,12 @@ jobs:
 
       - name: Compile and test language examples
         run: npm run test:language-examples
+
+      - name: Verify product operations calculations
+        run: npm run test:operations
+
+      - name: Test browser runner helpers
+        run: npm run test:runners
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -157,6 +169,9 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Verify public topic pages
+        run: npm run test:public-topics
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

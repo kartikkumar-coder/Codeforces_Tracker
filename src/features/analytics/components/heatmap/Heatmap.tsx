@@ -256,7 +256,7 @@ export const Heatmap = memo(function Heatmap({
                   x={8}
                   y={15}
                   fontSize={11}
-                  fontFamily="JetBrains Mono"
+                  fontFamily="JetBrains Mono Variable"
                   fill="rgb(var(--foreground))"
                 >
                   {`${tooltipCell.count} ${tooltipCell.count === 1 ? 'submission' : 'submissions'}`}
@@ -265,7 +265,7 @@ export const Heatmap = memo(function Heatmap({
                   x={8}
                   y={28}
                   fontSize={10}
-                  fontFamily="JetBrains Mono"
+                  fontFamily="JetBrains Mono Variable"
                   fill="rgb(var(--muted-foreground))"
                 >
                   {formatCalendarDate(tooltipCell.date)}

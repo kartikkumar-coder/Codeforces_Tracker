@@ -3,6 +3,7 @@
 | Guide | Purpose |
 | --- | --- |
 | [Development](development.md) | Local architecture, workflow and checks |
+| [Local release review](local-release-review.md) | Verification results, warning provenance and launch gaps |
 | [Deployment](deployment.md) | Cloudflare operations, migrations and rollback |
 | [Password recovery](password-recovery.md) | Recovery flow and email setup |
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
@@ -12,7 +13,9 @@
 | [Billing operations](billing-operations.md) | Read-only retained-record aggregates and accounting limitations |
 | [Public support](public-support.md) | Public contact configuration and troubleshooting |
 | [Product economics](unit-economics.md) | Local scenario estimates and assumptions |
+| [Product experiments](experiments.md) | Fixed-window aggregate evaluation and guardrails |
 | [Editor loading](editor-loading.md) | Language loading, recovery and bundle measurements |
+| [Code runner isolation](runner-isolation.md) | Browser sandbox, runtime downloads and verification |
 | [Product feedback](product-feedback.md) | Consent, retention and operator review |
 | [Data and privacy](data-privacy.md) | Public data explanations and launch review |
 | [First-session measurement](first-session-measurement.md) | Optional guest funnel, retention and reporting |

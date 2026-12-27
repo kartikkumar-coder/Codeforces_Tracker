@@ -32,7 +32,7 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
         </section>
         <section>
           <h2>Codeforces and external services</h2>
-          <p>Profile lookups and problem data use Codeforces. The information available through Codeforces depends on its own visibility rules. Opening a statement may request its public URL from a statement archive or reader. Running code loads language tools from a public CDN and executes in a browser worker.</p>
+          <p>Profile lookups and problem data use Codeforces. The information available through Codeforces depends on its own visibility rules. Opening a statement may request its public URL from a statement archive or reader. Running code downloads language tools from public CDN services. The runtime runs in an isolated browser frame with network access limited to those services.</p>
           <p>External services and hosting infrastructure may receive network information under their own policies.</p>
         </section>
         <section>

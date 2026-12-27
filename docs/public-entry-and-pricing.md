@@ -6,7 +6,12 @@ Practice plans and journals can be stored in the browser. Signed-in users can op
 
 ## Billing integration
 
-`PricingPage` accepts an optional `offer` React node. Without it, no paid plan, purchase button, or payment claim is shown. A future integration should supply this node only when its backend has verified an available offer and should handle checkout, authorization, entitlement verification, cancellation and errors independently. Do not infer paid access from a client-side redirect. Keep existing free capabilities accessible as described.
+`PricingPage` accepts an optional `offer` React node. The workspace supplies it
+only when the billing API confirms an available offer or an existing purchase.
+Checkout is disabled by default. The server verifies entitlement and payment
+state before returning a report. A redirect alone never grants access. The
+free capabilities remain available as described. See the
+[billing guide](billing-reports.md) for configuration and launch checks.
 
 ## Verification
 

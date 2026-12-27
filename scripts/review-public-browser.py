@@ -109,7 +109,8 @@ def main():
                 example.focus()
                 page.keyboard.press("Enter")
                 expect(page.get_by_role("heading", name="Practice report for ExampleLearner")).to_be_visible()
-                expect(page.get_by_role("link", name="4A")).to_have_attribute(
+                expect(page.get_by_role("listitem").filter(has_text="Recall the approach for 4A")
+                       .get_by_role("link", name="4A", exact=True)).to_have_attribute(
                     "href", "https://codeforces.com/contest/4/problem/A")
                 page.get_by_role("link", name="Back to pricing").click()
                 expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()

@@ -131,7 +131,7 @@ export function HorizontalBarChart({
                   tick={{
                     fontSize: 12,
                     fill: 'rgb(var(--muted-foreground))',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: 'JetBrains Mono Variable',
                   }}
                   interval="preserveStartEnd"
                   minTickGap={16}
@@ -144,7 +144,7 @@ export function HorizontalBarChart({
                   tick={{
                     fontSize: 12,
                     fill: 'rgb(var(--muted-foreground))',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: 'JetBrains Mono Variable',
                   }}
                   domain={[domain.min, domain.max]}
                   ticks={domain.ticks}
@@ -209,7 +209,7 @@ export function HorizontalBarChart({
                       value: 'Peak',
                       fill: 'rgb(var(--muted-foreground))',
                       fontSize: 10,
-                      fontFamily: 'JetBrains Mono',
+                      fontFamily: 'JetBrains Mono Variable',
                     }}
                   />
                 )}
@@ -231,7 +231,7 @@ export function HorizontalBarChart({
                   tick={{
                     fontSize: 12,
                     fill: 'rgb(var(--muted-foreground))',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: 'JetBrains Mono Variable',
                   }}
                   domain={[domain.min, domain.max]}
                   ticks={domain.ticks}
@@ -248,7 +248,7 @@ export function HorizontalBarChart({
                   tick={{
                     fontSize: 12,
                     fill: 'rgb(var(--muted-foreground))',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: 'JetBrains Mono Variable',
                   }}
                   width={104}
                 />

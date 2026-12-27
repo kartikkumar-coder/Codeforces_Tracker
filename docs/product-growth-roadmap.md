@@ -82,6 +82,9 @@ cohorts over the same time window and report sample sizes. Stop experiments
 that reduce learning completion or increase support burden. Keep a record of
 decisions and remove unsuccessful variants.
 
+The local [experiment evaluator](experiments.md) reviews predeclared aggregate
+counts. Variant assignment and real user experiments remain future work.
+
 ### Phase 26 — Interactive explanations
 
 Implemented locally for binary search, prefix sums, two pointers and breadth-first
