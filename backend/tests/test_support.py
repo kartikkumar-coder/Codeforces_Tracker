@@ -52,4 +52,5 @@ def test_worker_uses_only_its_explicit_binding(monkeypatch: pytest.MonkeyPatch) 
 
 def test_local_setting_is_loaded_explicitly(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SUPPORT_PUBLIC_EMAIL", "help@example.com")
-    assert Settings(_env_file=None).support_public_email == "help@example.com"
+    # BaseSettings accepts this runtime option through its settings initializer.
+    assert Settings(_env_file=None).support_public_email == "help@example.com"  # type: ignore[call-arg]
