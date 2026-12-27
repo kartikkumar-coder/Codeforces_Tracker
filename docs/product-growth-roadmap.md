@@ -25,7 +25,7 @@ Verify direct links, browser history, keyboard access and small screens.
 Implemented locally. Add optional topic checks with explanations and a revisit
 queue. Keep quiz results separate from judged submissions and manual targets.
 Verify each topic, profile isolation and repeat scheduling. Checkpoints currently
-remain in the browser and repeat the same questions.
+remain in the browser. Alternate forms are used for spaced recall.
 
 ### Phase 18 — Account protection
 
@@ -43,33 +43,35 @@ test/live separation. Follow the billing setup guide before any activation.
 
 ### Phase 20 — Findable learning resources
 
-Publish stable, accessible topic pages that explain a technique and link to the
-existing guided workflow. Provide page titles, descriptions and a sitemap for
-public content only. Verify direct navigation, canonical URLs and no exposure
-of private profiles. Measure discovery through aggregated, consent-aware data.
+Implemented locally. Generate stable, JavaScript-free topic pages with worked
+examples, public metadata and a sitemap. Links open the matching Practice topic
+while preserving the learner's difficulty target. Search indexing and discovery
+have not been measured.
 
 ### Phase 21 — First-session completion
 
-Measure where visitors leave the guest learning flow using an explicit,
-privacy-reviewed event vocabulary. Test a shorter path from topic selection to
-the first problem. Track completed sessions alongside starts, with a defined
-denominator and time window. Keep tracking optional where required.
+Measure completion of the guest learning flow using an explicit, opt-in event
+vocabulary. Track completed sessions alongside accepted starts, with a defined
+denominator and time window. Review measurement bias before using the result
+for product decisions. Local implementation and verification are in progress.
 
 ### Phase 22 — Better evidence
 
-Expand checkpoint variants and use spaced retrieval to distinguish recognition
-from application. Explain uncertainty and keep self-assessment separate from
-Codeforces verdicts. Verify sparse histories and repeated attempts.
+Implemented locally. Add alternate checkpoint variants for spaced retrieval.
+Keep self-assessment separate from Codeforces verdicts and verify sparse
+histories, legacy records and repeated attempts.
 
 ### Phase 23 — Retention and recovery
 
-Test opt-in reminders and a weekly review against real return and completion
-rates. Provide pause, quiet hours and unsubscribe controls. Keep notification
-delivery failures visible to the owner.
+The optional short return session is implemented locally and preserves existing
+plans and targets. Practice-specific reminders and evaluation against actual
+return rates remain future work. Review existing notification controls before
+adding any new delivery mechanism.
 
 ### Phase 24 — Commercial operations
 
-Before enabling sales, define support ownership, refund policy, tax handling,
+The local scenario estimator and offline billing configuration checker are
+available. Before enabling sales, define support ownership, refund policy, tax handling,
 privacy disclosures and a reconciliation procedure. Exercise a provider sandbox
 end to end. Track gross receipts, refunds, provider fees, infrastructure costs
 and support time separately. Review net contribution before changing prices.
@@ -80,6 +82,35 @@ Run small, reversible experiments against a stated hypothesis. Compare eligible
 cohorts over the same time window and report sample sizes. Stop experiments
 that reduce learning completion or increase support burden. Keep a record of
 decisions and remove unsuccessful variants.
+
+### Phase 26 — Interactive explanations
+
+Implemented locally for binary search, prefix sums, two pointers and breadth-first
+search. Learners step through bounded examples and check their reasoning. More
+topics require their own verified examples.
+
+### Phase 27 — Portable training backups
+
+Implemented locally. Preview and merge a matching profile's backup without
+replacing current plans or settings. Sync must be off during a local merge.
+Backups contain private journal text and should be stored carefully.
+
+### Phase 28 — Faster editor loading
+
+Implemented locally. Load the selected language on demand and preserve drafts
+when loading fails. Compare initial JavaScript against the recorded baseline.
+
+### Phase 29 — Voluntary feedback
+
+Implemented locally. Collect explicitly submitted product feedback with bounded
+storage and retention. Operators still need to review feedback and handle
+infrastructure logs according to their own policies.
+
+### Phase 30 — Data transparency
+
+Implemented locally. Explain browser storage, optional sync and external services
+on a public page. Settings describes the actual profile export and cache controls.
+The operator must review public disclosures before launch.
 
 ## Release criteria
 

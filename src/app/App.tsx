@@ -790,7 +790,7 @@ function AppContent() {
           <footer className="border-t border-[rgb(var(--card-border))]/50 py-6 px-4 relative">
             <div className="relative mx-auto max-w-7xl text-center text-[rgb(var(--muted-foreground))]">
               {!currentUser && activePage === 'search' && <p className="text-sm">
-                Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
+                Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] underline underline-offset-2">Codeforces API</a>
               </p>}
               <nav aria-label="Information" className="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-2">
                 <PublicLink href="/pricing" destination="pricing" onNavigate={handleNavigate} className="public-back-link">Pricing</PublicLink>

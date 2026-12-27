@@ -450,11 +450,11 @@ function LearningPath({
           </div>
         </div>
       </div>
+      <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
+        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
         onLesson={openLesson} onGrade={grade} />
-      <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
       <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>
         <Suspense fallback={null}>
           <CheckpointReviewQueue key={storageKey} learningKey={storageKey} skippedTopicIds={preferences.skipped}

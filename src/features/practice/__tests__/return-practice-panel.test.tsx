@@ -18,6 +18,12 @@ const paused = { ...createReview(problem(4), 'implementation', 'manual', now - 2
 const training = { ...emptyTrainingState(), plan, cards: [topic, paused, oldest] };
 
 describe('return practice panel', () => {
+  it('leaves the primary daily session uncluttered for a first-time learner', () => {
+    render(<ReturnPracticePanel training={emptyTrainingState()} plan={{ ...plan, createdAt: now + day }} completed={[]}
+      submissions={null} now={now} canUsePreview onGrade={vi.fn()} onLesson={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Start a short session' })).not.toBeInTheDocument();
+  });
+
   it('offers an optional small session, reorders only the view and grades explicitly', () => {
     const onGrade = vi.fn(() => true);
     const onLesson = vi.fn();

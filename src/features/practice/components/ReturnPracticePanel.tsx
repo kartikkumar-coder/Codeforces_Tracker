@@ -87,6 +87,9 @@ export function ReturnPracticePanel({ training, plan, completed, submissions, no
     heading.current?.focus();
   }
 
+  // First-time learners already have the primary daily session above this panel.
+  if (latest === null && !returnReview(training.cards, now, plan.topicId, 'oldest')) return null;
+
   return <section aria-labelledby="return-practice-title"
     className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <h2 ref={heading} id="return-practice-title" tabIndex={-1} className="font-display text-xl font-semibold text-[rgb(var(--foreground))]">
