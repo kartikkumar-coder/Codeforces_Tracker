@@ -13,7 +13,6 @@ import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page,
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/shared/types';
 import { AppNotice } from '@/app/components/AppNotice';
 import { SubmissionCoverage } from '@/features/analytics/components/SubmissionCoverage';
-import { ContestPractice } from '@/features/analytics/components/overview/ContestPractice';
 import {
   getBackendHealthSnapshot,
   subscribeBackendHealth,
@@ -27,19 +26,21 @@ import { ErrorBoundary } from '@/shared/components/errors/ErrorBoundary';
 import { CommandPalette } from '@/app/components/CommandPalette';
 import { GlobalShortcuts } from '@/app/components/GlobalShortcuts';
 import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
-import { Contests } from '@/features/contests/Contests';
-import { Consistency } from '@/features/analytics/Consistency';
-import { Friends } from '@/features/account/Friends';
-import { HeatmapPage } from '@/features/analytics/Heatmap';
-import { Overview } from '@/features/analytics/Overview';
-import { Problems } from '@/features/problems/Problems';
 import { SearchPage } from '@/features/search/Search';
-import { Settings } from '@/features/settings/Settings';
-import { Solving } from '@/features/analytics/Solving';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { useCacheStore } from '@/shared/state/cacheStore';
+import { RouteLoadBoundary } from '@/app/components/RouteLoadBoundary';
 
+const Overview = lazy(() => import('@/features/analytics/Overview').then(({ Overview: page }) => ({ default: page })));
+const Solving = lazy(() => import('@/features/analytics/Solving').then(({ Solving: page }) => ({ default: page })));
+const Consistency = lazy(() => import('@/features/analytics/Consistency').then(({ Consistency: page }) => ({ default: page })));
+const HeatmapPage = lazy(() => import('@/features/analytics/Heatmap').then(({ HeatmapPage: page }) => ({ default: page })));
+const Contests = lazy(() => import('@/features/contests/Contests').then(({ Contests: page }) => ({ default: page })));
+const ContestPractice = lazy(() => import('@/features/analytics/components/overview/ContestPractice').then(({ ContestPractice: page }) => ({ default: page })));
+const Problems = lazy(() => import('@/features/problems/Problems').then(({ Problems: page }) => ({ default: page })));
+const Friends = lazy(() => import('@/features/account/Friends').then(({ Friends: page }) => ({ default: page })));
+const Settings = lazy(() => import('@/features/settings/Settings').then(({ Settings: page }) => ({ default: page })));
 const Practice = lazy(() => import('@/features/practice/Practice').then(({ Practice: page }) => ({ default: page })));
 const Solve = lazy(() => import('@/features/solve/Solve').then(({ Solve: page }) => ({ default: page })));
 
@@ -741,21 +742,29 @@ function AppContent() {
                 stale={profileDataStale}
               />
             )}
-            <div key={activePage === 'solve' ? `solve-${solveTarget?.contestId}-${solveTarget?.index}` : activePage} className="motion-page">
-              {renderPage()}
-            </div>
+            <RouteLoadBoundary key={activePage === 'solve' ? `solve-${solveTarget?.contestId}-${solveTarget?.index}` : activePage}>
+              <div className="motion-page">
+                <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening view…</div>}>
+                  {renderPage()}
+                </Suspense>
+              </div>
+            </RouteLoadBoundary>
             {activePage === 'overview' && currentUser && !isLoading && !isSubmissionHistoryLoading && ratingStatus === 'ready' && (
-              <ContestPractice
-                key={currentUser.handle}
-                accountId={accountId}
-                handle={currentUser.handle}
-                historyIncomplete={nextSubmissionOffset !== null || !submissionsAvailable}
-                onRefresh={() => void loadUserData(currentUser.handle)}
-                currentStreak={submissionsAvailable ? stats?.streakData.currentStreak : undefined}
-                ratingHistory={ratingHistory}
-                contests={contests}
-                submissions={submissionsAvailable ? submissions : null}
-              />
+              <RouteLoadBoundary>
+                <Suspense fallback={<div role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Opening contest practice…</div>}>
+                  <ContestPractice
+                    key={currentUser.handle}
+                    accountId={accountId}
+                    handle={currentUser.handle}
+                    historyIncomplete={nextSubmissionOffset !== null || !submissionsAvailable}
+                    onRefresh={() => void loadUserData(currentUser.handle)}
+                    currentStreak={submissionsAvailable ? stats?.streakData.currentStreak : undefined}
+                    ratingHistory={ratingHistory}
+                    contests={contests}
+                    submissions={submissionsAvailable ? submissions : null}
+                  />
+                </Suspense>
+              </RouteLoadBoundary>
             )}
           </ErrorBoundary>
         </main>

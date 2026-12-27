@@ -1,5 +1,6 @@
 // Build in memory and show which modules contribute to large JavaScript chunks.
 import { build } from 'vite';
+import { gzipSync } from 'node:zlib';
 
 function moduleGroup(id) {
   const normalized = id.replaceAll('\\', '/');
@@ -18,9 +19,25 @@ await build({
   build: { write: false },
   plugins: [{
     name: 'report-large-chunks',
-    generateBundle(_options, bundle) {
+    enforce: 'post',
+    generateBundle: { order: 'post', handler(_options, bundle) {
+      // Count each statically imported chunk once. Dynamic imports are deliberately
+      // excluded because they are fetched when their route is opened.
+      const staticClosure = (entry) => {
+        const visited = new Set();
+        const visit = (chunk) => {
+          if (!chunk || chunk.type !== 'chunk' || visited.has(chunk.fileName)) return;
+          visited.add(chunk.fileName);
+          for (const name of chunk.imports) visit(bundle[name]);
+        };
+        visit(entry);
+        const chunks = [...visited].map((name) => bundle[name]);
+        return { chunks: chunks.length,
+          bytes: chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk.code), 0),
+          gzipBytes: chunks.reduce((sum, chunk) => sum + gzipSync(chunk.code).length, 0) };
+      };
       for (const chunk of Object.values(bundle)) {
-        if (chunk.type !== 'chunk' || Buffer.byteLength(chunk.code) < 500_000) continue;
+        if (chunk.type !== 'chunk' || (!chunk.isEntry && Buffer.byteLength(chunk.code) < 500_000)) continue;
         const groups = new Map();
         for (const [id, module] of Object.entries(chunk.modules)) {
           const group = moduleGroup(id);
@@ -28,8 +45,10 @@ await build({
         }
         const largest = [...groups].sort((a, b) => b[1] - a[1]).slice(0, 10);
         console.log(JSON.stringify({ chunk: chunk.fileName, bytes: Buffer.byteLength(chunk.code),
-          entry: chunk.isEntry, staticImports: chunk.imports.length, renderedModuleBytes: largest }, null, 2));
+          gzipBytes: gzipSync(chunk.code).length, entry: chunk.isEntry,
+          ...(chunk.isEntry ? { initialStaticClosure: staticClosure(chunk) } : {}),
+          staticImports: chunk.imports.length, renderedModuleBytes: largest }, null, 2));
       }
-    },
+    } },
   }],
 });
