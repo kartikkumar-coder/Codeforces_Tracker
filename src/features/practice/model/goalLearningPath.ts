@@ -124,12 +124,25 @@ export function getDiagnosticQuestions(goal: LearningGoal): DiagnosticQuestion[]
   };
   if (selected.kind === 'topic') {
     visit(selected.topicId);
-    // Include the target even when its prerequisite chain exceeds the question budget.
-    const focused = ordered.length > 4 ? [...ordered.slice(0, 3), selected.topicId] : ordered;
+    // Keep the target and its immediate prerequisites when the chain exceeds the budget.
+    let focused = ordered;
+    if (ordered.length > 5) {
+      const priority = new Set([selected.topicId, ...(topics.get(selected.topicId)?.prerequisites ?? [])]);
+      for (const id of ordered) {
+        if (priority.size >= 5) break;
+        priority.add(id);
+      }
+      focused = ordered.filter(id => priority.has(id)).slice(0, 5);
+    }
     const rest = PRACTICE_TOPICS.map(t => t.id).filter(id => !focused.includes(id));
     return [...focused, ...rest].slice(0, 5).map(id => DIAGNOSTIC_QUESTIONS.find(q => q.topicId === id)!).filter(Boolean);
   }
-  return DIAGNOSTIC_QUESTIONS.filter(q => (topics.get(q.topicId)?.minimumRating ?? Infinity) <= selected.rating).slice(0, 5);
+  const eligible = DIAGNOSTIC_QUESTIONS
+    .filter(q => (topics.get(q.topicId)?.minimumRating ?? Infinity) <= selected.rating)
+    .sort((a, b) => topics.get(a.topicId)!.minimumRating - topics.get(b.topicId)!.minimumRating);
+  if (eligible.length <= 5) return eligible;
+  // Sample across the eligible range so higher goals also assess later topics.
+  return Array.from({ length: 5 }, (_, index) => eligible[Math.round(index * (eligible.length - 1) / 4)]);
 }
 
 export interface GoalPathStep {

@@ -50,7 +50,7 @@ export const STUDY_LABS: Readonly<Record<string, StudyLab>> = {
   'prefix-sums': lab(
     'Apply a batch of range additions',
     'Starting with an array, apply q additions of x to every element in the zero-based half-open range [l,r). Return the final array.',
-    'Up to 200,000 elements and updates. Values and accumulated changes may require 64-bit integers.',
+    'Up to 200,000 elements and updates. Final values fit in signed 64-bit; intermediate differences may need a wider type.',
     'Start [1,2,3,4]. Add 5 to [1,3), then −2 to [2,4). Result: [1,7,6,2].',
     'Represent the change at each boundary instead of touching every covered element.',
     'Build D[i]=a[i]−a[i−1] with a[−1]=0 and a padding slot D[n]. Add x to D[l], subtract x from D[r], then prefix-sum the first n entries.',
@@ -60,7 +60,7 @@ export const STUDY_LABS: Readonly<Record<string, StudyLab>> = {
   'two-pointers': lab(
     'Find the longest affordable window',
     'Given nonnegative values and budget K≥0, find the longest contiguous window with sum at most K. An empty window is allowed.',
-    'Up to 200,000 values. Use a wide running sum.',
+    'Up to 200,000 nonnegative signed 64-bit values and a nonnegative signed 64-bit K. Use a wider running sum.',
     '[2,1,3,1], K=4 gives length 2, using [2,1] or [3,1].',
     'When a window is too large, which left endpoints can never work for this right endpoint?',
     'Extend the right edge, then advance the left edge while the sum exceeds K. Record the maximum length after restoring validity.',
@@ -70,7 +70,7 @@ export const STUDY_LABS: Readonly<Record<string, StudyLab>> = {
   'binary-search': lab(
     'Minimize shipping capacity',
     'Ship positive weights in their given order within at most D days. A day carries a consecutive batch whose sum is at most capacity. Find the minimum integer capacity.',
-    'Up to 200,000 weights; total weight fits in signed 64-bit.',
+    '1 to 200,000 weights, D≥1, and total weight fits in signed 64-bit.',
     'Weights [3,2,2], D=2 gives capacity 4, with batches [3] and [2,2].',
     'For a fixed capacity, fill each day as far as possible.',
     'Search from max(weight) to sum(weight). For each midpoint, greedily count days, starting a new day only when the next weight would overflow. Keep the smallest feasible capacity.',
@@ -140,7 +140,7 @@ export const STUDY_LABS: Readonly<Record<string, StudyLab>> = {
   trees: lab(
     'Answer lowest common ancestor queries',
     'Root an undirected tree at 1. For each pair u,v, return their deepest common ancestor.',
-    'Up to 200,000 vertices and 200,000 queries.',
+    '1 to 200,000 vertices and up to 200,000 queries.',
     'Edges 1–2, 1–3, 2–4. LCA(4,3)=1 and LCA(4,2)=2.',
     'Precompute the ancestor reached after 2^j parent steps.',
     'Root the tree and build up[v][j] from two half jumps. Lift the deeper vertex to equal depth, then lift both from large jumps down while their ancestors differ. Return their common parent, or the vertex if already equal.',

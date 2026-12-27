@@ -11,7 +11,7 @@ export const DEEP_STRATEGIES: Readonly<Record<string, readonly DeepDive[]>> = {
         'The single long interval has weight 10, so the unweighted exchange does not prove the weighted rule.'],
       'Sort by finish time and binary-search p(i). Weighted interval scheduling takes O(n log n) time.'),
     deep('Use the cut property for minimum spanning trees',
-      ['For a connected undirected graph, split vertices into two nonempty sides. A minimum-weight edge crossing the cut is safe for some minimum spanning tree that already respects the chosen forest.',
+      ['Suppose the chosen forest is contained in some minimum spanning tree of a connected undirected graph. Split vertices into two nonempty sides with no chosen forest edge crossing the cut. A minimum-weight crossing edge can be added while preserving containment in some minimum spanning tree.',
         'If an optimal tree omits the edge, adding it creates a cycle. The cycle contains another edge crossing the cut. Remove that edge. The total weight cannot increase, and the resulting graph is still a tree. Ties may produce different optimal trees.',
         'Kruskal chooses the lightest edge joining different components. Each accepted edge extends a forest without cycles. The cut argument justifies that choice.'],
       ['For edges A–B=1, A–C=3, B–C=2, choose A–B first.',

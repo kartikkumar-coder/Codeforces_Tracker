@@ -50,6 +50,20 @@ describe('goal based learning paths', () => {
 });
 
 describe('diagnostic questions', () => {
+  it('samples later eligible topics for higher rating goals and keeps immediate prerequisites for long topic chains', () => {
+    const high = getDiagnosticQuestions({ kind: 'rating', rating: 1600 });
+    const low = getDiagnosticQuestions({ kind: 'rating', rating: 800 });
+    expect(high).toHaveLength(5);
+    expect(high[0].topicId).toBe('implementation');
+    expect(high.at(-1)?.topicId).toBe('segment-tree');
+    expect(low.every(q => PRACTICE_TOPICS.find(t => t.id === q.topicId)!.minimumRating <= 800)).toBe(true);
+    const focused = getDiagnosticQuestions({ kind: 'topic', topicId: 'divide-conquer' }).map(q => q.topicId);
+    expect(focused).toHaveLength(5);
+    expect(focused).toEqual(expect.arrayContaining(['binary-search', 'backtracking', 'divide-conquer']));
+    expect(focused.indexOf('binary-search')).toBeLessThan(focused.indexOf('divide-conquer'));
+    expect(focused.indexOf('backtracking')).toBeLessThan(focused.indexOf('divide-conquer'));
+  });
+
   it('covers every topic with valid answers and selects five questions including the goal', () => {
     expect(new Set(DIAGNOSTIC_QUESTIONS.map(q => q.id)).size).toBe(DIAGNOSTIC_QUESTIONS.length);
     for (const topic of PRACTICE_TOPICS) {

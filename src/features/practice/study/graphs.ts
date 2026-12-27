@@ -75,7 +75,7 @@ export const GRAPH_TRACKS: StudyTracks = {
   ),
   'shortest-paths': track(
     c('Find unweighted distances',
-      ['When every edge has equal cost, shortest paths minimize the number of edges. Breadth-first search discovers vertices in nondecreasing distance from the source.',
+      ['When every edge has the same positive cost, shortest paths minimize the number of edges. Breadth-first search discovers vertices in nondecreasing edge distance from the source. If all costs are zero, every reachable vertex has distance zero.',
         'The first discovery is optimal because every path reaching a newly discovered neighbor must pass through a layer at least as deep as the current one.'],
       ['Initialize all distances as unreachable and set the source to zero.', 'Process vertices in a FIFO queue.', 'Assign each unseen neighbor distance[u]+1 and record its parent.'],
       ['On edges 1–2, 2–3, 1–3, find distance from 1 to 3.', 'Processing 1 discovers both 2 and 3 at distance 1.', 'The route through 2 has length 2.', 'The direct route is shortest with length 1.'],

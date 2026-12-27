@@ -70,7 +70,12 @@ int main() {
     assert(brute::bestSubset({-4,3}, -2) == -4);
     assert(sorting::countInversions({2,2}) == 0);
     assert(prefix::batchAdd({1,2,3,4}, {{1,3,5},{2,4,-2}}) == vector<long long>({1,7,6,2}));
+    assert(prefix::batchAdd({LLONG_MIN, LLONG_MAX}, {}) == vector<long long>({LLONG_MIN, LLONG_MAX}));
     assert(pointers::longestWindow({0,0,0}, 0) == 3);
+    assert(pointers::longestWindow({LLONG_MAX, LLONG_MAX}, LLONG_MAX) == 1);
+    segment::RangeAddSum emptyTree({});
+    emptyTree.add(0, 0, 7);
+    assert(emptyTree.query(0, 0) == 0);
     assert(binary::minCapacity({3,2,2}, 2) == 4);
     assert(greedy::maxMeetings({{0,1},{1,2}}) == 2);
     assert(structures::windowMin({3,3,3}, 2) == vector<long long>({3,3}));

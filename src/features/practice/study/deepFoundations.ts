@@ -68,7 +68,7 @@ export const DEEP_FOUNDATIONS: Readonly<Record<string, readonly DeepDive[]>> = {
   'two-pointers': [
     deep('Handle negative values with prefix minima',
       ['A sum-based sliding window relies on nonnegative values. With negative values, removing the left element can increase the sum, and extending the right edge can decrease it. A pointer move is no longer justified by the usual monotonicity proof.',
-        'For the shortest subarray with sum at least K, use prefix sums P and a deque of candidate start indices. At right boundary r, pop front while P[r]−P[front]≥K, recording lengths. Pop back while P[back]≥P[r], because the newer index has a smaller or equal prefix and gives at least as much sum for a shorter future interval.'],
+        'For the shortest nonempty subarray with sum at least K, use prefix sums P and a deque of candidate start indices. Start with index 0. For each right boundary r from 1 through n, pop front while P[r]−P[front]≥K, recording lengths. Then pop back while P[back]≥P[r] and append r. The newer index has a smaller or equal prefix and gives at least as much sum for a shorter future interval.'],
       ['For [2,−1,2] and K=3, prefixes are [0,2,1,3].',
         'At prefix 1, the candidate with prefix 2 is dominated and removed.',
         'At prefix 3, start 0 gives length 3. No length-1 or length-2 subarray reaches 3.'],

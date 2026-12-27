@@ -1,12 +1,12 @@
 #include <bits/stdc++.h>
 using namespace std;
 
-// Nonempty array; all sums and accumulated additions must fit in long long.
+// All sums, products of additions by lengths, and accumulated tags must fit in long long.
 struct RangeAddSum {
     int n;
     vector<long long> sum, lazy;
     explicit RangeAddSum(const vector<long long>& a)
-        : n((int)a.size()), sum(4 * n), lazy(4 * n) { build(1, 0, n, a); }
+        : n((int)a.size()), sum(4 * n), lazy(4 * n) { if (n) build(1, 0, n, a); }
     void build(int p, int l, int r, const vector<long long>& a) {
         if (r - l == 1) { sum[p] = a[l]; return; }
         int m = (l + r) / 2;
