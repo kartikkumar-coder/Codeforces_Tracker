@@ -222,6 +222,17 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it('opens public pricing without a profile and returns to the home search', async () => {
+    window.history.replaceState({}, '', '/pricing');
+    renderApp();
+    expect(await screen.findByRole('heading', { name: 'Simple pricing' })).toBeVisible();
+    expect(window.location.pathname).toBe('/pricing');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
   it('opens Practice and the local solver without a tracked profile', async () => {
     window.history.replaceState({}, '', '/practice');
     renderApp();

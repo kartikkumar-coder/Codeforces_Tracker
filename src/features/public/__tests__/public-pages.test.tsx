@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, act } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { PublicLanding } from '@/features/public/PublicLanding';
+import { PricingPage } from '@/features/public/PricingPage';
+import { PublicLink } from '@/features/public/PublicLink';
+import { onOpenAuthDialog } from '@/shared/events/authDialogEvents';
+import { isPage, pageToPath, pathToPage } from '@/app/navigation';
+
+describe('public entry', () => {
+  it('offers a guest learning path and a real pricing route', () => {
+    const navigate = vi.fn();
+    render(<PublicLanding onNavigate={navigate} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Build a better practice routine.' })).toHaveFocus();
+    expect(screen.getByText('Example learning session')).toBeVisible();
+    const practice = screen.getByRole('link', { name: 'Open free Practice' });
+    const pricing = screen.getByRole('link', { name: 'View pricing' });
+    expect(practice).toHaveAttribute('href', '/practice');
+    expect(pricing).toHaveAttribute('href', '/pricing');
+    fireEvent.click(practice);
+    fireEvent.click(pricing);
+    expect(navigate.mock.calls).toEqual([['practice'], ['pricing']]);
+    expect(screen.getByRole('link', { name: 'Look up a Codeforces profile' })).toHaveAttribute('href', '#profile-discovery');
+  });
+
+  it('preserves native modified link clicks', () => {
+    const navigate = vi.fn();
+    render(<PublicLink href="/pricing" destination="pricing" onNavigate={navigate}>Pricing</PublicLink>);
+    const suppressJsdomNavigation = (event: Event) => event.preventDefault();
+    document.addEventListener('click', suppressJsdomNavigation);
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Pricing' }), { ctrlKey: true });
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('click', suppressJsdomNavigation);
+    }
+  });
+
+  it('keeps pricing public and routes both directions', () => {
+    expect(isPage('pricing')).toBe(true);
+    expect(pageToPath('pricing')).toBe('/pricing');
+    expect(pathToPage('/pricing/')).toBe('pricing');
+  });
+});
+
+describe('pricing', () => {
+  it('describes free access without inventing a paid checkout', () => {
+    const navigate = vi.fn();
+    const auth = vi.fn();
+    const unsubscribe = onOpenAuthDialog(auth);
+    try {
+      render(<PricingPage onNavigate={navigate} />);
+      expect(screen.getByRole('heading', { name: 'Simple pricing' })).toHaveFocus();
+      expect(screen.getByText('$0', { exact: false })).toBeVisible();
+      expect(screen.queryByRole('region', { name: 'Paid options' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /buy|checkout|subscribe/i })).not.toBeInTheDocument();
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Sign in to your account' })));
+      expect(auth).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Open free Practice' }));
+      expect(navigate.mock.calls).toEqual([['search'], ['practice']]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('accepts a separately supplied offer and hides redundant sign-in for members', () => {
+    render(<PricingPage onNavigate={vi.fn()} accountAvailable workspaceAvailable offer={<p>Configured offer</p>} />);
+    expect(screen.getByRole('region', { name: 'Paid options' })).toHaveTextContent('Configured offer');
+    expect(screen.queryByRole('button', { name: 'Sign in to your account' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to workspace' })).toHaveAttribute('href', '/overview');
+  });
+});

@@ -27,6 +27,8 @@ import { CommandPalette } from '@/app/components/CommandPalette';
 import { GlobalShortcuts } from '@/app/components/GlobalShortcuts';
 import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
 import { SearchPage } from '@/features/search/Search';
+import { PricingPage } from '@/features/public/PricingPage';
+import { PublicLink } from '@/features/public/PublicLink';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { useCacheStore } from '@/shared/state/cacheStore';
@@ -62,6 +64,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   friends: { title: 'Friends', description: 'Manage the friend list saved to your account.' },
   settings: { title: 'Settings', description: 'Account, appearance and cached data.' },
   search: { title: '', description: '' },
+  pricing: { title: '', description: '' },
 };
 
 const queryClient = new QueryClient({
@@ -80,6 +83,7 @@ function AppContent() {
   const { atmosphere, effectiveMotion } = useTheme();
   const bootstrapAccount = useAccountStore((state) => state.bootstrapAccount);
   const accountId = useAccountStore((state) => state.account?.id ?? null);
+  const accountAvailable = accountId !== null;
   const signOutAccount = useAccountStore((state) => state.signOut);
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
@@ -140,7 +144,11 @@ function AppContent() {
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
-  const pageTitle = activePage === 'search' ? null : PAGE_TITLES[activePage];
+  const pageTitle = activePage === 'search' || activePage === 'pricing' ? null : PAGE_TITLES[activePage];
+
+  useEffect(() => {
+    document.title = activePage === 'pricing' ? 'Pricing | CF Tracker' : 'CF Tracker | Codeforces Practice and Analytics';
+  }, [activePage]);
 
   const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null, knownUser?: CFUser): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
@@ -677,6 +685,8 @@ function AppContent() {
         return <Friends ownerHandle={friendProfileContext?.ownerHandle ?? currentUser.handle} onOpenProfile={handleOpenFriendProfile} />;
       case 'settings':
         return <Settings user={currentUser} onLogout={handleLogout} onClearCache={handleClearCache} />;
+      case 'pricing':
+        return <PricingPage onNavigate={handleNavigate} accountAvailable={accountAvailable} workspaceAvailable={Boolean(currentUser)} />;
       case 'search':
       default:
         return searchPage;
@@ -698,7 +708,7 @@ function AppContent() {
 
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
-        <main className={activePage === 'search' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>
+        <main className={activePage === 'search' || activePage === 'pricing' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>
           {pageTitle && activePage !== 'solve' && activePage !== 'overview' ? (
             <div className="workspace-page-heading">
               <h1 className="font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
@@ -775,6 +785,7 @@ function AppContent() {
               <p className="text-sm">
                 Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
               </p>
+              <PublicLink href="/pricing" destination="pricing" onNavigate={handleNavigate} className="public-back-link mt-3 inline-block">Pricing</PublicLink>
               <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]">
                 Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">Ctrl/⌘ + K</kbd> to focus search
               </p>

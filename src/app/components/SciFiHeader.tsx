@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Activity, BarChart3, CalendarDays, ChevronRight, ClipboardCheck, Code2, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Target, Trophy, Users, X } from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronRight, CircleDollarSign, ClipboardCheck, Code2, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Target, Trophy, Users, X } from 'lucide-react';
 import { AccountControl } from '@/features/account/components/AccountControl';
 import { AppearanceTrigger } from '@/features/appearance/components/AppearanceTrigger';
 import { NotificationCenter } from '@/features/notifications/components/NotificationCenter';
@@ -24,6 +24,7 @@ const navigation = [
   { id: 'heatmap', label: 'Activity', icon: Activity },
   { id: 'friends', label: 'Friends', icon: Users },
   { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'pricing', label: 'Pricing', icon: CircleDollarSign },
 ] as const;
 
 function Brand({ onClick }: { onClick: () => void }) {
@@ -44,7 +45,7 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
-  const inWorkspace = currentPage !== 'search';
+  const inWorkspace = currentPage !== 'search' && currentPage !== 'pricing';
   const selectedPage = currentPage === 'solve' ? 'practice' : currentPage;
   const currentLabel = navigation.find(item => item.id === selectedPage)?.label ?? 'Workspace';
 
