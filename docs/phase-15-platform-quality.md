@@ -14,14 +14,14 @@ The comparison used the same checkout, dependencies and Vite configuration befor
 
 | JavaScript | Before | After |
 | --- | ---: | ---: |
-| Entry chunk | 1,243,671 B | 365,554 B |
-| Initial static closure | 1,252,582 B | 511,773 B |
-| Initial static closure, gzip | 363,101 B | 155,867 B |
-| Solve chunk | 652,255 B | 653,223 B |
+| Entry chunk | 1,269,644 B | 365,616 B |
+| Initial static closure | 1,278,555 B | 511,835 B |
+| Initial static closure, gzip | 372,000 B | 155,897 B |
+| Solve chunk | 663,238 B | 664,247 B |
 
-The initial static closure shrank by 59.1% uncompressed and 57.1% gzipped. The previous entry warning included Recharts. Its code is now deferred with analytics routes. Solve still exceeds Vite's default 500 kB warning threshold, chiefly because it contains CodeMirror and language parsers. The editor is only fetched on opening Solve. Splitting further could reduce the individual chunk warning while adding requests and increasing the cost of switching languages. No warning threshold was raised.
+The initial static closure shrank by 60.0% uncompressed and 58.1% gzipped. The previous entry warning included Recharts. Its code is now deferred with analytics routes. Solve still exceeds Vite's default 500 kB warning threshold, chiefly because it contains CodeMirror and language parsers. The editor is only fetched on opening Solve. Splitting further could reduce the individual chunk warning while adding requests and increasing the cost of switching languages. No warning threshold was raised.
 
-The baseline was measured by loading the base revision's App and Solve sources into the same build. The report runs after Vite's bundle processing to include generated preload code. The 11 lint warnings were present at the base revision, in App, ContestPractice, AsyncErrorBoundary, keyboard shortcuts and the test setup. Phase 15 adds no lint warnings.
+The baseline was measured on the integrated Phase 14 checkout with the same dependencies and report. The report runs after Vite's bundle processing to include generated preload code. The 11 lint warnings were present at the base revision, in App, ContestPractice, AsyncErrorBoundary, keyboard shortcuts and the test setup. Phase 15 adds no lint warnings.
 
 ## Verification and limitations
 
