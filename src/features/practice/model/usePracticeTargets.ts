@@ -4,6 +4,12 @@ import {
 } from '@/features/practice/model/targets';
 
 type Changes = Map<string, number | null>;
+const TARGETS_CHANGED = 'cf-tracker:practice-targets-changed';
+
+/** Notify the owning hook after a successful same-tab sync transaction. */
+export function notifyPracticeTargetsChanged() {
+  window.dispatchEvent(new Event(TARGETS_CHANGED));
+}
 
 function applyChanges(base: ReadonlyMap<string, number>, changes: Changes): ReadonlyMap<string, number> {
   const next = new Map(base);
@@ -61,8 +67,7 @@ export function usePracticeTargets() {
     flush();
   }, [flush]);
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== PRACTICE_TARGET_STORAGE_KEY) return;
+    const reload = () => {
       const latest = readTargetStorage();
       if (latest === null) {
         setError('Saved difficulty preferences could not be read. Existing storage was left untouched.');
@@ -70,8 +75,15 @@ export function usePracticeTargets() {
       }
       publish(applyChanges(latest, pending.current));
     };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === PRACTICE_TARGET_STORAGE_KEY) reload();
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(TARGETS_CHANGED, reload);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(TARGETS_CHANGED, reload);
+    };
   }, [publish]);
   return { targets, error, setTarget, claim, retry: flush };
 }

@@ -33,9 +33,9 @@ export function pathGoal(settings: GoalSettings): LearningGoal {
     : { kind: 'topic', topicId: settings.topicId! };
 }
 
-interface LocalGoals { goal: GoalSettings | null; diagnostic: DiagnosticResult | null }
+export interface LocalGoals { goal: GoalSettings | null; diagnostic: DiagnosticResult | null }
 
-function read(key: string): { data: LocalGoals; error: string | null } {
+export function readLocalGoals(key: string): { data: LocalGoals; error: string | null } {
   const empty = { goal: null, diagnostic: null };
   try {
     const raw = window.localStorage.getItem(key);
@@ -53,14 +53,14 @@ function read(key: string): { data: LocalGoals; error: string | null } {
 
 /** The caller remounts when the account or profile changes. Diagnostic answers stay local. */
 export function useLearningGoal(key: string) {
-  const [snapshot, setSnapshot] = useState(() => read(key));
+  const [snapshot, setSnapshot] = useState(() => readLocalGoals(key));
   const current = useRef(snapshot);
-  const publish = useCallback((next: ReturnType<typeof read>) => {
+  const publish = useCallback((next: ReturnType<typeof readLocalGoals>) => {
     current.current = next;
     setSnapshot(next);
   }, []);
   const update = useCallback((change: (data: LocalGoals) => LocalGoals) => {
-    const latest = read(key);
+    const latest = readLocalGoals(key);
     if (latest.error) { publish(latest); return false; }
     const data = change(latest.data);
     try {
@@ -74,10 +74,11 @@ export function useLearningGoal(key: string) {
   }, [key, publish]);
   const setGoal = useCallback((goal: GoalSettings | null) => update(data => ({ ...data, goal })), [update]);
   const setDiagnostic = useCallback((diagnostic: DiagnosticResult | null) => update(data => ({ ...data, diagnostic })), [update]);
+  const reload = useCallback(() => publish(readLocalGoals(key)), [key, publish]);
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => { if (event.key === key || event.key === null) publish(read(key)); };
+    const onStorage = (event: StorageEvent) => { if (event.key === key || event.key === null) reload(); };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [key, publish]);
-  return { ...snapshot.data, error: snapshot.error, setGoal, setDiagnostic };
+  }, [key, reload]);
+  return { ...snapshot.data, error: snapshot.error, setGoal, setDiagnostic, reload };
 }

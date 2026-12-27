@@ -29,6 +29,10 @@ import { GoalPathPanel } from '@/features/practice/components/GoalPathPanel';
 import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoal';
 import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
 import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
+import {
+  applyPracticeSync, hasSyncApplyJournal, isPracticeSyncLocalCurrent, onSyncApplyRecovery, recoverSyncApply, syncApplyJournalKey,
+} from '@/features/practice/model/practiceSyncApply';
+import { notifyPracticeTargetsChanged } from '@/features/practice/model/usePracticeTargets';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { clearReflectionHandoff, readReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
@@ -123,7 +127,33 @@ function journalId(): string {
 
 export function PracticeLearningPath(props: PracticeLearningPathProps) {
   const key = learningStorageKey(props.accountId, props.handle);
-  return <LearningPath key={key} storageKey={key} {...props} />;
+  return <SyncRecoveryBoundary key={key} storageKey={key} {...props} />;
+}
+
+function SyncRecoveryBoundary(props: PracticeLearningPathProps & { storageKey: string }) {
+  const trainingKey = trainingStorageKey(props.accountId, props.handle);
+  const [blocked, setBlocked] = useState(() => hasSyncApplyJournal(trainingKey));
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  useEffect(() => {
+    const check = () => setBlocked(hasSyncApplyJournal(trainingKey));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === syncApplyJournalKey(trainingKey)) check();
+    };
+    const unsubscribe = onSyncApplyRecovery(check);
+    window.addEventListener('storage', onStorage);
+    return () => { unsubscribe(); window.removeEventListener('storage', onStorage); };
+  }, [trainingKey]);
+  if (blocked) return <section role="alert" className="space-y-3 rounded-xl border p-4">
+    <h2 className="font-semibold">Practice storage recovery required</h2>
+    <p>A previous sync stopped while applying data to this browser. Recover the previous local copy before syncing again.</p>
+    <button type="button" className="underline" onClick={() => {
+      if (recoverSyncApply(trainingKey)) { setBlocked(false); setRecoveryFailed(false); }
+      else setRecoveryFailed(true);
+    }}>Recover local copy</button>
+    {recoveryFailed && <p>Recovery could not finish safely. Close other Practice tabs and retry after 30 seconds. If it persists, contact support.</p>}
+    <a className="underline" href="/support">Get help with storage recovery</a>
+  </section>;
+  return <LearningPath {...props} />;
 }
 
 function LearningPath({
@@ -133,9 +163,8 @@ function LearningPath({
   const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
   const trainingKey = trainingStorageKey(accountId, handle);
   const training = useTrainingState(trainingKey);
-  const goals = useLearningGoal(trainingKey + ':goals-v1');
-  const setGoal = goals.setGoal;
   const updateTraining = training.update;
+  const goals = useLearningGoal(trainingKey + ':goals-v1');
   const [now, setNow] = useState(() => Date.now());
   const [initialDraft] = useState(() => readJournalDraft(trainingKey));
   const [draft, setDraft] = useState<MistakeEntry | null>(initialDraft?.entry ?? null);
@@ -144,18 +173,21 @@ function LearningPath({
   const adaptivePreference = useAdaptivePreference(trainingKey + ':adaptive-v1');
   const updateAdaptivePreference = adaptivePreference.update;
   const adaptive = adaptivePreference.preference.enabled && !customTarget;
-  const applySync = useCallback((snapshot: TrainingSyncSnapshot) => {
-    if (draft || training.dirty || training.error || goals.error) return false;
-    if (!updateTraining(() => snapshot.training)) return false;
-    if (!setGoal(snapshot.goal ?? null)) return false;
-    if (!updateAdaptivePreference({ enabled: snapshot.adaptive, manualTarget: snapshot.adaptive ? snapshot.target : null })) return false;
-    onTargetChange(snapshot.adaptive ? null : snapshot.target);
+  const applySync = useCallback((snapshot: TrainingSyncSnapshot, previous: TrainingSyncSnapshot) => {
+    if (!accountId || draft || training.dirty || training.error || goals.error || adaptivePreference.error) return false;
+    if (!applyPracticeSync(accountId, handle, snapshot, previous)) return false;
+    training.reload();
+    goals.reload();
+    adaptivePreference.reload();
+    notifyPracticeTargetsChanged();
     return true;
-  }, [draft, training.dirty, training.error, goals.error, setGoal, updateTraining, updateAdaptivePreference, onTargetChange]);
+  }, [accountId, handle, draft, training, goals, adaptivePreference]);
   const sync = useTrainingSync({
     accountId, handle, state: training.state,
     target: customTarget ? target : adaptive ? adaptivePreference.preference.manualTarget : null,
-    adaptive, goal: goals.goal, onApply: applySync, paused: training.dirty || !!training.error || !!goals.error,
+    adaptive, goal: goals.goal, onApply: applySync,
+    isLocalCurrent: snapshot => !!accountId && isPracticeSyncLocalCurrent(accountId, handle, snapshot),
+    paused: training.dirty || !!training.error || !!goals.error || !!adaptivePreference.error,
   });
   const restoreTraining = (backup: TrainingBackup, baseline: string): { ok: boolean; message: string } => {
     if (draft || training.dirty || training.error) return { ok: false, message: 'Finish the journal draft and resolve browser storage before merging.' };

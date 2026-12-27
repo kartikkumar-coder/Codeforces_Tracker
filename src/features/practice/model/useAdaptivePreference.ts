@@ -7,25 +7,37 @@ export interface AdaptivePreference {
 
 const DEFAULT: AdaptivePreference = { enabled: false, manualTarget: null };
 
-function read(key: string): AdaptivePreference {
+export function readAdaptiveStorage(key: string): AdaptivePreference | null {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return DEFAULT;
+    if (raw === null) return DEFAULT;
     const value: unknown = JSON.parse(raw);
-    if (!value || typeof value !== 'object' || !('enabled' in value) || !('manualTarget' in value)) return DEFAULT;
+    if (!value || typeof value !== 'object' || !('enabled' in value) || typeof value.enabled !== 'boolean'
+      || !('manualTarget' in value)) return null;
     const target = value.manualTarget;
-    return { enabled: value.enabled === true, manualTarget: typeof target === 'number'
-      && Number.isSafeInteger(target) && target >= 800 && target <= 10000 ? target : null };
+    if (target !== null && !(typeof target === 'number' && Number.isSafeInteger(target) && target >= 800 && target <= 10000)) return null;
+    return { enabled: value.enabled, manualTarget: target };
   } catch {
-    return DEFAULT;
+    return null;
   }
 }
 
 /** The caller remounts this hook when the account or profile changes. */
 export function useAdaptivePreference(key: string) {
-  const [preference, setPreference] = useState(() => read(key));
-  const [error, setError] = useState<string | null>(null);
+  const [preference, setPreference] = useState(() => readAdaptiveStorage(key) ?? DEFAULT);
+  const [error, setError] = useState<string | null>(() => readAdaptiveStorage(key) === null
+    ? 'Difficulty settings could not be read. Existing storage was left untouched.' : null);
+  const reload = useCallback(() => {
+    const saved = readAdaptiveStorage(key);
+    if (!saved) { setError('Difficulty settings could not be read. Existing storage was left untouched.'); return; }
+    setPreference(saved);
+    setError(null);
+  }, [key]);
   const update = useCallback((next: AdaptivePreference) => {
+    if (readAdaptiveStorage(key) === null) {
+      setError('Difficulty settings could not be read. Existing storage was left untouched.');
+      return false;
+    }
     try {
       window.localStorage.setItem(key, JSON.stringify(next));
       setPreference(next);
@@ -38,10 +50,10 @@ export function useAdaptivePreference(key: string) {
   }, [key]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === key || event.key === null) setPreference(read(key));
+      if (event.key === key || event.key === null) reload();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [key]);
-  return { preference, update, error };
+  }, [key, reload]);
+  return { preference, update, error, reload };
 }
