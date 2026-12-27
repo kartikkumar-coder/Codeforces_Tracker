@@ -16,6 +16,12 @@ from backend.services.auth import Account, Session, auth_service
 logger = logging.getLogger(__name__)
 
 
+def _route_template(request: Request) -> str:
+    """Return a route pattern without user-supplied path or query values."""
+    route = request.scope.get("route")
+    return getattr(route, "path", None) or "<unmatched>"
+
+
 class LoggingMiddleware(BaseHTTPMiddleware):
     """Middleware for request/response logging."""
 
@@ -29,29 +35,17 @@ class LoggingMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         start_time = time.time()
 
-        # Log request
-        logger.info(
-            f"Request: {request.method} {request.url.path}",
-            extra={
-                "method": request.method,
-                "path": request.url.path,
-                "query_params": dict(request.query_params),
-                "client_ip": request.client.host if request.client else None,
-            },
-        )
-
         try:
             response = await call_next(request)
         except Exception as e:
-            # Log exception
             process_time = time.time() - start_time
-            logger.exception(
-                f"Request failed: {request.method} {request.url.path} - {str(e)}",
+            logger.error(
+                "Request failed: %s %s (%s)", request.method, _route_template(request), type(e).__name__,
                 extra={
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": _route_template(request),
                     "process_time": process_time,
-                    "error": str(e),
+                    "error_type": type(e).__name__,
                 },
             )
             raise
@@ -60,10 +54,10 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
         # Log response
         logger.info(
-            f"Response: {request.method} {request.url.path} - {response.status_code}",
+            "Response: %s %s - %s", request.method, _route_template(request), response.status_code,
             extra={
                 "method": request.method,
-                "path": request.url.path,
+                "path": _route_template(request),
                 "status_code": response.status_code,
                 "process_time": process_time,
             },
@@ -127,12 +121,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         }:
             return await call_next(request)
 
-        # The bucket is the client address alone, so a client cannot dodge the
-        # limit by rotating its User-Agent. The historic "ip:user-agent" shape
-        # is kept for the client label that names the offender in the log.
+        # The bucket is the client address alone, so rotating a User-Agent
+        # cannot bypass the limit. Client identifiers are never logged.
         client_address = self._client_address(request)
-        user_agent = request.headers.get("user-agent", "unknown")
-        client_key = f"{client_address}:{hash(user_agent) % 10000}"
 
         current_time = time.time()
         window_start = current_time - self.settings.rate_limit_window
@@ -146,7 +137,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         # Check rate limit
         if len(bucket) >= self.settings.rate_limit_requests:
-            logger.warning(f"Rate limit exceeded for {client_key}")
+            logger.warning("Rate limit exceeded")
             self.requests[client_address] = bucket
             self._forget_least_recent_clients()
             return JSONResponse(
@@ -185,7 +176,7 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
             raise
         except Exception as e:
             # Log unexpected errors
-            logger.exception(f"Unhandled error: {str(e)}", extra={"path": request.url.path})
+            logger.error("Unhandled error (%s)", type(e).__name__, extra={"path": _route_template(request)})
 
             # Return generic error response
             return JSONResponse(
