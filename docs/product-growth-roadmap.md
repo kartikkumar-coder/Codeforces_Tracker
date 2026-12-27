@@ -53,7 +53,7 @@ have not been measured.
 Measure completion of the guest learning flow using an explicit, opt-in event
 vocabulary. Track completed sessions alongside accepted starts, with a defined
 denominator and time window. Review measurement bias before using the result
-for product decisions. Local implementation and verification are in progress.
+for product decisions. Implemented locally with explicit consent, bounded retention, withdrawal and a read-only aggregate report. The sample is voluntary and checklist completion can be self-reported.
 
 ### Phase 22 — Better evidence
 
@@ -70,8 +70,7 @@ adding any new delivery mechanism.
 
 ### Phase 24 — Commercial operations
 
-The local scenario estimator and offline billing configuration checker are
-available. Before enabling sales, define support ownership, refund policy, tax handling,
+The local scenario estimator, offline billing configuration checker and read-only retained-record aggregate report are available. The aggregate report cannot establish profit or settlement. Before enabling sales, define support ownership, refund policy, tax handling,
 privacy disclosures and a reconciliation procedure. Exercise a provider sandbox
 end to end. Track gross receipts, refunds, provider fees, infrastructure costs
 and support time separately. Review net contribution before changing prices.
@@ -111,6 +110,49 @@ infrastructure logs according to their own policies.
 Implemented locally. Explain browser storage, optional sync and external services
 on a public page. Settings describes the actual profile export and cache controls.
 The operator must review public disclosures before launch.
+
+### Phase 31 — Public support and account controls
+
+Implemented locally. Provide public troubleshooting and an optional explicitly
+configured support address. Account deletion requires password confirmation and
+preserves local browser data. Operators must establish a support and retention
+process before accepting payments.
+
+### Phase 32 — Accessible and correct learning
+
+Implemented locally. Keyboard and reduced-motion checks cover key workflows.
+Walkthrough cell contrast, curriculum boundaries, reference examples and
+diagnostic coverage have focused regressions. The public beginner path links
+learners into the matching Practice topic.
+
+### Phase 33 — Reliable local learning
+
+Implemented locally. Target and learning preference changes rebase on the latest
+browser copy, with retry on storage failure. Solver runs stop when inputs change.
+A lesson-only session remains available when recommendations fail, with an
+explicit rebuild after matching problems become available.
+
+### Phase 34 — Product validation
+
+Invite a small, consenting group to try the beginner path and report where they
+get stuck. Review opt-in completion alongside qualitative feedback and its
+selection bias. Improve the weakest step before expanding acquisition.
+
+### Phase 35 — Commercial launch review
+
+Review the offer with potential buyers and establish support, refund, tax and
+privacy responsibilities. Verify checkout, fulfillment and refunds in a
+provider sandbox. Review actual costs and reconcile provider records before
+considering a live launch. The owner decides whether and when to activate it.
+
+## Design references
+
+The practice flow draws on general learning patterns discussed in
+[USACO Guide's practice guidance](https://usaco.guide/general/practicing),
+the [CSES problem collection](https://cses.fi/problemset/text/2433) and the
+[Codeforces problemset](https://codeforces.com/problemset/). These references
+provide context for sequencing and practice. The workspace maintains its own
+explanations and links to external problem statements.
 
 ## Release criteria
 
