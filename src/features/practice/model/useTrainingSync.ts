@@ -56,6 +56,13 @@ function readMeta(key: string): Metadata {
   return { enabled: data.enabled, revision: data.revision, fingerprint: data.fingerprint };
 }
 
+/** Restore must remain local. Unknown or unreadable sync settings fail closed. */
+export function isTrainingSyncOff(accountId: string | null, handle: string): boolean {
+  if (!accountId || !handle.trim()) return true;
+  try { return !readMeta(metaKey(accountId, handle.trim().toLowerCase())).enabled; }
+  catch { return false; }
+}
+
 // Keep only a digest in sync metadata. Journal text stays in the training store.
 async function fingerprint(snapshot: TrainingSyncSnapshot): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(snapshot));

@@ -4,6 +4,7 @@ Requires Python Playwright and a Chromium executable. Run after npm run build.
 """
 
 import argparse
+import json
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -243,10 +244,34 @@ def main():
                   return data.anchorVariant === 'B' && data.lastRecallAt !== null && data.legacy &&
                     !!localStorage.getItem(key.replace(':checkpoint-v2:', ':checkpoint-v1:'));
                 }""")
+                page.get_by_text("Goals, insights and tools").click()
+                backup = page.get_by_role("region", name="Local training backup")
+                fixture = {
+                    "format": "cf-tracker-practice-training", "version": 1, "exportedAt": 1700000000000,
+                    "profile": {"accountId": None, "handle": ""},
+                    "training": {"cards": [], "plan": None, "journal": [{
+                        "id": "backup-fixture", "topicId": "implementation", "category": "Edge case",
+                        "note": "Verify backup fixture", "resolved": False,
+                        "createdAt": 1700000000000, "updatedAt": 1700000000000,
+                    }]},
+                }
+                file_input = backup.get_by_label("Choose a training backup to preview")
+                file_input.focus()
+                file_input.set_input_files({"name": "backup.json", "mimeType": "application/json",
+                                            "buffer": json.dumps(fixture).encode()})
+                expect(backup.get_by_role("heading", name="Backup preview")).to_be_focused()
+                expect(backup.get_by_text("Journal entries to add · 1")).to_be_visible()
+                expect(journal.get_by_text("Verify backup fixture")).not_to_be_visible()
+                backup.get_by_role("button", name="Confirm local merge").focus()
+                page.keyboard.press("Enter")
+                expect(backup.get_by_role("status")).to_contain_text("merged locally")
+                page.reload(wait_until="networkidle")
+                page.get_by_text("Goals, insights and tools").click()
+                expect(journal.get_by_text("Verify backup fixture")).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, reload, focus, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, local backup, reload, focus, reduced motion, width")
                 context.close()
             browser.close()
         assert not writes, writes

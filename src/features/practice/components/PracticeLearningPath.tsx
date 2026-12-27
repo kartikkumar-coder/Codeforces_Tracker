@@ -17,8 +17,10 @@ import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey,
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
-import { useTrainingSync } from '@/features/practice/model/useTrainingSync';
+import { isTrainingSyncOff, useTrainingSync } from '@/features/practice/model/useTrainingSync';
 import { TrainingSyncPanel } from '@/features/practice/components/TrainingSyncPanel';
+import { TrainingBackupPanel } from '@/features/practice/components/TrainingBackupPanel';
+import { normalizeBackupProfile, parseTrainingBackup, previewTrainingBackup, type TrainingBackup } from '@/features/practice/model/trainingBackup';
 import { GoalPathPanel } from '@/features/practice/components/GoalPathPanel';
 import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoal';
 import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
@@ -155,6 +157,28 @@ function LearningPath({
     target: customTarget ? target : adaptive ? adaptivePreference.preference.manualTarget : null,
     adaptive, goal: goals.goal, onApply: applySync, paused: training.dirty || !!training.error || !!goals.error,
   });
+  const restoreTraining = (backup: TrainingBackup, baseline: string): { ok: boolean; message: string } => {
+    if (draft || training.dirty || training.error) return { ok: false, message: 'Finish the journal draft and resolve browser storage before merging.' };
+    if (sync.enabled || sync.status === 'loading' || sync.status === 'saving' || !isTrainingSyncOff(accountId, handle)) {
+      return { ok: false, message: 'Disable training sync before merging a local backup.' };
+    }
+    const profile = normalizeBackupProfile({ accountId, handle });
+    const validated = parseTrainingBackup(JSON.stringify(backup), { accountId, handle });
+    if (!profile || validated.error !== null) return { ok: false, message: validated.error ?? 'The current profile could not be identified safely.' };
+    let failure: string | null = null;
+    let changed = false;
+    const saved = training.update(current => {
+      if (JSON.stringify(current) !== baseline) { failure = 'Training changed. Review the updated preview before merging.'; return current; }
+      const preview = previewTrainingBackup(current, validated.value);
+      if (preview.error !== null) { failure = preview.error; return current; }
+      const summary = preview.value.summary;
+      changed = summary.cardsAdded + summary.journalAdded + summary.reviewsAdded > 0;
+      return changed ? preview.value.merged : current;
+    }, true);
+    if (failure) return { ok: false, message: failure };
+    if (!saved) return { ok: false, message: 'The merge could not be saved. Resolve browser storage and review the preview again.' };
+    return { ok: true, message: changed ? 'Training records merged locally. Your plan and settings were kept.' : 'No new records were added.' };
+  };
   const changeDifficulty = (mode: 'auto' | 'adaptive' | number) => {
     if (mode === 'adaptive') {
       if (!adaptivePreference.update({ enabled: true, manualTarget: customTarget ? target : adaptivePreference.preference.manualTarget })) return;
@@ -442,6 +466,10 @@ function LearningPath({
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      <TrainingBackupPanel key={trainingKey} profile={{ accountId, handle }} state={training.state} storageKey={trainingKey}
+        blockedReason={draft ? 'Finish or cancel the journal draft before backing up or restoring.'
+          : training.dirty || training.error ? 'Resolve browser training storage before backing up or restoring.' : null}
+        syncBlocked={sync.enabled || sync.status === 'loading' || sync.status === 'saving'} onMerge={restoreTraining} />
       <ProgressInsightsPanel storageKey={trainingKey + ':insights-v1'} now={now} submissions={submissions}
         quality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
         records={preferences.practiced} training={training.state} topic={topic} level={level} baseline={levelTarget}
