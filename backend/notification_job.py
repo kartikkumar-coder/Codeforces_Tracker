@@ -26,9 +26,9 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
         for key, title, body, href in FEATURES:
             await service.create_event(user_id, "feature:" + key, "new_features", title, body, href)
     if prefs.practice_reminder:
-        key = practice_reminder_key(now, prefs.time_zone, prefs.practice_hour, prefs.quiet_start, prefs.quiet_end)
-        if key:
-            await service.create_practice_reminder(user_id, key, now, prefs)
+        reminder_key = practice_reminder_key(now, prefs.time_zone, prefs.practice_hour, prefs.quiet_start, prefs.quiet_end)
+        if reminder_key:
+            await service.create_practice_reminder(user_id, reminder_key, now, prefs)
     if not prefs.handle:
         return
     date = datetime.fromtimestamp(now, timezone.utc)
