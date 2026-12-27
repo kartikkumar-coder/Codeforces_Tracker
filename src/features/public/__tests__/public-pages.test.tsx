@@ -52,6 +52,8 @@ describe('pricing', () => {
       render(<PricingPage onNavigate={navigate} />);
       expect(screen.getByRole('heading', { name: 'Simple pricing' })).toHaveFocus();
       expect(screen.getByText('$0', { exact: false })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View example report' }))
+      .toHaveAttribute('href', '/examples/practice-report-sample.html');
       expect(screen.queryByRole('region', { name: 'Paid options' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /buy|checkout|subscribe/i })).not.toBeInTheDocument();
       act(() => fireEvent.click(screen.getByRole('button', { name: 'Sign in to your account' })));

@@ -43,6 +43,13 @@ export function PricingPage({ onNavigate, accountAvailable = false, workspaceAva
           <p>Training sync is opt-in. Diagnostic answers and insight preferences stay in this browser.</p>
           {!accountAvailable && <button type="button" className="public-action public-action--secondary" onClick={openAuthDialog}>Sign in to your account</button>}
         </section>
+        <section className="public-plan-details" aria-labelledby="example-report-title">
+          <h2 id="example-report-title">Explore a Practice report</h2>
+          <p>See the study order, review priorities and four-week plan using fictional records.</p>
+          <a className="public-action public-action--secondary" href="/examples/practice-report-sample.html">
+            View example report
+          </a>
+        </section>
         {offer}
       </div>
       <PublicLink className="public-back-link" href="/support" destination="support" onNavigate={onNavigate}>Get help with pricing or a report</PublicLink>

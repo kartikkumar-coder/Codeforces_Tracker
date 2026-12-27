@@ -23,6 +23,10 @@ _WEEK_CHECKS = (
 )
 
 
+def _counted(count: int, singular: str, plural: str | None = None) -> str:
+    return f"{count} {singular if count == 1 else plural or singular + 's'}"
+
+
 def practice_report(handle: str, state: dict, revision: int, now_ms: int,
                     public_origin: str | None = None) -> str:
     """Summarize the learner's own evidence without exposing journal notes."""
@@ -72,8 +76,9 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
     if topics:
         for index, topic in enumerate(topics[:5], 1):
             lines.append(f"{index}. {topic.replace('-', ' ').title()} — "
-                         f"{open_errors[topic]} unresolved journal entries, "
-                         f"{due_topics[topic]} due reviews, {recent_topics[topic]} recent reviews.")
+                         f"{_counted(open_errors[topic], 'unresolved journal entry', 'unresolved journal entries')}, "
+                         f"{_counted(due_topics[topic], 'due review')}, "
+                         f"{_counted(recent_topics[topic], 'recent review')}.")
     else:
         lines.append("No topic evidence is available yet. Choose a foundation topic and record your first review.")
     lines.extend(["", "The order prioritizes a saved topic goal, unresolved journal entries and due reviews, then lower recent review counts."])

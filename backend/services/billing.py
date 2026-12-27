@@ -200,11 +200,15 @@ class BillingService:
             url = checkout_url(session.get("url"))
             if not session_id or not url or session.get("livemode") is not config.live:
                 raise ProviderError
-            await self.database.execute(
+            saved = await self.database.execute(
                 """UPDATE billing_checkouts SET session_id=?, checkout_url=?
-                   WHERE token=? AND (session_id IS NULL OR session_id=?)""",
+                   WHERE token=? AND state='pending' AND (session_id IS NULL OR session_id=?)""",
                 (session_id, url, token, session_id),
             )
+            if saved.rowcount != 1:
+                # The account or checkout may have changed while the provider
+                # request was in flight. Never redirect to an untracked session.
+                raise BillingError(409, "Checkout changed. Refresh report access before continuing.")
             return url
         raise BillingError(503, "Checkout is temporarily unavailable. Try again.")
 

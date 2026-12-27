@@ -185,6 +185,45 @@ def test_sqlite_and_d1_payment_lifecycle(tmp_path: Path, monkeypatch: pytest.Mon
     anyio.run(d1)
 
 
+async def checkout_changes_during_provider_call(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deleted account or expired checkout must not receive a payment URL."""
+    from backend.services.auth import USERS_SCHEMA_SQL
+
+    await database.init_schema((USERS_SCHEMA_SQL,))
+    await seed_accounts(database, "deleted", "expired")
+    service = BillingService(database)
+    sync = TrainingSyncService(database)
+    for user in ("deleted", "expired"):
+        await sync.replace(user, "tourist", state(), 0)
+
+    async def provider(config: BillingConfig, method: str, path: str,
+                       fields: dict[str, str] | None = None, idempotency: str | None = None) -> dict:
+        assert method == "POST" and fields
+        user = fields["metadata[cf_account_id]"]
+        if user == "deleted":
+            await database.execute("DELETE FROM users WHERE id=?", (user,))
+        else:
+            await database.execute("UPDATE billing_checkouts SET state='expired' WHERE user_id=?", (user,))
+        return {"id": "cs_test_race", "url": "https://checkout.stripe.com/c/pay/test", "livemode": config.live}
+
+    monkeypatch.setattr(billing, "stripe_request", provider)
+    for user in ("deleted", "expired"):
+        with pytest.raises(BillingError) as error:
+            await service.checkout(user, CONFIG)
+        assert error.value.status == 409
+
+
+def test_checkout_rechecks_local_state_before_redirect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    anyio.run(checkout_changes_during_provider_call, SqliteDatabase(str(tmp_path / "race.db")), monkeypatch)
+
+    async def d1() -> None:
+        with closing(migrated_connection()) as connection:
+            async with d1_environment(connection) as database:
+                await checkout_changes_during_provider_call(database, monkeypatch)
+
+    anyio.run(d1)
+
+
 def test_report_uses_only_synced_evidence_and_omits_notes() -> None:
     entry = {"id": "one", "topicId": "graphs", "category": "Approach", "note": "private secret note",
              "resolved": False, "createdAt": 100, "updatedAt": 100}
