@@ -4,6 +4,8 @@ import { MASTERY_LEVELS, type MasteryLevel } from '@/features/practice/model/mas
 import { STUDY_REASONING } from '@/features/practice/study/reasoning';
 import { STUDY_LABS } from '@/features/practice/study/labs';
 import { STUDY_REFERENCES } from '@/features/practice/study/references';
+import { INTERACTIVE_LESSONS } from '@/features/practice/study/interactive';
+import { InteractiveStudy } from '@/features/practice/components/InteractiveStudy';
 
 interface TopicStudyReaderProps {
   topicId: string;
@@ -19,6 +21,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
   const deepDives = level === 'advanced' ? DEEP_STUDY[topicId] : [];
   const reasoning = STUDY_REASONING[topicId];
   const check = reasoning?.checks[level];
+  const interactive = INTERACTIVE_LESSONS[topicId]?.[level];
   const lab = level === 'advanced' ? STUDY_LABS[topicId] : undefined;
   const reference = level === 'advanced' ? STUDY_REFERENCES[topicId] : undefined;
   const copyReference = async () => {
@@ -60,6 +63,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           {chapter.example.slice(1).map(step => <li key={step}>{step}</li>)}
         </ol>
       </section>
+      {interactive && <InteractiveStudy key={topicId + ':' + level} lesson={interactive} />}
       {chapter.code && <section>
         <h6 className="font-semibold">Implementation outline</h6>
         <p className="text-[rgb(var(--muted-foreground))]">Language-neutral pseudocode</p>
