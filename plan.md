@@ -80,9 +80,11 @@ Add recall prompts, follow up work and manageable queues with pause and reschedu
 
 See the [Phase 10 guide](docs/phase-10-spaced-review.md).
 
-## Phase 11 — Contest strategy training (planned)
+## Phase 11 — Contest strategy training (implemented)
 
 Add strategy goals, checkpoints and post contest review to local timed sessions.
+
+See the [Phase 11 guide](docs/phase-11-contest-strategy.md).
 
 ## Phase 12 — Practice across languages (planned)
 

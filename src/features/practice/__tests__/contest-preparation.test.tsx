@@ -43,6 +43,24 @@ async function start() {
 }
 
 describe('contest preparation', () => {
+  it('records explicit problem time, checkpoints and strategy review locally', async () => {
+    render(<ContestPreparation {...props} />);
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Track time on A' }));
+    now += 60_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Track time on B' }));
+    now += 900_000;
+    act(() => window.dispatchEvent(new Event('focus')));
+    expect(screen.getByText(/Time checkpoint reached/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge checkpoint' }));
+    expect(screen.queryByText(/Time checkpoint reached/)).not.toBeInTheDocument();
+    now += 60_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Finish session' }));
+    expect(screen.getByRole('heading', { name: 'Strategy review' })).toBeInTheDocument();
+    expect(screen.getByText(/2000\/A · 00:01:00 tracked/)).toBeInTheDocument();
+    expect(screen.getByText(/2000\/B · 00:16:00 tracked/)).toBeInTheDocument();
+  });
+
   it('starts, pauses, recovers, finishes and routes upsolving to existing training flows', async () => {
     const { unmount } = render(<ContestPreparation {...props} />);
     await start();

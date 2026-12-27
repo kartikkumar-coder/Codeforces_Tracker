@@ -15,6 +15,19 @@ export interface ContestEvidence {
   attempted: boolean;
   acceptedDuring: boolean;
   acceptedAfter: boolean;
+  acceptedDuringAt?: number;
+  acceptedAfterAt?: number;
+}
+export const CONTEST_GOALS = ['none', 'easy-first', 'time-box', 'balanced'] as const;
+export type ContestGoal = typeof CONTEST_GOALS[number];
+export const CHECKPOINT_MINUTES = [0, 15, 30, 60] as const;
+export type CheckpointMinutes = typeof CHECKPOINT_MINUTES[number];
+export interface ContestWork { key: string; start: number; end: number | null }
+export interface ContestStrategy {
+  goal: ContestGoal;
+  checkpointMinutes: CheckpointMinutes;
+  acknowledged: number;
+  work: ContestWork[];
 }
 export interface ContestSession {
   id: string;
@@ -29,6 +42,7 @@ export interface ContestSession {
   selfSolved: string[];
   selfUpsolved: string[];
   revision: number;
+  strategy?: ContestStrategy;
 }
 export interface ContestStore { version: 1; sessions: ContestSession[] }
 
@@ -79,11 +93,32 @@ export function parseContestStore(value: unknown): ContestStore | null {
     const evidenceKeys = new Set<string>();
     for (const e of s.evidence as unknown[]) {
       if (!object(e) || typeof e.key !== 'string' || !keys.has(e.key) || evidenceKeys.has(e.key)
-        || typeof e.attempted !== 'boolean' || typeof e.acceptedDuring !== 'boolean' || typeof e.acceptedAfter !== 'boolean') return null;
+        || typeof e.attempted !== 'boolean' || typeof e.acceptedDuring !== 'boolean' || typeof e.acceptedAfter !== 'boolean'
+        || (e.acceptedDuringAt !== undefined && (!time(e.acceptedDuringAt) || !e.acceptedDuring))
+        || (e.acceptedAfterAt !== undefined && (!time(e.acceptedAfterAt) || !e.acceptedAfter))) return null;
       evidenceKeys.add(e.key);
     }
     for (const list of [s.selfSolved, s.selfUpsolved]) {
       if (new Set(list).size !== list.length || list.some(key => typeof key !== 'string' || !keys.has(key))) return null;
+    }
+    if (s.strategy !== undefined) {
+      const strategy = s.strategy;
+      if (!object(strategy) || !CONTEST_GOALS.some(g => g === strategy.goal)
+        || !CHECKPOINT_MINUTES.some(m => m === strategy.checkpointMinutes)
+        || !Number.isSafeInteger(strategy.acknowledged) || Number(strategy.acknowledged) < 0
+        || Number(strategy.acknowledged) > (strategy.checkpointMinutes === 0 ? 0 : Math.floor((Number(s.minutes) - 1) / Number(strategy.checkpointMinutes)))
+        || !Array.isArray(strategy.work) || strategy.work.length > 200) return null;
+      let workEnd = 0;
+      for (let i = 0; i < strategy.work.length; i++) {
+        const w: unknown = strategy.work[i];
+        if (!object(w) || typeof w.key !== 'string' || !keys.has(w.key) || !time(w.start) || w.start < workEnd
+          || !(w.end === null || time(w.end)) || (w.end === null && (s.status !== 'running' || i !== strategy.work.length - 1))
+          || (w.end !== null && w.end < w.start)) return null;
+        const end = w.end === null ? w.start : w.end;
+        if (!(s.segments as ContestSegment[]).some(segment => w.start as number >= segment.start
+          && (segment.end === null || end <= segment.end) && (w.end !== null || segment.end === null))) return null;
+        workEnd = end;
+      }
     }
   }
   return value as unknown as ContestStore;
@@ -102,9 +137,10 @@ export function contestProblems(problems: readonly CFProblem[], contestId: numbe
 }
 
 export function createContestSession(id: string, contestId: number, name: string, minutes: ContestMinutes,
-  problems: ContestProblem[], now: number): ContestSession | null {
+  problems: ContestProblem[], now: number, strategy?: Pick<ContestStrategy, 'goal' | 'checkpointMinutes'>): ContestSession | null {
   const session: ContestSession = { id, contestId, name: name.slice(0, 200), minutes, status: 'running',
-    segments: [{ start: now, end: null }], endedAt: null, problems, evidence: [], selfSolved: [], selfUpsolved: [], revision: 0 };
+    segments: [{ start: now, end: null }], endedAt: null, problems, evidence: [], selfSolved: [], selfUpsolved: [], revision: 0,
+    ...(strategy ? { strategy: { ...strategy, acknowledged: 0, work: [] } } : {}) };
   return parseContestStore({ version: 1, sessions: [session] }) ? session : null;
 }
 
@@ -120,10 +156,14 @@ export function transitionContest(session: ContestSession, action: 'pause' | 're
   const duration = session.minutes * 60_000;
   if (session.status === 'running') {
     const prior = session.segments.slice(0, -1).reduce((n, s) => n + (s.end! - s.start), 0);
-    const end = Math.max(last.start, Math.min(now, last.start + duration - prior));
+    const work = session.strategy?.work;
+    const lastWork = work?.[work.length - 1];
+    const latestWorkTime = lastWork ? lastWork.end ?? lastWork.start : last.start;
+    const end = Math.min(last.start + duration - prior, Math.max(last.start, latestWorkTime, now));
     if (elapsed >= duration || action === 'finish' || action === 'pause') {
       const finished = elapsed >= duration || action === 'finish';
-      return { ...session, status: finished ? 'finished' : 'paused',
+      return { ...session, ...(session.strategy && lastWork?.end === null ? { strategy: { ...session.strategy,
+        work: [...session.strategy.work.slice(0, -1), { ...lastWork, end }] } } : {}), status: finished ? 'finished' : 'paused',
         segments: [...session.segments.slice(0, -1), { ...last, end }], endedAt: finished ? end : null, revision: session.revision + 1 };
     }
   } else if (action === 'finish') {
@@ -132,6 +172,58 @@ export function transitionContest(session: ContestSession, action: 'pause' | 're
     return { ...session, status: 'running', segments: [...session.segments, { start: Math.max(now, last.end!), end: null }], revision: session.revision + 1 };
   }
   return session;
+}
+
+/** A learner explicitly starts tracking one problem at a time. Pauses never count. */
+export function focusContestProblem(session: ContestSession, key: string | null, now: number): ContestSession {
+  if (!session.strategy || session.status !== 'running' || !time(now)) return session;
+  if (contestElapsed(session, now) >= session.minutes * 60_000) return transitionContest(session, 'finish', now);
+  if (key !== null && !session.problems.some(p => reviewKey(p.problem) === key)) return session;
+  const strategy = session.strategy;
+  const work = [...strategy.work];
+  const last = work[work.length - 1];
+  if ((last?.end === null ? last.key : null) === key) return session;
+  const segment = session.segments[session.segments.length - 1];
+  const prior = session.segments.slice(0, -1).reduce((n, s) => n + (s.end! - s.start), 0);
+  const deadline = segment.start + session.minutes * 60_000 - prior;
+  const at = Math.min(deadline, Math.max(now, segment.start, last ? last.end ?? last.start : 0));
+  if (last?.end === null) work[work.length - 1] = { ...last, end: at };
+  if (key !== null) {
+    if (work.length >= 200) return session;
+    work.push({ key, start: at, end: null });
+  }
+  return { ...session, strategy: { ...strategy, work }, revision: session.revision + 1 };
+}
+
+export function contestCheckpoint(session: ContestSession, now: number): number {
+  const minutes = session.strategy?.checkpointMinutes ?? 0;
+  if (!minutes) return 0;
+  return Math.min(Math.floor((session.minutes - 1) / minutes), Math.floor(contestElapsed(session, now) / (minutes * 60_000)));
+}
+
+export function acknowledgeContestCheckpoint(session: ContestSession, now: number): ContestSession {
+  if (!session.strategy || session.status !== 'running' || !time(now)) return session;
+  const count = contestCheckpoint(session, now);
+  return count <= session.strategy.acknowledged ? session : { ...session,
+    strategy: { ...session.strategy, acknowledged: count }, revision: session.revision + 1 };
+}
+
+/** Order and time are based only on explicit tracking and observed judged results. */
+export function contestStrategyReview(session: ContestSession) {
+  const rows = new Map<string, { key: string; milliseconds: number; firstFocus: number; acceptedAt: number | null }>();
+  for (const work of session.strategy?.work ?? []) {
+    if (work.end === null) continue;
+    const row = rows.get(work.key) ?? { key: work.key, milliseconds: 0, firstFocus: work.start, acceptedAt: null };
+    row.milliseconds += work.end - work.start;
+    rows.set(work.key, row);
+  }
+  for (const evidence of session.evidence) {
+    if (!evidence.acceptedDuring || evidence.acceptedDuringAt === undefined) continue;
+    const row = rows.get(evidence.key) ?? { key: evidence.key, milliseconds: 0, firstFocus: Infinity, acceptedAt: null };
+    row.acceptedAt = evidence.acceptedDuringAt;
+    rows.set(evidence.key, row);
+  }
+  return [...rows.values()].sort((a, b) => a.firstFocus - b.firstFocus || a.key.localeCompare(b.key));
 }
 
 /** Count problems once. A submission's second precision defines the time boundary. */
@@ -159,8 +251,16 @@ export function observeContest(session: ContestSession, submissions: readonly CF
     const after = session.endedAt !== null && second >= Math.ceil(session.endedAt / 1000);
     if (!during && !(after && s.verdict === 'OK')) continue;
     const e = evidence.get(key) ?? { key, attempted: false, acceptedDuring: false, acceptedAfter: false };
-    if (during) { e.attempted = true; if (s.verdict === 'OK') e.acceptedDuring = true; }
-    else if (after && s.verdict === 'OK') e.acceptedAfter = true;
+    if (during) {
+      e.attempted = true;
+      if (s.verdict === 'OK') {
+        e.acceptedDuring = true;
+        if (session.strategy) e.acceptedDuringAt = Math.min(e.acceptedDuringAt ?? Infinity, second * 1000);
+      }
+    } else if (after && s.verdict === 'OK') {
+      e.acceptedAfter = true;
+      if (session.strategy) e.acceptedAfterAt = Math.min(e.acceptedAfterAt ?? Infinity, second * 1000);
+    }
     evidence.set(key, e);
   }
   const next = [...evidence.values()].sort((a, b) => a.key.localeCompare(b.key));

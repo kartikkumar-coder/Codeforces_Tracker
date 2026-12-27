@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { contestElapsed, contestProblems, contestStorageKey, createContestSession, observeContest, parseContestStore,
+import { acknowledgeContestCheckpoint, contestCheckpoint, contestElapsed, contestProblems, contestStorageKey, contestStrategyReview,
+  createContestSession, focusContestProblem, observeContest, parseContestStore,
   transitionContest, type ContestSession } from '@/features/practice/model/contestTraining';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
@@ -15,6 +16,48 @@ function submission(id: number, seconds: number, verdict: string): CFSubmission 
 }
 
 describe('local contest training', () => {
+  it('tracks explicit problem order and time across switches, pauses and clock rollback', () => {
+    const problems = contestProblems([problem, { ...problem, index: 'B' }], 2000);
+    const initial = createContestSession('strategy', 2000, 'Round', 30, problems, start, { goal: 'time-box', checkpointMinutes: 15 })!;
+    const a = focusContestProblem(initial, '2000/A', start + 1000);
+    const b = focusContestProblem(a, '2000/B', start + 11_000);
+    const paused = transitionContest(b, 'pause', start + 21_000);
+    const resumed = transitionContest(paused, 'resume', start + 100_000);
+    const again = focusContestProblem(resumed, '2000/A', start + 100_000);
+    const rollback = transitionContest(again, 'finish', start + 50_000);
+    expect(parseContestStore({ version: 1, sessions: [rollback] })).not.toBeNull();
+    expect(contestStrategyReview(rollback)).toMatchObject([
+      { key: '2000/A', milliseconds: 10_000, firstFocus: start + 1000 },
+      { key: '2000/B', milliseconds: 10_000, firstFocus: start + 11_000 },
+    ]);
+    expect(focusContestProblem(paused, '2000/A', start + 30_000)).toBe(paused);
+    expect(focusContestProblem(initial, '2000/C', start + 30_000)).toBe(initial);
+  });
+
+  it('acknowledges checkpoints once and keeps judged order separate from tracked visits', () => {
+    const initial = createContestSession('strategy', 2000, 'Round', 30, contestProblems([problem], 2000), start,
+      { goal: 'balanced', checkpointMinutes: 15 })!;
+    expect(contestCheckpoint(initial, start + 900_000)).toBe(1);
+    const acknowledged = acknowledgeContestCheckpoint(initial, start + 900_000);
+    expect(acknowledged.strategy?.acknowledged).toBe(1);
+    expect(acknowledgeContestCheckpoint(acknowledged, start + 900_001)).toBe(acknowledged);
+    const finished = transitionContest(acknowledged, 'finish', start + 1_000_000);
+    const observed = observeContest(finished, [submission(1, 1002, 'OK'), submission(1, 1002, 'OK')], start + 1_001_000);
+    expect(contestStrategyReview(observed)).toMatchObject([{ key: '2000/A', milliseconds: 0, acceptedAt: 1_002_000 }]);
+    expect(contestStrategyReview(observed)[0].firstFocus).toBe(Infinity);
+    expect(observeContest(observed, [submission(1, 1002, 'OK')], start + 1_001_000)).toBe(observed);
+  });
+
+  it('rejects invalid strategy references and preserves legacy sessions', () => {
+    const legacy = session();
+    expect(parseContestStore({ version: 1, sessions: [legacy] })).not.toBeNull();
+    const strategy = { goal: 'balanced', checkpointMinutes: 15, acknowledged: 0,
+      work: [{ key: '2000/B', start, end: null }] };
+    expect(parseContestStore({ version: 1, sessions: [{ ...legacy, strategy }] })).toBeNull();
+    expect(parseContestStore({ version: 1, sessions: [{ ...legacy, strategy: { ...strategy, work: [
+      { key: '2000/A', start, end: null }, { key: '2000/A', start, end: null },
+    ] } }] })).toBeNull();
+  });
   it('builds a stable unique programming problem list and scopes storage', () => {
     const list = contestProblems([problem, problem, { ...problem, index: 'B' }, { ...problem, contestId: 2001 },
       { ...problem, index: 'C', type: 'QUESTION' }], 2000);
