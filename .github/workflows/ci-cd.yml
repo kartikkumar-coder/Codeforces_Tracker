@@ -65,6 +65,9 @@ jobs:
       - name: Compile and test study references
         run: npm run test:study-references
 
+      - name: Compile and test language examples
+        run: npm run test:language-examples
+
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         with:
