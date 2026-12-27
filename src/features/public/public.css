@@ -117,6 +117,16 @@
 .public-plan-details .public-action { margin-top: 20px; }
 .public-plan-offer { grid-column: 1 / -1; }
 
+.public-information { max-width: 780px; padding: clamp(10px, 3vw, 40px) 0 50px; color: rgb(var(--foreground)); }
+.public-information h1 { margin-top: 20px; font-size: clamp(2.4rem, 5vw, 4.6rem); font-weight: 700; line-height: 1.1; }
+.public-information-intro { margin-top: 16px; font-size: 1.1rem; line-height: 1.6; color: rgb(var(--muted-foreground)); }
+.public-information-sections { display: grid; gap: 18px; margin-top: 28px; }
+.public-information-sections section { padding: clamp(18px, 3vw, 28px); border: 1px solid rgb(var(--card-border)); border-radius: 16px; background: rgb(var(--card)); }
+.public-information-sections h2 { font-size: 1.3rem; font-weight: 650; }
+.public-information-sections p { margin-top: 10px; line-height: 1.65; color: rgb(var(--muted-foreground)); }
+.public-information-sections .public-back-link, .public-information-sections .public-action { display: inline-flex; margin-top: 14px; }
+.public-information :focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 3px; }
+
 @media (max-width: 760px) {
   .public-landing, .public-pricing-grid { grid-template-columns: minmax(0, 1fr); }
   .public-landing { gap: 24px; padding-top: 18px; padding-bottom: 32px; }

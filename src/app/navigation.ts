@@ -1,4 +1,4 @@
-export type Page = 'overview' | 'solving' | 'consistency' | 'practice' | 'problems' | 'solve' | 'contests' | 'heatmap' | 'friends' | 'settings' | 'search' | 'pricing';
+export type Page = 'overview' | 'solving' | 'consistency' | 'practice' | 'problems' | 'solve' | 'contests' | 'heatmap' | 'friends' | 'settings' | 'search' | 'pricing' | 'privacy';
 
 export interface SolveTarget {
   contestId: number;
@@ -18,6 +18,7 @@ const PAGE_PATHS: Record<Page, string> = {
   settings: '/settings',
   search: '/',
   pricing: '/pricing',
+  privacy: '/privacy',
 };
 
 const PATH_PAGES: Record<string, Page> = {
@@ -33,6 +34,7 @@ const PATH_PAGES: Record<string, Page> = {
   '/settings': 'settings',
   '/': 'search',
   '/pricing': 'pricing',
+  '/privacy': 'privacy',
 };
 
 export function pageToPath(page: Page): string {

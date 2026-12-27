@@ -64,8 +64,9 @@ describe('pricing', () => {
   });
 
   it('accepts a separately supplied offer and hides redundant sign-in for members', () => {
-    render(<PricingPage onNavigate={vi.fn()} accountAvailable workspaceAvailable offer={<p>Configured offer</p>} />);
-    expect(screen.getByRole('region', { name: 'Paid options' })).toHaveTextContent('Configured offer');
+    render(<PricingPage onNavigate={vi.fn()} accountAvailable workspaceAvailable
+      offer={<section aria-label="Practice reports"><p>Configured offer</p></section>} />);
+    expect(screen.getByRole('region', { name: 'Practice reports' })).toHaveTextContent('Configured offer');
     expect(screen.queryByRole('button', { name: 'Sign in to your account' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to workspace' })).toHaveAttribute('href', '/overview');
   });

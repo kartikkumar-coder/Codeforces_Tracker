@@ -1,0 +1,27 @@
+# Data and privacy information
+
+The public `/privacy` page explains the workspace's current data flows. It is
+product information and needs an operator review before a public launch. The
+operator should supply their own contact details, retention decisions and any
+required disclosures for the actual service and hosting configuration.
+
+Practice keeps local progress in browser storage. Optional training sync sends
+the supported snapshot, including journal notes, to the signed-in account.
+Diagnostics and certain preferences remain local. Turning sync off preserves
+the server copy until the learner deletes it through the sync controls.
+
+Codeforces profile and problem requests use public Codeforces data. Statement
+fallbacks can contact a public archive or reader. The browser loads execution
+tools from a CDN when running code. The hosting provider and external services
+may retain request metadata under their own policies. Review those settings and
+the current service policies before launch.
+
+Feedback is submitted only after consent. Its record excludes account and
+handle fields, although people can include identifying information in free text.
+See [Product feedback](product-feedback.md) for storage and cleanup details.
+Optional payment checkout uses Stripe. See [Paid Practice reports](billing-reports.md)
+for payment records and operational considerations.
+
+The Settings profile download contains the viewed Codeforces profile. It is not
+a complete account or Practice export. Cache clearing removes cached API data.
+Practice backup and sync controls manage training data separately.

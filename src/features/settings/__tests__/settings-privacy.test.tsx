@@ -1,0 +1,24 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { Settings } from '@/features/settings/Settings';
+
+vi.mock('@/features/appearance/components/AppearanceStudio', () => ({ AppearanceStudio: () => null }));
+vi.mock('@/features/notifications/components/NotificationSettings', () => ({ NotificationSettings: () => null }));
+
+describe('Settings data controls', () => {
+  it('explains visibility and exposes only working local controls for a guest', () => {
+    const clear = vi.fn();
+    render(<Settings user={null} onLogout={vi.fn()} onClearCache={clear} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
+    expect(screen.queryByRole('button', { name: 'Public' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Codeforces social settings' })).toHaveAttribute('href', 'https://codeforces.com/settings/social');
+    expect(screen.getByRole('link', { name: 'Read about data and privacy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Cache' }));
+    expect(clear).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Data' }));
+    expect(screen.getByText('Use Practice sync controls to manage your synced training copy.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear cache' }));
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
+});
