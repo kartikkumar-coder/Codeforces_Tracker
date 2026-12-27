@@ -80,7 +80,7 @@ export function getProgressInsights({ days, now, submissions, records, cards, re
   const currentCards = new Map(cards.map(c => [reviewKey(c.problem), c]));
   let dueNow = 0;
   for (const [key, card] of currentCards) {
-    if (!key || card.dueAt > now) continue;
+    if (!key || card.pausedAt != null || card.dueAt > now) continue;
     dueNow++;
     if (card.dueAt >= cohortStart) due.add(reviewCycleKey({ key, dueAt: card.dueAt }));
   }

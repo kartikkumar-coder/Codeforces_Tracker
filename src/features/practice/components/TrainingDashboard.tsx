@@ -1,7 +1,9 @@
 import { useState, type MouseEvent } from 'react';
 import { Button } from '@/shared/components/ui/Button';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { dueReviews, reviewKey, type ReviewCard, type ReviewGrade, type ReviewProblem } from '@/features/practice/model/reviewScheduler';
+import { dueReviews, reviewKey, type ReviewCard, type ReviewGrade, type ReviewProblem, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
+import { ReviewRecall } from '@/features/practice/components/ReviewRecall';
+import type { CFProblem, CFSubmission } from '@/shared/types';
 import type { DailyPlan, TrainingMinutes } from '@/features/practice/model/trainingStore';
 import type { MasteryLevel } from '@/features/practice/model/mastery';
 import { masteryTarget } from '@/features/practice/model/mastery';
@@ -23,6 +25,9 @@ interface Props {
   onLesson: (topicId: string, level: MasteryLevel) => void;
   onGrade: (key: string, grade: ReviewGrade, revision: number) => void;
   onRemove: (key: string) => void;
+  problems?: readonly CFProblem[];
+  submissions?: readonly CFSubmission[] | null;
+  onSchedule?: (key: string, action: ReviewScheduleAction, revision: number) => void;
 }
 
 function ProblemLink({ problem }: { problem: ReviewProblem }) {
@@ -46,16 +51,18 @@ function Grades({ card, onGrade }: { card: ReviewCard; onGrade: Props['onGrade']
 }
 
 export function TrainingDashboard({ plan, started, canStart, changed, minutes, cards, now, completed, automatic,
-  onMinutes, onStart, onToggle, onLesson, onGrade, onRemove }: Props) {
-  const [showScheduled, setShowScheduled] = useState(false);
+  onMinutes, onStart, onToggle, onLesson, onGrade, onRemove, problems, submissions, onSchedule }: Props) {
+  const [view, setView] = useState<'due' | 'scheduled' | 'paused'>('due');
+  const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState(0);
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
   const topic = PRACTICE_TOPICS.find(item => item.id === plan.topicId);
   const levelTarget = topic ? masteryTarget(topic, plan.level, plan.target) : plan.target;
   const due = dueReviews(cards, now);
-  const scheduled = cards.filter(card => card.dueAt > now).sort((a, b) => a.dueAt - b.dueAt);
-  const visible = showScheduled ? scheduled : due;
+  const scheduled = cards.filter(card => card.pausedAt == null && card.dueAt > now).sort((a, b) => a.dueAt - b.dueAt);
+  const paused = cards.filter(card => card.pausedAt != null).sort((a, b) => a.dueAt - b.dueAt);
+  const visible = view === 'scheduled' ? scheduled : view === 'paused' ? paused : showAll ? due : due.slice(0, 5);
   const pages = Math.max(1, Math.ceil(visible.length / 8));
   const currentPage = Math.min(page, pages - 1);
   const completedCount = plan.tasks.filter(task => completed.includes(task.id)).length;
@@ -99,18 +106,31 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
 
     <section aria-labelledby="review-queue-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <div><h2 id="review-queue-title" className="text-xl font-semibold">Spaced review</h2>
-        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{due.length} due · {scheduled.length} scheduled. Recall the approach, then rate how well you remembered it.</p></div>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{due.length} due · {scheduled.length} scheduled · {paused.length} paused. Recall the approach, then rate how well you remembered it.</p></div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Review queue view">
-        <Button type="button" variant={showScheduled ? 'outline' : 'secondary'} aria-pressed={!showScheduled} onClick={() => { setShowScheduled(false); setPage(0); }}>Due now</Button>
-        <Button type="button" variant={showScheduled ? 'secondary' : 'outline'} aria-pressed={showScheduled} onClick={() => { setShowScheduled(true); setPage(0); }}>Scheduled</Button>
+        {([['due', 'Due now'], ['scheduled', 'Scheduled'], ['paused', 'Paused']] as const).map(([value, label]) =>
+          <Button key={value} type="button" variant={view === value ? 'secondary' : 'outline'} aria-pressed={view === value}
+            onClick={() => { setView(value); setPage(0); setRemoveKey(null); }}>{label}</Button>)}
       </div>
-      {visible.length === 0 && <p className="text-sm text-[rgb(var(--muted-foreground))]">{showScheduled ? 'No future reviews scheduled.' : 'No reviews due. Recently accepted or manually added problems appear here when due.'}</p>}
+      {view === 'due' && due.length > 5 && <Button type="button" variant="outline" onClick={() => { setShowAll(!showAll); setPage(0); }}>
+        {showAll ? 'Show manageable queue' : `Show all ${due.length} due reviews`}</Button>}
+      {visible.length === 0 && <p className="text-sm text-[rgb(var(--muted-foreground))]">{view === 'scheduled' ? 'No future reviews scheduled.' : view === 'paused' ? 'No paused reviews.' : 'No reviews due. Recently accepted or manually added problems appear here when due.'}</p>}
       <ul className="space-y-3">{visible.slice(currentPage * 8, currentPage * 8 + 8).map(card => {
         const key = reviewKey(card.problem);
         return <li key={key} className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
           <ProblemLink problem={card.problem} />
           <p className="text-sm text-[rgb(var(--muted-foreground))]">{card.source === 'accepted' ? 'Codeforces accepted' : card.source === 'self-reported' ? 'Self-reported practice' : 'Added manually'} · Due {new Date(card.dueAt).toLocaleString()}</p>
-          <Grades card={card} onGrade={onGrade} />
+          {view !== 'paused' && <>
+            <ReviewRecall key={key + ':' + card.revision} card={card} problems={problems} submissions={submissions}
+              renderProblem={problem => <ProblemLink problem={problem} />} />
+            <Grades card={card} onGrade={onGrade} />
+          </>}
+          {onSchedule && <div className="flex flex-wrap gap-2" role="group" aria-label={'Schedule review of ' + key}>
+            {view === 'paused' ? <Button type="button" variant="outline" onClick={() => onSchedule(key, { type: 'resume' }, card.revision)}>Resume review</Button>
+              : <Button type="button" variant="outline" onClick={() => onSchedule(key, { type: 'pause' }, card.revision)}>Pause review</Button>}
+            {([1, 3, 7] as const).map(days => <Button key={days} type="button" variant="outline"
+              onClick={() => onSchedule(key, { type: 'reschedule', days }, card.revision)}>Reschedule in {days} {days === 1 ? 'day' : 'days'}</Button>)}
+          </div>}
           {removeKey === key ? <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Remove this review?</span>
             <Button type="button" variant="outline" size="sm" onClick={() => { onRemove(key); setRemoveKey(null); }}>Confirm removal</Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => setRemoveKey(null)}>Cancel</Button></div>

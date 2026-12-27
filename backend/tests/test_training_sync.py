@@ -42,6 +42,23 @@ def review_history(**updates: Any) -> dict[str, Any]:
                                         "reviewedAt": 130, "grade": "good"}], **updates}
 
 
+def test_legacy_clients_preserve_paused_cards(tmp_path: Path) -> None:
+    """Omitted pause fields survive old clients and explicit null resumes a card."""
+    async def check() -> None:
+        service = TrainingSyncService(SqliteDatabase(str(tmp_path / "pause.db")))
+        card = {"problem": {"contestId": 2000, "index": "A", "name": "Example"}, "topicId": "implementation",
+                "source": "manual", "stage": 0, "dueAt": 100, "lastReviewedAt": None, "revision": 1}
+        await service.replace("a", "tourist", state(cards=[{**card, "pausedAt": 120}]), 0)
+        old = await service.replace("a", "tourist", state(cards=[card]), 1)
+        assert old.state is not None and old.state["training"]["cards"][0]["pausedAt"] == 120
+        resumed = await service.replace("a", "tourist", state(cards=[{**card, "pausedAt": None}]), 2)
+        assert resumed.state is not None and resumed.state["training"]["cards"][0]["pausedAt"] is None
+        with pytest.raises(TrainingConflictError):
+            await service.replace("a", "tourist", state(cards=[card]), 1)
+
+    anyio.run(check)
+
+
 async def outcomes(database: Database) -> dict[str, object]:
     """Exercise the same compare-and-swap sequence against both adapters."""
     service = TrainingSyncService(database)
@@ -69,6 +86,10 @@ async def outcomes(database: Database) -> dict[str, object]:
     result["history"] = (await service.replace("a", "tourist", {**state(reviewHistory=review_history()), "goal": goal()}, 7)).model_dump()
     result["old_client"] = (await service.replace("a", "tourist", {**state(minutes=30), "goal": None}, 8)).model_dump()
     result["reset_history"] = (await service.replace("a", "tourist", state(reviewHistory=review_history(events=[])), 9)).model_dump()
+    card = {"problem": {"contestId": 2000, "index": "A", "name": "Example"}, "topicId": "implementation",
+            "source": "manual", "stage": 0, "dueAt": 100, "lastReviewedAt": None, "revision": 1}
+    await service.replace("a", "tourist", state(cards=[{**card, "pausedAt": 120}]), 10)
+    result["legacy_pause"] = (await service.replace("a", "tourist", state(cards=[card]), 11)).model_dump()
     return result
 
 
@@ -91,6 +112,7 @@ def test_sqlite_and_d1_parity(tmp_path: Path) -> None:
     assert native["clear_goal"] == {"state": {**state(), "goal": None}, "revision": 7}
     assert native["old_client"] == {"state": {**state(minutes=30, reviewHistory=review_history()), "goal": None}, "revision": 9}
     assert native["reset_history"] == {"state": {**state(reviewHistory=review_history(events=[])), "goal": None}, "revision": 10}
+    assert native["legacy_pause"]["state"]["training"]["cards"][0]["pausedAt"] == 120
 
 
 @pytest.mark.parametrize("invalid", [None, {"since": -1, "events": []}, review_history(events=[{}]),
