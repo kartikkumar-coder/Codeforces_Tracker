@@ -45,6 +45,7 @@ export function PricingPage({ onNavigate, accountAvailable = false, workspaceAva
         </section>
         {offer}
       </div>
+      <PublicLink className="public-back-link" href="/support" destination="support" onNavigate={onNavigate}>Get help with pricing or a report</PublicLink>
     </div>
   );
 }

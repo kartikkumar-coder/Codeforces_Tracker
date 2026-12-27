@@ -201,7 +201,7 @@ try {
   };
   await navigateInApp('practice');
   await until(() => evaluate('!!document.querySelector("#practice-target:not(:disabled)")'), 'Practice target');
-  const target = await evaluate('document.querySelector("#practice-target").options[1]?.value');
+  const target = await evaluate('Array.from(document.querySelector("#practice-target").options).find(o => /^\\d+$/.test(o.value))?.value');
   assert.ok(target && /^\d+$/.test(target), 'a selectable rating is available');
   await evaluate('(() => { const e = document.querySelector("#practice-target"); e.closest("details").open = true; e.value = ' + JSON.stringify(target) + '; e.dispatchEvent(new Event("change", {bubbles:true})); })()');
   await until(() => evaluate('document.querySelector("#practice-target")?.value === ' + JSON.stringify(target)), 'selected target');

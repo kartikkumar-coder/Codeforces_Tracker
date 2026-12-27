@@ -233,6 +233,17 @@ describe('history routing', () => {
     expect(cfApi.getUserInfo).not.toHaveBeenCalled();
   });
 
+  it('opens public support directly and returns home without a profile', async () => {
+    window.history.replaceState({}, '', '/support');
+    renderApp();
+    expect(await screen.findByRole('heading', { name: 'Help and support' })).toBeVisible();
+    expect(document.title).toBe('Help and support | CF Tracker');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
   it('opens Practice and the local solver without a tracked profile', async () => {
     window.history.replaceState({}, '', '/practice');
     renderApp();

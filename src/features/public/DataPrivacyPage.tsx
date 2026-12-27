@@ -38,12 +38,14 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
         <section>
           <h2>Feedback and payments</h2>
           <p>Feedback is voluntary. The form sends your selections, optional message and consent. Avoid including passwords, code or personal information. The feedback record does not include your account or handle.</p>
+          <p>Guests can separately opt in to first-session measurement. When enabled, the app sends a random session token and start, completion or removal events. It omits account details, handles, code and journal text. The server stores a token hash and event timing for up to 30 days, subject to scheduled cleanup. You can stop and request removal from the same browser tab.</p>
           <p>If an optional paid report is offered, checkout is hosted by Stripe. The app records payment status and account association to provide access. Payment providers and hosting services may retain their own records.</p>
         </section>
         <section>
           <h2>Manage your data</h2>
           <p>Use Practice sync controls to remove a synced training copy. Signed-in users can delete their CF Tracker account from Settings after confirming their password. Browser-local data can remain on this device. Settings also includes cache controls and a download of the viewed Codeforces profile.</p>
           <p>The Send feedback button in the header accepts product reports and does not provide a reply channel.</p>
+          <PublicLink className="public-back-link" href="/support" destination="support" onNavigate={onNavigate}>Get help and support</PublicLink>
         </section>
       </div>
     </article>

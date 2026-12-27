@@ -29,6 +29,7 @@ import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
 import { SearchPage } from '@/features/search/Search';
 import { PricingPage } from '@/features/public/PricingPage';
 import { DataPrivacyPage } from '@/features/public/DataPrivacyPage';
+import { SupportPage } from '@/features/public/SupportPage';
 import { PublicLink } from '@/features/public/PublicLink';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
@@ -69,6 +70,7 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   search: { title: '', description: '' },
   pricing: { title: '', description: '' },
   privacy: { title: '', description: '' },
+  support: { title: '', description: '' },
 };
 
 const queryClient = new QueryClient({
@@ -148,10 +150,10 @@ function AppContent() {
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
-  const pageTitle = activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' ? null : PAGE_TITLES[activePage];
+  const pageTitle = activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' || activePage === 'support' ? null : PAGE_TITLES[activePage];
 
   useEffect(() => {
-    document.title = activePage === 'pricing' ? 'Pricing | CF Tracker' : activePage === 'privacy'
+    document.title = activePage === 'support' ? 'Help and support | CF Tracker' : activePage === 'pricing' ? 'Pricing | CF Tracker' : activePage === 'privacy'
       ? 'Data and privacy | CF Tracker' : 'CF Tracker | Codeforces Practice and Analytics';
   }, [activePage]);
 
@@ -705,6 +707,8 @@ function AppContent() {
       case 'pricing':
         return <PricingPage onNavigate={handleNavigate} accountAvailable={accountAvailable} workspaceAvailable={Boolean(currentUser)}
           offer={<Suspense fallback={null}><ReportOffer /></Suspense>} />;
+      case 'support':
+        return <SupportPage onNavigate={handleNavigate} />;
       case 'privacy':
         return <DataPrivacyPage onNavigate={handleNavigate} signedIn={accountAvailable} />;
       case 'search':
@@ -807,6 +811,7 @@ function AppContent() {
               <nav aria-label="Information" className="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-2">
                 <PublicLink href="/pricing" destination="pricing" onNavigate={handleNavigate} className="public-back-link">Pricing</PublicLink>
                 <PublicLink href="/privacy" destination="privacy" onNavigate={handleNavigate} className="public-back-link">Data and privacy</PublicLink>
+                <PublicLink href="/support" destination="support" onNavigate={handleNavigate} className="public-back-link">Help and support</PublicLink>
               </nav>
               {!currentUser && activePage === 'search' && <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]">
                 Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">Ctrl/⌘ + K</kbd> to focus search
