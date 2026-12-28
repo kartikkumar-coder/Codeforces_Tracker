@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PublicLanding } from '@/features/public/PublicLanding';
 import { PricingPage } from '@/features/public/PricingPage';
 import { PublicLink } from '@/features/public/PublicLink';
+import { beginnerTopics, topicPath } from '@/features/public/topics/publicTopics';
 import { onOpenAuthDialog } from '@/shared/events/authDialogEvents';
 import { isPage, pageToPath, pathToPage } from '@/app/navigation';
 
@@ -12,6 +13,10 @@ describe('public entry', () => {
     render(<PublicLanding onNavigate={navigate} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Build a better practice routine.' })).toHaveFocus();
     expect(screen.getByText('Example learning session')).toBeVisible();
+    const firstLesson = screen.getByRole('link', { name: 'Read the first lesson' });
+    expect(firstLesson).toHaveAttribute('href', topicPath(beginnerTopics()[0].id));
+    expect(firstLesson).toHaveClass('public-action--primary');
+    expect(screen.getByText(/Implementation, a worked example and a quick reasoning check/)).toBeVisible();
     const practice = screen.getByRole('link', { name: 'Open free Practice' });
     const pricing = screen.getByRole('link', { name: 'View pricing' });
     expect(practice).toHaveAttribute('href', '/practice');

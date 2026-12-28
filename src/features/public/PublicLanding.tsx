@@ -28,19 +28,19 @@ export function PublicLanding({ onNavigate }: PublicLandingProps) {
           Learn competitive programming techniques, solve matching problems and revisit what you missed. Start without an account.
         </p>
         <div className="public-actions">
-          <PublicLink className="public-action public-action--primary" href="/practice" destination="practice" onNavigate={onNavigate}>
+          <a className="public-action public-action--primary" href="/topics/implementation/">Read the first lesson</a>
+          <PublicLink className="public-action public-action--secondary" href="/practice" destination="practice" onNavigate={onNavigate}>
             Open free Practice
           </PublicLink>
-          <PublicLink className="public-action public-action--secondary" href="/pricing" destination="pricing" onNavigate={onNavigate}>
-            View pricing
-          </PublicLink>
         </div>
+        <p className="public-first-lesson-note">Start with Implementation, a worked example and a quick reasoning check.</p>
         <div className="public-hero-links">
           <a className="public-profile-link" href="#profile-discovery">
             <Search size={16} aria-hidden="true" /> Look up a Codeforces profile
           </a>
           <a className="public-profile-link" href="/topics/">Browse topic lessons</a>
           <a className="public-profile-link" href="/topics/#start-here">New to competitive programming? Start here</a>
+          <PublicLink className="public-profile-link" href="/pricing" destination="pricing" onNavigate={onNavigate}>View pricing</PublicLink>
         </div>
       </div>
       <section className="public-session" aria-labelledby="public-session-title">

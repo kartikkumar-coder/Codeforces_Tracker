@@ -63,6 +63,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0013_account_removal.sql",
     MIGRATIONS_DIR / "0014_first_session.sql",
     MIGRATIONS_DIR / "0015_practice_experiment.sql",
+    MIGRATIONS_DIR / "0016_feedback_receipts.sql",
 )
 
 

@@ -295,10 +295,39 @@ def main():
                 page.reload(wait_until="networkidle")
                 page.get_by_text("Goals, insights and tools").click()
                 expect(journal.get_by_text("Verify backup fixture")).to_be_visible()
+                opportunities = page.get_by_role("region", name="Competition opportunities")
+                opportunities.get_by_text("Back up or restore opportunity plans").click()
+                opportunity_fixture = {
+                    "format": "cf-tracker-opportunities", "version": 1, "exportedAt": 1700000000000,
+                    "profile": {"accountId": None, "handle": ""}, "store": {"version": 1, "opportunities": [{
+                        "id": "fixture-event", "revision": 0, "title": "Fixture hackathon",
+                        "url": "https://devpost.com/hackathons/fixture", "deadline": "2028-02-29",
+                        "topicId": "implementation", "steps": ["submission"],
+                        "receipt": {"currency": "USD", "minorUnits": 1234},
+                    }]},
+                }
+                opportunities.get_by_label("Choose an opportunity backup to preview").set_input_files({
+                    "name": "opportunities.json", "mimeType": "application/json",
+                    "buffer": json.dumps(opportunity_fixture).encode(),
+                })
+                expect(opportunities.get_by_role("heading", name="Opportunity backup preview")).to_be_focused()
+                expect(opportunities.get_by_text("Plans to add · 1")).to_be_visible()
+                opportunities.get_by_role("button", name="Confirm local merge").focus()
+                page.keyboard.press("Enter")
+                expect(opportunities.get_by_text("USD 12.34", exact=False)).to_be_visible()
+                page.reload(wait_until="networkidle")
+                page.get_by_text("Goals, insights and tools").click()
+                expect(opportunities.get_by_role("heading", name="Fixture hackathon")).to_be_visible()
+                page.get_by_label("Choose a topic", exact=True).select_option("implementation")
+                mark = page.get_by_role("button", name="Mark practiced in this browser").first
+                mark.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Practice this topic")).to_be_focused()
+                expect(page.get_by_text("marked practiced in this browser.", exact=False)).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, local backup, reload, focus, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, practiced focus, reload, reduced motion, width")
                 context.close()
             problems_unavailable = True
             context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce", service_workers="block")

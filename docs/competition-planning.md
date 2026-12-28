@@ -16,8 +16,13 @@ automatic notification. Check the organizer’s exact deadline. A selected study
 focus opens the corresponding guided lesson at the learner’s current level.
 
 Plans are stored in the browser for the selected account and handle. They are
-excluded from training sync and backups. Clearing browser storage can remove
-them. Editing rechecks the stored revision to avoid replacing a newer change in
+excluded from training sync and training backups. Use **Back up or restore
+opportunity plans** to download a separate private JSON file. It contains the
+account identifier, handle, links, checklist and any self-reported prizes.
+Restore requires the same account and handle and previews additions. Existing
+plans win when IDs or links conflict. The 20-plan limit still applies. Keep the
+file somewhere private. Clearing browser storage can remove plans.
+Editing rechecks the stored revision to avoid replacing a newer change in
 another tab. Browser storage is not an atomic database, so simultaneous writes
 can still race. If storage cannot be read, the planner leaves it untouched.
 

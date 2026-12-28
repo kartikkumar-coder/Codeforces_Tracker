@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -9,9 +10,10 @@ from unittest.mock import patch
 import anyio
 import pytest
 
-from backend.services import account_deletion, password_reset
+from backend.services import account_deletion, billing, password_reset
 from backend.services.account_deletion_schema import ACCOUNT_REMOVAL_SCHEMA, OWNED_TABLES
 from backend.services.auth import AuthService
+from backend.services.billing_provider import BillingConfig
 from backend.storage import Database, SqliteDatabase, Statement
 from d1_fakes import MIGRATIONS_DIR, d1_environment, migrated_connection
 from friend_api_fakes import FriendEnv, PASSWORD, signed_in_client
@@ -46,7 +48,7 @@ async def exercise(database: Database) -> None:
                   ("notice-a", owner.id, "test", "title", "body", "/", 1)),
         Statement("INSERT INTO training_sync VALUES (?,?,?,?)", (owner.id, "tourist", 1, '{}')),
         Statement("INSERT INTO billing_checkouts VALUES (?,?,?,?,?,?,?,?,?)",
-                  ("token-a", owner.id, 1, 100, 499, 0, "pending", None, None)),
+                  ("token-a", owner.id, 1, 9_000_000_000, 499, 0, "pending", None, None)),
         Statement("INSERT INTO billing_purchases VALUES (?,?,?,?,?)", ("pi_a", owner.id, "cs_a", 499, 0)),
         Statement("INSERT INTO billing_limits VALUES (?,?,?,?)", (owner.id, "checkout", 1, 1)),
     )
@@ -93,6 +95,79 @@ def test_deletion_sqlite_and_d1(tmp_path: Path) -> None:
         with closing(migrated_connection()) as connection:
             async with d1_environment(connection) as database:
                 await exercise(database)
+    anyio.run(run)
+
+
+async def exercise_abandoned_checkout(database: Database) -> None:
+    auth = AuthService(database)
+    await auth.init_db()
+    owner = await auth.register("checkout@example.com", PASSWORD)
+    session = await auth.login(owner.email, PASSWORD)
+    await account_deletion._prepare(auth)
+    now = int(time.time())
+    await database.execute(
+        "INSERT INTO billing_checkouts VALUES (?,?,?,?,?,?,?,?,?)",
+        ("fixture", owner.id, now - 1000, now - 299, 499, 0, "pending", None, None),
+    )
+    # Even an unsaved attempt is protected through the grace period.
+    with patch.object(account_deletion, "now_seconds", return_value=now):
+        assert await account_deletion.delete_account(auth, owner.id, session.id, PASSWORD) == "pending"
+        await database.execute("UPDATE billing_checkouts SET expires_at=? WHERE token='fixture'", (now - 301,))
+        # A known provider session must be reconciled even after its expiry.
+        await database.execute("UPDATE billing_checkouts SET session_id='cs_test_123' WHERE token='fixture'")
+        assert await account_deletion.delete_account(auth, owner.id, session.id, PASSWORD) == "pending"
+        await database.execute("UPDATE billing_checkouts SET session_id=NULL, checkout_url='https://checkout.stripe.com/' "
+                               "WHERE token='fixture'")
+        assert await account_deletion.delete_account(auth, owner.id, session.id, PASSWORD) == "pending"
+    await database.execute("DELETE FROM billing_checkouts WHERE token='fixture'")
+
+    # A provider response arriving after deletion must not redirect to an
+    # untracked checkout. A later signed webhook cannot recreate the purchase.
+    await database.execute("INSERT INTO training_sync VALUES (?,?,?,?)", (owner.id, "tourist", 1, "{}"))
+    service = billing.BillingService(database)
+    config = BillingConfig("sk_test_example", "whsec_example", "https://tracker.example", 499, False)
+    started, release = anyio.Event(), anyio.Event()
+    fields_seen: dict[str, str] = {}
+    errors: list[int] = []
+
+    async def delayed_provider(config: BillingConfig, method: str, path: str,
+                               fields: dict[str, str] | None = None, idempotency: str | None = None) -> dict:
+        assert method == "POST" and fields is not None
+        fields_seen.update(fields)
+        started.set()
+        await release.wait()
+        return {"id": "cs_test_123", "url": "https://checkout.stripe.com/c/pay/test", "livemode": False}
+
+    async def checkout() -> None:
+        try:
+            await service.checkout(owner.id, config)
+        except billing.BillingError as exc:
+            errors.append(exc.status)
+
+    with patch.object(billing, "stripe_request", delayed_provider):
+        async with anyio.create_task_group() as group:
+            group.start_soon(checkout)
+            await started.wait()
+            await database.execute("UPDATE billing_checkouts SET expires_at=? WHERE user_id=?", (now - 301, owner.id))
+            with patch.object(account_deletion, "now_seconds", return_value=now):
+                assert await account_deletion.delete_account(auth, owner.id, session.id, PASSWORD) == "deleted"
+            release.set()
+    assert errors == [409]
+    await service.apply_checkout({
+        "id": "cs_test_123", "livemode": False, "mode": "payment", "payment_status": "paid",
+        "currency": "usd", "amount_total": 499, "payment_intent": "pi_test_123",
+        "metadata": {"cf_billing_token": fields_seen["metadata[cf_billing_token]"], "cf_account_id": owner.id},
+    }, False)
+    assert await database.fetch_one("SELECT 1 FROM billing_purchases WHERE user_id=?", (owner.id,)) is None
+    assert await database.fetch_one("SELECT 1 FROM billing_checkouts WHERE user_id=?", (owner.id,)) is None
+
+
+def test_abandoned_checkout_deletion_and_late_provider_response(tmp_path: Path) -> None:
+    async def run() -> None:
+        await exercise_abandoned_checkout(SqliteDatabase(str(tmp_path / "abandoned.db")))
+        with closing(migrated_connection()) as connection:
+            async with d1_environment(connection) as database:
+                await exercise_abandoned_checkout(database)
     anyio.run(run)
 
 

@@ -10,6 +10,11 @@ messages carefully.
 
 The application stores an internal row number, area, category, optional text,
 consent version and UTC day. The endpoint does not read account credentials.
+The browser also generates a random identifier for each submitted draft. A
+short-lived receipt stores its hash, a keyed payload fingerprint, a random
+operation identifier and the creation time. It contains no message text,
+account identifier or network address. The browser reuses the identifier for
+an uncertain retry of the same draft and creates a new one for changed content.
 Network addresses are used in a bounded, isolate-local rate limiter and are
 not persisted by the feedback feature. The application skips its request log
 for this endpoint. Hosting providers and edge infrastructure may have their
@@ -21,13 +26,20 @@ window. A shared database counter permits at most 100 accepted submissions per
 hour across isolates. Local buckets can be evicted or reset by an isolate
 restart. The global cap remains in effect, but a distributed sender could
 exhaust it. Monitor capacity and use appropriate edge abuse controls if needed.
-Failed storage attempts may consume a global slot. Retrying after a network
-failure can create a duplicate if the earlier submission succeeded.
+Receipt creation, capacity reservation and feedback storage happen in one
+database batch. A retry with the same identifier and content succeeds without
+another record or capacity charge, even when the global cap is full. Reusing
+an identifier with different content is rejected. Legacy clients without an
+identifier remain supported and receive a new server-generated identifier for
+each request, so their retries can still create duplicates. The local limiter
+also applies to retries.
 
-Migration `0012_product_feedback.sql` creates the D1 tables. Apply migrations
-before deploying the updated Worker. Native SQLite creates the tables on first
-use. The scheduled notification job removes up to 200 feedback rows per run
-once they are older than 90 UTC days, and removes old rate windows. Cleanup
+Migrations `0012_product_feedback.sql` and `0016_feedback_receipts.sql` create
+the D1 tables. Apply migrations before deploying the updated Worker. Native
+SQLite creates the tables on first use. The scheduled notification job removes
+up to 200 feedback rows per run once they are older than 90 UTC days, up to 200
+receipts older than 24 hours, and old rate windows. Receipt deduplication is
+available only while the receipt exists. Cleanup
 depends on the job running and may lag during outages or a backlog. Monitor
 scheduled-job failures and the oldest stored day. Native development needs its
 notification loop running for automatic cleanup.

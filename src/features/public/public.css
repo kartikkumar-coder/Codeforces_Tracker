@@ -34,6 +34,12 @@
   margin-top: 20px;
 }
 .public-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.public-first-lesson-note {
+  color: rgb(var(--muted-foreground));
+  font-size: .925rem;
+  line-height: 1.5;
+  margin-top: 12px;
+}
 .public-action {
   display: inline-flex;
   align-items: center;

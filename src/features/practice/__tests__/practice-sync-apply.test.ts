@@ -85,6 +85,19 @@ describe('Practice sync application', () => {
     expect(store.has(journal)).toBe(true);
   });
 
+  it('keeps the recovery journal if another tab edits an already-written key before commit', () => {
+    const otherEdit = JSON.stringify({ ...previous.training, minutes: 30 });
+    vi.mocked(localStorage.setItem).mockImplementation((k, v) => {
+      store.set(k, v);
+      if (k === PRACTICE_TARGET_STORAGE_KEY) store.set(key, otherEdit);
+    });
+    expect(applyPracticeSync(account, handle, next, previous)).toBe(false);
+    expect(store.get(key)).toBe(otherEdit);
+    expect(store.has(journal)).toBe(true);
+    expect(recoverSyncApply(key)).toBe(false);
+    expect(store.get(key)).toBe(otherEdit);
+  });
+
   it('rejects a stale local target before writing any snapshot keys', () => {
     store.set(PRACTICE_TARGET_STORAGE_KEY, JSON.stringify([[scope, 2300], [other, 1300]]));
     const before = new Map(store);

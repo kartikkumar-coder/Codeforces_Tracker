@@ -54,6 +54,45 @@ describe('voluntary feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/saved for review/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = fetchMock.mock.calls[0][1] as RequestInit;
+    const retry = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(first.headers).toEqual(retry.headers);
+    expect(first.headers).toMatchObject({ 'X-Feedback-Submission': expect.stringMatching(/^[a-f0-9]{64}$/) });
+  });
+
+  it('uses a fresh identifier when the draft changes after uncertain delivery', async () => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ok: true, status: 201 });
+    vi.stubGlobal('fetch', fetchMock);
+    fill();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be confirmed/);
+    fireEvent.change(screen.getByLabelText('Details (optional)'), { target: { value: 'A different issue.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/saved for review/);
+    const first = fetchMock.mock.calls[0][1] as RequestInit;
+    const next = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(first.headers).not.toEqual(next.headers);
+  });
+
+  it('locks the submitted draft while delivery is pending and retries it after closing', async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce({ ok: true, status: 201 });
+    vi.stubGlobal('fetch', fetchMock);
+    fill();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
+    expect(screen.getByLabelText('Details (optional)')).toBeDisabled();
+    expect(screen.getByLabelText('Area')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/saved for review/);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).headers)
+      .toEqual((fetchMock.mock.calls[1][1] as RequestInit).headers);
   });
 
   it('reports capacity limits and requires fresh consent after closing', async () => {

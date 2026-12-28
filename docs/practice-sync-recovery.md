@@ -9,6 +9,8 @@ selected target. Browser storage has no multi-key transaction, so the app
 first saves a local recovery journal containing the previous and proposed
 values. It removes the journal after all writes succeed. A failed write is
 rolled back when the saved values still match the transaction.
+Before committing, the app rechecks every written value. An intervening edit
+leaves the journal in place for recovery and preserves the other tab’s value.
 
 If rollback fails or the browser closes mid-apply, Practice offers recovery
 before sync resumes. Recovery waits 30 seconds for a transaction started in

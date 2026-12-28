@@ -266,7 +266,13 @@ def check_public_controls(worker) -> None:
     expect(experiment_path, {**assignment, "action": "revoke"}, 204)
     expect(experiment_path, assignment, 409)
     feedback = {"area": "practice", "category": "confusing", "message": "Local fixture", "consent": True}
-    expect("/api/general/feedback", feedback, 201)
+    feedback_headers = {"X-Feedback-Submission": "ab" * 32}
+    for _ in range(2):
+        response = worker.call("POST", "/api/general/feedback", payload=feedback, headers=feedback_headers)
+        assert response.status == 201
+    conflict = worker.call("POST", "/api/general/feedback", payload={**feedback, "message": "Changed fixture"},
+                           headers=feedback_headers)
+    assert conflict.status == 409
     expect("/api/general/feedback", {**feedback, "consent": False}, 422)
     offer = worker.call("GET", "/api/billing/offer")
     assert offer.status == 200 and offer.body.get("available") is False

@@ -66,8 +66,8 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   );
 
   const problemsetQuery = useQuery({
-    queryKey: ['codeforces-problemset'],
-    queryFn: () => cfApi.getProblems(),
+    queryKey: ['codeforces-practice-problemset'],
+    queryFn: () => cfApi.getProblems('practice'),
   });
   const queueQuery = useQuery({
     queryKey: queueKey,

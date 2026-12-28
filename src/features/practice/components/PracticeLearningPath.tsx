@@ -226,6 +226,7 @@ function LearningPath({
   const draftBaseline = useRef<MistakeEntry | null>(initialDraft?.baseline ?? null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [trainingFeedback, setTrainingFeedback] = useState('');
+  const [practiceFeedback, setPracticeFeedback] = useState<{ source: 'recommendation' | 'bank'; message: string } | null>(null);
   const [trainingImported, setTrainingImported] = useState(false);
   const focusLesson = useRef(Boolean(initialTopic));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
@@ -334,6 +335,7 @@ function LearningPath({
   const reviewKeys = useMemo(() => new Set(training.state.cards.map(card => reviewKey(card.problem))), [training.state.cards]);
 
   const selectTopic = (id: string | null) => {
+    setPracticeFeedback(null);
     updateTopicRequest(id);
     setLevelChoice(null);
     setPreferences(current => ({ ...current, selectedTopic: id }));
@@ -383,13 +385,19 @@ function LearningPath({
         cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topicId, source, Date.now())] };
     });
   };
-  const markPracticed = (problem: CFProblem & { contestId: number; rating: number }) => {
-    recordPractice(problem);
+  const markPracticed = (problem: CFProblem & { contestId: number; rating: number }, source: 'recommendation' | 'bank') => {
+    const practiceSaved = recordPractice(problem);
     const key = reviewKey(problem);
-    training.update(current => {
+    const reviewSaved = training.update(current => {
       if (!key || current.dismissed.includes(key) || current.cards.some(card => reviewKey(card.problem) === key)) return current;
       return { ...current, cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, 'self-reported', Date.now())] };
     });
+    const label = `${problem.contestId}${problem.index}`;
+    setPracticeFeedback({ source, message: !practiceSaved
+      ? `${label} could not be saved to browser practice. Retry learning storage.`
+      : !reviewSaved ? `${label} was marked practiced, but review storage needs a retry.`
+        : `${label} marked practiced in this browser.` });
+    if (source === 'recommendation') practiceHeading.current?.focus();
   };
   const beginJournal = (problem?: ReviewProblem, topicId = topic.id) => {
     if (draft) {
@@ -482,6 +490,7 @@ function LearningPath({
     return applied && saved;
   };
   const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
+    setPracticeFeedback(null);
     updateTopicRequest(topicId);
     setPreferences(current => ({ ...current, selectedTopic: topicId }));
     setLevelChoice({ topicId, level: nextLevel });
@@ -694,7 +703,7 @@ function LearningPath({
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
-            onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
+            onLevel={next => { setPracticeFeedback(null); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
             <Button type="button" onClick={goToPractice}>
@@ -721,6 +730,7 @@ function LearningPath({
         <ProblemDifficulty topic={topic} level={level} target={target} levelTarget={levelTarget}
           customTarget={customTarget} adaptive={adaptive} recommendation={adaptiveRecommendation}
           savedTarget={adaptivePreference.preference.manualTarget} onModeChange={changeDifficulty} />
+        <p role="status" aria-live="polite" className="text-sm">{practiceFeedback?.source === 'recommendation' ? practiceFeedback.message : ''}</p>
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
@@ -751,7 +761,7 @@ function LearningPath({
               </ol>
             </details>
             <div className="mt-3 flex flex-wrap gap-3">
-              <button type="button" onClick={() => markPracticed(problem)}
+              <button type="button" onClick={() => markPracticed(problem, 'recommendation')}
                 className="min-h-11 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">Mark practiced in this browser</button>
               <button type="button" disabled={inReview} onClick={() => addReview(problem, 'manual')}
                 aria-label={'Add ' + problem.contestId + problem.index + ' to review'} className="min-h-11 text-sm text-[rgb(var(--primary))] underline disabled:opacity-60">{inReview ? 'In review' : 'Add to review'}</button>
@@ -774,7 +784,8 @@ function LearningPath({
           canSave={accountId !== null}
           saving={saving}
           onSave={onSave}
-          onRecord={markPracticed}
+          onRecord={problem => markPracticed(problem, 'bank')}
+          practiceFeedback={practiceFeedback?.source === 'bank' ? practiceFeedback.message : ''}
           reviewKeys={reviewKeys}
           onReview={addReview}
           onLog={beginJournal}

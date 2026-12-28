@@ -613,3 +613,35 @@ live purchase was performed. The release was deployed from the local feature
 branch without pushing or merging it. A future deployment from `main` can
 replace this version until the release source is reconciled through the
 authorized repository process.
+
+## 20. Production release safeguards and recovery
+
+The production workflow serializes deployment jobs and skips a queued revision
+when it is no longer the head of `main`. It deploys with `--keep-vars` to retain
+dashboard-managed variables. Secrets remain managed separately. A new push can
+arrive after the head check, in which case its deployment waits for the active
+job to finish. GitHub retains at most one pending job in a concurrency group.
+If a newer pending job was replaced and the remaining job reports that it was
+superseded, rerun the workflow for the current `main` revision.
+
+Before a release with database migrations, an authorized operator
+should record the current Worker version and the D1 Time Travel bookmark in
+protected operational storage. The following read-only command retrieves the
+bookmark. Keep its output out of public logs, commits and issue comments.
+
+```powershell
+npx.cmd wrangler d1 time-travel info cf-tracker --json
+```
+
+The workflow does not persist a recovery bookmark or database export. For a
+release with data changes, arrange a protected backup and confirm the recovery
+window before the migration runs. A bookmark expires according to the D1 plan.
+Use the export and restore procedure in section 9 for longer retention, and
+store exports securely because they may contain account data.
+
+If deployment fails after migrations, first assess whether the previous Worker
+is compatible with the migrated schema. A Worker rollback does not undo D1
+changes. Any database restore requires separate authorization and can lose
+subsequent writes. Check the affected time range and preserve current data
+before attempting recovery. Verify the resulting Worker and schema with
+read-only checks.

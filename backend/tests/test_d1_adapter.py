@@ -191,6 +191,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "login_attempt_limits",
         "product_feedback",
         "feedback_rate_windows",
+        "feedback_receipts",
         "training_sync",
         "practice_reminder_preferences",
         "study_challenges",

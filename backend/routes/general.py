@@ -1,6 +1,6 @@
 """General API routes (contests, problems, health)."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Path, Request, Response
-from typing import List
+from typing import List, Literal
 import time
 from datetime import datetime, timezone
 
@@ -106,11 +106,19 @@ async def get_contest(
         429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
     },
 )
-async def get_problems(response: Response) -> APIResponse[dict]:
-    """Get all Codeforces problems with statistics."""
+async def get_problems(response: Response, view: Literal["practice"] | None = Query(None)) -> APIResponse[dict]:
+    """Get the full problemset, or only the fields used by Practice."""
     try:
         problems = await cf_api_service.get_problemset()
         _apply_cache_headers(response)
+        if view == "practice":
+            # Project after reading the shared cache. Other clients and stale
+            # fallback continue to use the original upstream response.
+            fields = ("contestId", "index", "name", "type", "rating", "tags")
+            return APIResponse(data={"problems": [
+                {field: problem[field] for field in fields if field in problem}
+                for problem in problems.get("problems", [])
+            ]})
         return APIResponse(data=problems)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])

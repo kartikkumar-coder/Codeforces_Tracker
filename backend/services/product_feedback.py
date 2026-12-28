@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
 import re
+import secrets
 import sys
 from collections import OrderedDict
 from typing import Literal
@@ -11,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.services.notifications import now_seconds
 from backend.config import get_settings
-from backend.storage import D1Database, Database, SqliteDatabase
+from backend.storage import D1Database, Database, SqliteDatabase, Statement
 
 Area = Literal["practice", "solve", "analytics", "account", "other"]
 Category = Literal["bug", "confusing", "missing", "other"]
@@ -22,6 +25,8 @@ LOCAL_WINDOW = 900
 LOCAL_LIMIT = 5
 MAX_LOCAL_BUCKETS = 1000
 RETENTION_DAYS = 90
+RECEIPT_SECONDS = 86400
+Acceptance = Literal["accepted", "duplicate", "conflict", "full"]
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS product_feedback (
@@ -30,6 +35,10 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_product_feedback_day ON product_feedback(created_day)",
     """CREATE TABLE IF NOT EXISTS feedback_rate_windows (
        window_start INTEGER PRIMARY KEY, hits INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS feedback_receipts (
+       token_hash TEXT PRIMARY KEY, payload_mac TEXT NOT NULL,
+       operation_id TEXT NOT NULL, created_at INTEGER NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_feedback_receipts_created ON feedback_receipts(created_at)",
 )
 
 
@@ -92,24 +101,44 @@ class FeedbackService:
             await self.database.init_schema(SCHEMA)
             self._ready = True
 
-    async def reserve_global(self, now: int) -> bool:
-        """Atomically bound accepted submissions across all isolates."""
+    async def accept(self, feedback: FeedbackInput, now: int, token: str) -> Acceptance:
+        """Atomically deduplicate retries and reserve capacity on both databases."""
         await self.init_db()
+        token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+        payload = json.dumps(feedback.model_dump(), sort_keys=True, separators=(",", ":"))
+        payload_mac = hmac.new(bytes.fromhex(token), payload.encode(), hashlib.sha256).hexdigest()
+        operation = secrets.token_hex(16)
         window = now - now % GLOBAL_WINDOW
-        result = await self.database.execute(
-            """INSERT INTO feedback_rate_windows(window_start,hits) VALUES (?,1)
-               ON CONFLICT(window_start) DO UPDATE SET hits=hits+1 WHERE hits<?""",
-            (window, GLOBAL_LIMIT),
+        results = await self.database.batch((
+            Statement(
+                """INSERT OR IGNORE INTO feedback_receipts(token_hash,payload_mac,operation_id,created_at)
+                   SELECT ?,?,?,? WHERE COALESCE((SELECT hits FROM feedback_rate_windows
+                     WHERE window_start=?),0)<?""",
+                (token_hash, payload_mac, operation, now, window, GLOBAL_LIMIT),
+            ),
+            Statement(
+                """INSERT INTO feedback_rate_windows(window_start,hits)
+                   SELECT ?,1 FROM feedback_receipts WHERE token_hash=? AND operation_id=?
+                   ON CONFLICT(window_start) DO UPDATE SET hits=hits+1""",
+                (window, token_hash, operation),
+            ),
+            Statement(
+                """INSERT INTO product_feedback(area,category,message,consent_version,created_day)
+                   SELECT ?,?,?,1,? FROM feedback_receipts WHERE token_hash=? AND operation_id=?""",
+                (feedback.area, feedback.category, feedback.message, now // 86400, token_hash, operation),
+            ),
+        ))
+        if results[0].rowcount:
+            return "accepted"
+        receipt = await self.database.fetch_one(
+            "SELECT payload_mac FROM feedback_receipts WHERE token_hash=?", (token_hash,),
         )
-        return result.rowcount > 0
-
-    async def submit(self, feedback: FeedbackInput, now: int) -> None:
-        await self.init_db()
-        await self.database.execute(
-            """INSERT INTO product_feedback(area,category,message,consent_version,created_day)
-               VALUES (?,?,?,1,?)""",
-            (feedback.area, feedback.category, feedback.message, now // 86400),
-        )
+        if receipt is None:
+            return "full"
+        saved_mac = receipt["payload_mac"]
+        if isinstance(saved_mac, str) and hmac.compare_digest(saved_mac, payload_mac):
+            return "duplicate"
+        return "conflict"
 
     async def prune(self, now: int) -> None:
         """Remove expired records in bounded batches, including old global counters."""
@@ -120,6 +149,11 @@ class FeedbackService:
             (now // 86400 - RETENTION_DAYS,),
         )
         await self.database.execute("DELETE FROM feedback_rate_windows WHERE window_start<?", (now - 86400,))
+        await self.database.execute(
+            """DELETE FROM feedback_receipts WHERE token_hash IN (
+               SELECT token_hash FROM feedback_receipts WHERE created_at<? ORDER BY created_at LIMIT 200)""",
+            (now - RECEIPT_SECONDS,),
+        )
 
 
 feedback_service = FeedbackService()

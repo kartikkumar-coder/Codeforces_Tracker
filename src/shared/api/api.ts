@@ -807,8 +807,8 @@ class CFApi {
     };
   }
 
-  async getProblems(): Promise<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }>; stale?: boolean }> {
-    const { data, stale } = await this.requestResult<{ problems: CFProblem[]; problemStatistics: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems');
+  async getProblems(view?: 'practice'): Promise<{ problems: CFProblem[]; problemStatistics?: Array<{ contestId: number; index: string; solvedCount: number }>; stale?: boolean }> {
+    const { data, stale } = await this.requestResult<{ problems: CFProblem[]; problemStatistics?: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems', view ? { view } : {});
     return stale ? { ...data, stale: true } : data;
   }
 

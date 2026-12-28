@@ -89,6 +89,37 @@ def test_the_deploy_job_applies_the_migrations_first(
     assert migration < deployment
 
 
+def test_production_releases_preserve_variables_and_are_serialized(
+    workflow: dict[str, object],
+) -> None:
+    """Concurrent releases cannot overwrite each other or remove dashboard vars."""
+    deployer = _deployer(workflow)
+    concurrency = deployer.get("concurrency")
+    assert isinstance(concurrency, dict)
+    assert concurrency.get("group") == "cf-tracker-production"
+    assert concurrency.get("cancel-in-progress") is False
+
+    steps = _steps(deployer)
+    guard = next(step for step in steps if step.get("id") == "release-head")
+    guard_run = str(guard.get("run"))
+    assert "git ls-remote --exit-code origin refs/heads/main" in guard_run
+    assert '"$main_sha" = "$GITHUB_SHA"' in guard_run
+    assert "current=false" in guard_run
+    for step in steps:
+        command = str(step.get("run", ""))
+        if "wrangler d1 migrations apply" in command or "wrangler deploy" in command:
+            assert step.get("if") == "steps.release-head.outputs.current == 'true'"
+        if "wrangler deploy" in command:
+            assert "--keep-vars" in command
+
+
+def test_runnable_study_labs_are_checked_in_frontend_ci(workflow: dict[str, object]) -> None:
+    """The compiled lab fixtures and their input validation both run in CI."""
+    runs = "\n".join(_runs(_jobs(workflow)["frontend-test"]))
+    assert "npm run test:study-labs" in runs
+    assert "node --test scripts/validate-study-lab-input.test.mjs" in runs
+
+
 def test_production_verification_is_read_only_and_runs_after_deploy(workflow: dict[str, object]) -> None:
     """Production checks use the deployed URL without creating accounts."""
     steps = _run_steps(_deployer(workflow))

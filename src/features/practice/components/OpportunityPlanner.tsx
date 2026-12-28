@@ -4,6 +4,8 @@ import { createOpportunity, formatPrizeAmount, OPPORTUNITY_STEPS, opportunitySto
 import { useOpportunityPlanner } from '@/features/practice/model/useOpportunityPlanner';
 import { localDay } from '@/features/practice/model/trainingStore';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
+import { OpportunityBackupPanel } from '@/features/practice/components/OpportunityBackupPanel';
+import { type BackupProfile } from '@/features/practice/model/trainingBackup';
 
 const field = 'min-h-11 w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-sm text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]';
 const button = 'inline-flex min-h-11 items-center rounded-lg border border-[rgb(var(--card-border))] px-3 text-sm font-medium text-[rgb(var(--primary))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))] disabled:opacity-60';
@@ -18,7 +20,7 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.r
 
 interface Draft { id: string | null; revision: number; title: string; url: string; deadline: string; topicId: string | null }
 
-function Planner({ storageKey, onOpenTopic }: { storageKey: string; onOpenTopic?: (id: string) => void }) {
+function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; profile: BackupProfile; onOpenTopic?: (id: string) => void }) {
   const { store, error, update, reload } = useOpportunityPlanner(storageKey);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState('');
@@ -87,6 +89,7 @@ function Planner({ storageKey, onOpenTopic }: { storageKey: string; onOpenTopic?
     </nav>
     <p className="text-xs text-[rgb(var(--muted-foreground))]">Plans and any prize amounts you record stay in this browser for the selected profile. Amounts are self-reported. Check deadlines and terms on the organizer’s site.</p>
     {error && <div role="alert" className="space-y-2 text-sm"><p>{error}</p><button type="button" className={button} onClick={reload}>Retry opportunity storage</button></div>}
+    <OpportunityBackupPanel profile={profile} storageKey={storageKey} store={store} blocked={!!error} update={update} reload={reload} />
     {message && <p role="status" className="text-sm">{message}</p>}
     {!draft && <button type="button" className={button} disabled={!!error || store.opportunities.length >= 20}
       onClick={() => { setMessage(''); setDraft({ id: null, revision: 0, title: '', url: '', deadline: '', topicId: null }); }}>Add an opportunity</button>}
@@ -159,5 +162,5 @@ function Planner({ storageKey, onOpenTopic }: { storageKey: string; onOpenTopic?
 
 export function OpportunityPlanner({ accountId, handle, onOpenTopic }: { accountId: string | null; handle: string; onOpenTopic?: (id: string) => void }) {
   const key = opportunityStorageKey(accountId, handle);
-  return <Planner key={key} storageKey={key} onOpenTopic={onOpenTopic} />;
+  return <Planner key={key} storageKey={key} profile={{ accountId, handle }} onOpenTopic={onOpenTopic} />;
 }

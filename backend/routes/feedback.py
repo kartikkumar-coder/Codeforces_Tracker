@@ -1,6 +1,8 @@
 """Public, opt-in product feedback. No account data is read or stored."""
 from __future__ import annotations
 
+import re
+import secrets
 import sys
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -26,6 +28,11 @@ def _address(request: Request) -> str:
 async def submit_feedback(request: Request) -> Response:
     """Accept a bounded JSON body without reading cookies or account state."""
     now = feedback_now()
+    if request.query_params:
+        raise HTTPException(400, "Feedback does not accept query parameters.", headers=PRIVATE)
+    token = request.headers.get("x-feedback-submission")
+    if token is not None and not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise HTTPException(400, "Invalid feedback submission identifier.", headers=PRIVATE)
     if not local_feedback_limiter.allow(_address(request), now):
         raise HTTPException(429, "Please wait before sending more feedback.", headers={
             **PRIVATE, "Retry-After": str(LOCAL_WINDOW - now % LOCAL_WINDOW),
@@ -43,13 +50,13 @@ async def submit_feedback(request: Request) -> Response:
         # Validation errors can contain submitted text, so never return them.
         raise HTTPException(422, "Check the feedback fields and consent.", headers=PRIVATE) from None
     try:
-        allowed = await feedback_service.reserve_global(now)
-        if allowed:
-            await feedback_service.submit(feedback, now)
+        result = await feedback_service.accept(feedback, now, token or secrets.token_hex(32))
     except Exception:
         # Database errors may contain submitted data. Keep the response generic.
         raise HTTPException(503, "Feedback could not be saved. Please try again.", headers=PRIVATE) from None
-    if not allowed:
+    if result == "conflict":
+        raise HTTPException(409, "This submission identifier was used for different feedback.", headers=PRIVATE)
+    if result == "full":
         raise HTTPException(429, "Feedback is temporarily at capacity. Please try later.", headers={
             **PRIVATE, "Retry-After": str(GLOBAL_WINDOW - now % GLOBAL_WINDOW),
         })

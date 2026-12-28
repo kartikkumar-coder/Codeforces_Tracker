@@ -16,6 +16,14 @@ from backend.storage import D1Database
 
 DeleteResult = Literal["deleted", "invalid", "pending", "changed"]
 
+# Match the grace period used when retiring an unsaved checkout in BillingService.
+CHECKOUT_EXPIRY_GRACE = 300
+
+# A saved provider session can still require reconciliation after expiry. Only
+# abandon attempts for which no checkout URL or session was ever saved.
+_BLOCKING_CHECKOUT = """state='pending' AND
+    (session_id IS NOT NULL OR checkout_url IS NOT NULL OR expires_at>?)"""
+
 
 class DeletionUnavailableError(Exception):
     """The schema cannot safely remove every account-owned record."""
@@ -57,13 +65,16 @@ async def delete_account(auth: AuthService, user_id: str, session_id: str, passw
     now = now_seconds()
     # One DELETE invokes the cleanup trigger in the same transaction. The
     # password and session predicates also reject a concurrent reset or logout.
+    cutoff = now - CHECKOUT_EXPIRY_GRACE
     result = await db.execute(
-        """DELETE FROM users WHERE id=? AND password_hash=?
+        f"""DELETE FROM users WHERE id=? AND password_hash=?
            AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND user_id=? AND expires_at>?)
-           AND NOT EXISTS (SELECT 1 FROM billing_checkouts WHERE user_id=? AND state='pending')""",
-        (user_id, password_hash, session_id, user_id, now, user_id),
+           AND NOT EXISTS (SELECT 1 FROM billing_checkouts WHERE user_id=? AND {_BLOCKING_CHECKOUT})""",
+        (user_id, password_hash, session_id, user_id, now, user_id, cutoff),
     )
     if result.rowcount:
         return "deleted"
-    pending = await db.fetch_one("SELECT 1 FROM billing_checkouts WHERE user_id=? AND state='pending' LIMIT 1", (user_id,))
+    pending = await db.fetch_one(
+        f"SELECT 1 FROM billing_checkouts WHERE user_id=? AND {_BLOCKING_CHECKOUT} LIMIT 1", (user_id, cutoff),
+    )
     return "pending" if pending else "changed"

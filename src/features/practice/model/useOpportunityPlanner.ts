@@ -3,7 +3,7 @@ import { emptyOpportunityStore, parseOpportunityStore, type OpportunityStore } f
 
 const CHANGE = 'cf-tracker:opportunities-changed';
 
-function read(key: string): { store: OpportunityStore; error: string | null } {
+export function readOpportunityStore(key: string): { store: OpportunityStore; error: string | null } {
   try {
     const raw = window.localStorage.getItem(key);
     if (raw === null) return { store: emptyOpportunityStore(), error: null };
@@ -14,10 +14,10 @@ function read(key: string): { store: OpportunityStore; error: string | null } {
 }
 
 export function useOpportunityPlanner(key: string) {
-  const [snapshot, setSnapshot] = useState(() => read(key));
-  const reload = useCallback(() => setSnapshot(read(key)), [key]);
+  const [snapshot, setSnapshot] = useState(() => readOpportunityStore(key));
+  const reload = useCallback(() => setSnapshot(readOpportunityStore(key)), [key]);
   const update = useCallback((change: (store: OpportunityStore) => OpportunityStore | null): boolean => {
-    const latest = read(key);
+    const latest = readOpportunityStore(key);
     if (latest.error) { setSnapshot(latest); return false; }
     const next = change(latest.store);
     if (!next || !parseOpportunityStore(next)) {

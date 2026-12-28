@@ -152,7 +152,8 @@ export function applyPracticeSync(
       touched.push(entry);
       storage.setItem(entry.key, entry.after);
     }
-    if (storage.getItem(journalKey) !== journalText) throw new Error('Storage changed');
+    if (storage.getItem(journalKey) !== journalText
+      || entries.some(entry => storage.getItem(entry.key) !== entry.after)) throw new Error('Storage changed');
     storage.removeItem(journalKey);
     return true;
   } catch {

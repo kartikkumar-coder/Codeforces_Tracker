@@ -52,6 +52,28 @@ describe('upstream freshness', () => {
     expect(mock().requests).toHaveLength(2);
   });
 
+  it('requests and caches the compact Practice view separately from the full problemset', async () => {
+    const compact = { problems: pool.problems };
+    mock().handle = request => ({ status: 200, headers: {},
+      data: { success: true, data: request.config.params?.view === 'practice' ? compact : pool } });
+    expect(await cfApi.getProblems('practice')).toEqual(compact);
+    expect(await cfApi.getProblems()).toEqual(pool);
+    expect(await cfApi.getProblems('practice')).toEqual(compact);
+    expect(mock().requests).toHaveLength(2);
+    expect(mock().requests[0]?.config.params).toEqual({ view: 'practice' });
+    expect(mock().requests[1]?.config.params).toEqual({});
+  });
+
+  it('keeps a stale compact response retryable', async () => {
+    const compact = { problems: pool.problems };
+    let calls = 0;
+    mock().handle = () => ({ status: 200, headers: calls++ === 0 ? { 'x-cf-stale': '1' } : {},
+      data: { success: true, data: compact } });
+    expect(await cfApi.getProblems('practice')).toEqual({ ...compact, stale: true });
+    expect(await cfApi.getProblems('practice')).toEqual(compact);
+    expect(mock().requests).toHaveLength(2);
+  });
+
   it('does not repopulate the cache with an invalidated in-flight response', async () => {
     const pending = deferred();
     let calls = 0;
