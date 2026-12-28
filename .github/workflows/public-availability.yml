@@ -1,0 +1,25 @@
+name: Public availability
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-availability
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Read-only public smoke checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check public routes and service health
+        run: python3 scripts/smoke-public-release.py https://cf-tracker.spike-python.workers.dev

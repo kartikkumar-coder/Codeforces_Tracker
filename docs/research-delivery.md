@@ -15,7 +15,7 @@ remain open where evidence or owner approval is required.
 | Profile, problems and contests | Metrics identify their denominator and history scope. Rating changes can be unknown. Contest and tag recommendations explain their destination and preserve the learner's target. Search cancels superseded previews. | Observe whether users interpret metrics correctly and can return from Practice. |
 | Accounts and privacy | Settings have stable sections and a data inventory. Account indicators and controls distinguish the viewed profile from the signed-in owner. Recovery remains single-use and isolated from the new flows. | Review actual retention, processor rights, contacts and jurisdiction with the owner and qualified advisers. |
 | Appearance and notifications | A reversible focus preset, keyboard controls and local-time reminder previews are available. Shared goals show update times and can be revoked. | Manually test assistive technology, zoom, low-powered devices and notification fatigue. |
-| Discovery and navigation | Known workspace routes remain directly accessible. Unmatched paths return 404, with a static Solve rewrite exception described below. Standalone lessons, canonical URLs and sitemap remain available. | Connect Search Console with owner authorization and compare impressions, clicks and eligible starts. No ranking gain is established. |
+| Discovery and navigation | Known workspace routes remain directly accessible. Unmatched paths return 404, including malformed Solve links. Standalone lessons, canonical URLs and sitemap remain available. | Connect Search Console with owner authorization and compare impressions, clicks and eligible starts. No ranking gain is established. |
 | Reliability and performance | Bounded, input-free upstream and scheduled-job events support monitoring. Optional anonymous Web Vitals are off by default. Catalog and telemetry have isolated storage tests. | Configure alerts and on-call ownership in the hosting account, inspect actual quotas and costs, and run a protected restore drill. See [operations monitoring](operations-monitoring.md). |
 | Support and feedback | Public support explains availability, signed-in conversations expose status, and voluntary feedback remains separate. | Assign and verify a monitored support owner and response process. |
 | Paid reports | The fictional sample, cost scenarios and server-side entitlement flow remain available for validation. New sales stay disabled pending launch gates. | Conduct buyer interviews, confirm content and runtime rights and provider eligibility, test the provider sandbox and reconcile costs. See [commercial validation](commercial-validation.md) and [billing operations](billing-operations.md). |
@@ -67,7 +67,7 @@ local D1. The C++ checks passed 20 differential references and 60 runnable
 fixtures under Ubuntu. These results do not replace production verification
 or manual assistive-technology evaluation.
 
-Cloudflare's static rewrite accepts any two segments after `/solve/`. The
-client rejects malformed identifiers, but those particular URLs can receive
-the application shell with HTTP 200. Other unknown paths receive a 404.
-The native server validates the identifier before serving the shell.
+Solver detail requests pass through the Worker to validate the identifier
+before forwarding valid requests to static assets. Malformed identifiers
+receive a 404 with a link back to Practice. This adds a Worker invocation to
+direct solver page loads. Other known pages and assets retain static routing.
