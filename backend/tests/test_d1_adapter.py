@@ -200,6 +200,8 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "billing_restrictions",
         "billing_disputes",
         "billing_limits",
+        "support_conversations",
+        "support_messages",
     }
 
     async with d1_environment(connection) as d1:

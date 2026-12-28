@@ -21,6 +21,17 @@ the current service policies before launch.
 Feedback is submitted only after consent. Its record excludes account and
 handle fields, although people can include identifying information in free text.
 See [Product feedback](product-feedback.md) for storage and cleanup details.
+Signed-in support conversations are separate from anonymous feedback. Their
+messages and conversation status are stored with the account so the account
+holder and authorized support administrators can read them. Avoid including
+passwords, reset links, API keys or payment card details. Open conversations
+remain until closed or the account is deleted. Closed conversations become
+eligible for cleanup after 90 days. Scheduled cleanup runs in bounded batches
+and can be delayed. Account deletion removes owned conversations
+and their messages from the application database. See
+[Support operations](support-operations.md) for access and retention guidance.
+An administrator reply creates an in-app notification without the message text.
+This does not send an email.
 Optional guest Practice guidance studies record a hashed token, assignment time,
 variant and completion or confusion flags. Records become eligible for cleanup
 after 35 days, subject to the scheduled job. Withdrawal clears outcomes and
@@ -29,7 +40,7 @@ Optional payment checkout uses Stripe. See [Paid Practice reports](billing-repor
 for payment records and operational considerations.
 
 The Settings profile download contains the viewed Codeforces profile. It is not
-a complete account or Practice export. Cache clearing removes cached API data.
+a complete account, support conversation or Practice export. Cache clearing removes cached API data.
 Practice backup and sync controls manage training data separately.
 Account deletion requires the current password and removes account-owned server
 data. Hashed authentication counters, payment restriction and dispute references,

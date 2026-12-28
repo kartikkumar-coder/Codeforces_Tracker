@@ -24,6 +24,7 @@ from backend.routes.billing import router as billing_router
 from backend.routes.support import router as support_router
 from backend.services.peer_study import peer_study_service
 from backend.services.notifications import notification_service
+from backend.services.support_conversations import support_service
 from backend.notification_job import local_notification_loop
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
     await auth_service.init_db()
     await peer_study_service.init_db()
     await notification_service.init_db()
+    await support_service.init_db()
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
     logger.info("Account database initialized")

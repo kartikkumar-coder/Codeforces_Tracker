@@ -15,6 +15,7 @@ from backend.services.practice_reminders import practice_reminder_key
 from backend.services.notifications import (
     PREFERENCE_SELECT, NotificationPreferences, notification_service, now_seconds, preferences_from_row,
 )
+from backend.services.support_conversations import prune_support_conversations
 
 logger = logging.getLogger(__name__)
 SCAN_SIZE = 10
@@ -167,6 +168,10 @@ async def run_notifications() -> None:
         await ExperimentService(notification_service.database).prune(int(now_seconds()))
     except Exception:
         logger.warning("Practice experiment retention cleanup failed")
+    try:
+        await prune_support_conversations(notification_service.database, int(now_seconds()))
+    except Exception:
+        logger.warning("Support conversation retention cleanup failed")
     db = notification_service.database
     await db.execute("INSERT OR IGNORE INTO notification_scan(id, cursor) VALUES (1, '')")
     cursor_row = await db.fetch_one("SELECT cursor FROM notification_scan WHERE id=1")

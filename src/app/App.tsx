@@ -31,7 +31,6 @@ import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
 import { SearchPage } from '@/features/search/Search';
 import { PricingPage } from '@/features/public/PricingPage';
 import { DataPrivacyPage } from '@/features/public/DataPrivacyPage';
-import { SupportPage } from '@/features/public/SupportPage';
 import { PublicLink } from '@/features/public/PublicLink';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
@@ -50,6 +49,7 @@ const Settings = lazy(() => import('@/features/settings/Settings').then(({ Setti
 const Practice = lazy(() => import('@/features/practice/Practice').then(({ Practice: page }) => ({ default: page })));
 const Solve = lazy(() => import('@/features/solve/Solve').then(({ Solve: page }) => ({ default: page })));
 const ReportOffer = lazy(() => import('@/features/billing/ReportOffer').then(({ ReportOffer: component }) => ({ default: component })));
+const SupportPage = lazy(() => import('@/features/public/SupportPage').then(({ SupportPage: page }) => ({ default: page })));
 const PublicTopicClient = lazy(() => import('@/features/public/topics/PublicTopicClient'));
 
 

@@ -130,6 +130,13 @@ def stage_sources(stage: Path, upstream_port: int, marker: str) -> None:
         raise ValueError("Could not add the local readiness marker.")
     worker = worker.replace(anchor, f'{anchor}\n\n@app.get("/api/__local_review/{marker}")\n'
                             f'async def local_review_marker():\n    return {{"marker": "{marker}"}}\n'
+                            'app.router.routes.insert(0, app.router.routes.pop())\n'
+                            f'@app.post("/api/__local_review_admin/{marker}/{{account_id}}")\n'
+                            'async def local_review_admin(account_id: str):\n'
+                            '    from backend.storage import D1Database\n'
+                            '    result = await D1Database().execute(\n'
+                            '        "UPDATE users SET is_admin=1 WHERE id=?", (account_id,))\n'
+                            '    return {"updated": result.rowcount}\n'
                             'app.router.routes.insert(0, app.router.routes.pop())\n')
     worker_path.write_text(worker, encoding="utf-8")
     (stage / "dist").mkdir()
@@ -229,6 +236,7 @@ def compare(port: int, marker: str) -> None:
         for scenario in ordered:
             if scenario.id == "rate_limiter_answers_429":
                 check_public_controls(worker)
+                check_support_controls(worker, marker)
             if scenario.id not in expected:
                 continue
             actual = normalise(scenario.run(worker))
@@ -277,6 +285,55 @@ def check_public_controls(worker) -> None:
     offer = worker.call("GET", "/api/billing/offer")
     assert offer.status == 200 and offer.body.get("available") is False
     print("PASS local consent, experiment assignment and withdrawal, feedback and disabled billing", flush=True)
+
+
+def check_support_controls(worker, marker: str) -> None:
+    """Exercise support on the isolated Worker and its local D1 database only."""
+    import httpx
+
+    origin = str(worker.client.base_url).rstrip("/")
+    assert urlsplit(origin).hostname == "127.0.0.1"
+    with httpx.Client(base_url=origin, trust_env=False, timeout=90) as member, \
+            httpx.Client(base_url=origin, trust_env=False, timeout=90) as admin:
+        def register(client: httpx.Client) -> str:
+            response = client.post("/api/auth/register", json={
+                "email": f"support-{uuid4().hex}@example.com", "password": "correct-horse-battery",
+            })
+            assert response.status_code == 200, response.status_code
+            return str(response.json()["user"]["id"])
+
+        owner_id, admin_id = register(member), register(admin)
+        # The promotion endpoint exists only in the temporary loopback Worker.
+        promoted = admin.post(f"/api/__local_review_admin/{marker}/{admin_id}")
+        assert promoted.status_code == 200 and promoted.json()["updated"] == 1
+        owner_headers = {"Origin": origin, "X-Support-Account": owner_id}
+        admin_headers = {"Origin": origin, "X-Support-Account": admin_id}
+        path = "/api/support/conversations"
+        admin_path = "/api/support/admin/conversations"
+        body = {"requestId": str(uuid4()), "category": "practice", "subject": "Local fixture", "message": "Help"}
+        assert member.post(path, json=body, headers={**owner_headers, "Origin": "https://invalid.example"}).status_code == 403
+        created = member.post(path, json=body, headers=owner_headers)
+        assert created.status_code == 200, created.status_code
+        conversation = created.json()["id"]
+        assert member.post(path, json=body, headers=owner_headers).json()["id"] == conversation
+        assert member.get(admin_path, headers=owner_headers).status_code in (403, 404)
+        assert admin.get(path + "/" + conversation, headers=admin_headers).status_code == 404
+        queued = admin.get(admin_path, headers=admin_headers)
+        assert queued.status_code == 200 and queued.json()["conversations"][0]["needsReply"] is True
+        waiting = admin.get(admin_path, params={"needs_reply": "true"}, headers=admin_headers)
+        assert waiting.status_code == 200 and len(waiting.json()["conversations"]) == 1
+        reply = {"requestId": str(uuid4()), "message": "Local reply", "revision": 1}
+        answered = admin.post(admin_path + "/" + conversation + "/messages", json=reply, headers=admin_headers)
+        assert answered.status_code == 200, answered.status_code
+        assert admin.post(admin_path + "/" + conversation + "/messages", json=reply, headers=admin_headers).status_code == 200
+        assert admin.get(admin_path, headers=admin_headers).json()["conversations"][0]["needsReply"] is False
+        assert admin.get(admin_path, params={"needs_reply": "true"}, headers=admin_headers).json()["conversations"] == []
+        inbox = member.get("/api/notifications/inbox", headers={"X-Notification-Account": owner_id})
+        assert inbox.status_code == 200, inbox.status_code
+        assert len([item for item in inbox.json()["items"] if item["kind"] == "support_reply"]) == 1
+        closed = member.post(path + "/" + conversation + "/close", json={"revision": 2}, headers=owner_headers)
+        assert closed.status_code == 200 and closed.json()["status"] == "closed"
+        print("PASS local support isolation, origin, replay, admin reply and triage", flush=True)
 
 
 def review() -> None:

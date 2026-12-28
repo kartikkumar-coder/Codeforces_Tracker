@@ -152,3 +152,36 @@ remain unverified. No payment activation is part of this release.
   The Vite plugin timing notice also appeared in the previous release.
 - The public-topic checker requires a fresh build. Running it against the
   previous `dist` failed as expected; the check passed after rebuilding.
+
+## Support conversations follow-up
+
+Signed-in users can send private support messages and read replies in the app.
+Administrators can filter the queue to conversations awaiting a reply. A reply
+creates a generic in-app notification without including message text or sending
+email. The public contact and payment activation remain operator controlled.
+Closed conversations become eligible for bounded cleanup after 90 days, and
+account deletion removes owned conversations and messages. See the
+[support operations guide](support-operations.md) for ownership and launch checks.
+
+The implementation uses account-bound requests, revision checks and idempotent
+message retries. Detail reads return messages and revision from one database
+snapshot. A request interrupted by navigation can still have committed, so users
+should check their conversation list before starting another message.
+
+### Verification
+
+- Frontend type checking, architecture, lint, build, operations, runner and public
+  topic checks passed. The suite passed 889 tests in 121 files, with 81.87%
+  statement, 77.60% branch, 79.41% function and 85.45% line coverage.
+- Backend tests passed 525 with one skip. Ruff and mypy passed across 142
+  source files. The local Worker passed 13 parity scenarios and the isolated
+  support flow, including administrator replies and notification deduplication.
+- The support browser fixture passed desktop and mobile with keyboard access,
+  reduced motion, delayed account-switch reads, retries and revision conflicts.
+  Axe found no violations in eight signed-in support scans.
+- The same 10 Oxlint warnings remain from the previous release. Backend warnings
+  rose from 134 to 137, all additional instances of the existing HTTPX test-client
+  deprecation. The entry changed from 398,364 to 397,548 bytes and the initial
+  static closure from 552,939 to 549,092 bytes, or 168,346 to 167,244 bytes
+  gzipped. No chunk exceeded the 500 kB warning threshold. The Vite callback
+  timing notice remains present.

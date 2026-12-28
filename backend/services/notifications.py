@@ -14,7 +14,7 @@ from backend.services.account_data import account_data_service
 from backend.services.practice_reminders import local_datetime
 from backend.storage import Database, Row, Statement, row_as_int
 
-Kind = Literal["contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "practice_reminder", "new_features", "test"]
+Kind = Literal["contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "practice_reminder", "new_features", "support_reply", "test"]
 ActivityKind = Literal["rating_change", "streak_reminder", "weekly_summary"]
 _ACTIVITY_FLAGS = {"rating_change": "rating_change", "streak_reminder": "streak_reminder",
                    "weekly_summary": "weekly_summary"}

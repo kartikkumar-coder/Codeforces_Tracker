@@ -11,7 +11,8 @@
 | [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
 | [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
 | [Billing operations](billing-operations.md) | Read-only retained-record aggregates and accounting limitations |
-| [Public support](public-support.md) | Public contact configuration and troubleshooting |
+| [Public support](public-support.md) | Public contact and signed-in support conversations |
+| [Support operations](support-operations.md) | Read-only queue checks, privacy and retention |
 | [Product economics](unit-economics.md) | Local scenario estimates and assumptions |
 | [Commercial validation](commercial-validation.md) | Offer testing, launch gates and provider dependencies |
 | [Product experiments](experiments.md) | Fixed-window aggregate evaluation and guardrails |

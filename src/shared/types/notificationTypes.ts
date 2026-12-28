@@ -23,7 +23,7 @@ export interface NotificationSettings {
 
 export interface TrackerNotification {
   id: string;
-  kind: 'contest_reminder' | 'rating_change' | 'streak_reminder' | 'weekly_summary' | 'practice_reminder' | 'new_features' | 'test';
+  kind: 'contest_reminder' | 'rating_change' | 'streak_reminder' | 'weekly_summary' | 'practice_reminder' | 'new_features' | 'support_reply' | 'test';
   title: string;
   body: string;
   href: string;

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { PublicLink } from '@/features/public/PublicLink';
 import { loadSupportEmail } from '@/features/public/supportContact';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
+import { useAccountStore } from '@/shared/state/accountStore';
+import { SupportConversations } from '@/features/support/SupportConversations';
 
 interface SupportPageProps {
   onNavigate: (page: string) => void;
@@ -11,6 +13,7 @@ type ContactState = { kind: 'loading' } | { kind: 'ready'; email: string | null 
 
 /** Public help remains usable even when the contact configuration cannot be read. */
 export function SupportPage({ onNavigate }: SupportPageProps) {
+  const account = useAccountStore(state => state.account);
   const title = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [contact, setContact] = useState<ContactState>({ kind: 'loading' });
@@ -36,6 +39,7 @@ export function SupportPage({ onNavigate }: SupportPageProps) {
     <h1 id="support-page-title" ref={title} tabIndex={-1}>Help and support</h1>
     <p className="public-information-intro">Find help with your account, Practice sync or a report purchase.</p>
     <div className="public-information-sections">
+      {account && <SupportConversations />}
       <section>
         <h2>Account recovery</h2>
         <p>Open sign in and choose Forgot password. Enter the email used for your account, then follow the reset link. Check your spam folder if it does not arrive. Reset links expire, so request a new one if needed.</p>

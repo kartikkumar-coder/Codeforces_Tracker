@@ -15,8 +15,9 @@ changing its state. Deletion never contacts the payment provider or cancels a
 checkout. A network error can leave the outcome uncertain. Check sign-in before
 retrying.
 
-The database deletes owned rows and shared study challenges in the same
-statement as the user. Insert guards reject late writes for a deleted account.
+The database deletes owned rows, support conversations and their messages, and
+shared study challenges in the same statement as the user. Insert guards reject
+late writes for a deleted account.
 Payment restrictions and disputes retain provider identifiers without an
 account ID so late events can still be handled. Hashed security counters become
 eligible for scheduled cleanup 24 hours after their window starts. Cleanup can
@@ -25,9 +26,9 @@ records, logs and backups have separate retention policies. Legacy friend archiv
 reliably to accounts and are preserved for operator review. An email already
 being delivered may still arrive after deletion.
 
-Apply migration `0013_account_removal.sql` before deploying the new API. The API
-fails closed when required triggers are missing. Native SQLite initializes the
-schema before deletion. A database with legacy `friends.owner_handle` rows must
+Apply migrations `0013_account_removal.sql` and `0017_support_conversations.sql`
+before deploying the new API. The API fails closed when required triggers are
+missing. Native SQLite initializes the schema before deletion. A database with legacy `friends.owner_handle` rows must
 first use the existing operator-run friend re-key migration. Review backups and
 legacy archives according to your retention policy. Browser-local drafts and
 settings are not deleted by the server and may remain on other devices.
