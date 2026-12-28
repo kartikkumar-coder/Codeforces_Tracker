@@ -9,6 +9,11 @@
 | [Account security](account-security.md) | Shared sign-in limits and operational considerations |
 | [Account deletion](account-deletion.md) | Reauthentication, removal and retention boundaries |
 | [Product growth roadmap](product-growth-roadmap.md) | Product priorities and release criteria |
+| [Website improvement research](website-improvement-research.md) | Evidence, priorities, experiments and engineering handoff |
+| [Whole-site research](whole-site-research.md) | Section-by-section findings, verification and delivery priorities |
+| [Performance diagnostics](performance-diagnostics.md) | Consent, collection limits and read-only reporting |
+| [Research delivery](research-delivery.md) | Implementation coverage and remaining launch decisions |
+| [Operations monitoring](operations-monitoring.md) | Upstream and scheduled-job signals |
 | [Paid Practice reports](billing-reports.md) | Optional checkout setup, verification and operations |
 | [Billing operations](billing-operations.md) | Read-only retained-record aggregates and accounting limitations |
 | [Public support](public-support.md) | Public contact and signed-in support conversations |

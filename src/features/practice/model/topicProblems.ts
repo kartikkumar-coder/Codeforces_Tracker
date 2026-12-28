@@ -29,6 +29,17 @@ const CURATED_IDS: Readonly<Record<string, readonly string[]>> = {
 
 const curated = new Map(Object.entries(CURATED_IDS).map(([topic, ids]) => [topic, new Set(ids)]));
 
+export function curatedTopicIds(topicId: string): readonly string[] {
+  return CURATED_IDS[topicId] ?? [];
+}
+
+/** Exclusions apply to tag matches only. Curated IDs take precedence. */
+export function excludedTopicTags(topicId: string): readonly string[] {
+  if (topicId === 'graphs') return ['trees', 'shortest paths', 'dsu', 'flows', '2-sat'];
+  if (topicId === 'data-structures') return ['segment tree', 'fenwick tree', 'dsu'];
+  return [];
+}
+
 export function isCuratedTopicProblem(topicId: string, contestId: number | undefined, index: string): boolean {
   return contestId !== undefined && (curated.get(topicId)?.has(String(contestId) + index) ?? false);
 }

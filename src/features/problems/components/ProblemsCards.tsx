@@ -24,25 +24,25 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {rows.slice(0, limit).map(({ problem, total, acRate, latestVerdict }) => (
+      {rows.slice(0, limit).map(({ key, problem, total, accepted, acRate, latestVerdict }) => (
         <div
-          key={`${problem.contestId}-${problem.index}`}
+          key={key}
           className="min-w-0 rounded-xl border border-[rgb(var(--card-border))] p-3 sm:p-4 hover:border-primary-500/30 transition-all"
         >
           <div className="flex items-start justify-between gap-2 mb-2">
             <span className="font-mono text-[rgb(var(--primary-text))] text-sm flex-shrink-0">
-              {problem.contestId}
+              {problem.contestId ?? problem.problemsetName}
               {problem.index}
             </span>
             <Badge
-              variant={latestVerdict === 'OK' ? 'success' : 'outline'}
+              variant={accepted > 0 ? 'success' : 'outline'}
               size="sm"
               style={{
-                backgroundColor: getVerdictColorAlpha(latestVerdict, 0.12),
+                backgroundColor: getVerdictColorAlpha(accepted > 0 ? 'OK' : latestVerdict, 0.12),
                 color: 'rgb(var(--foreground))',
               }}
             >
-              {latestVerdict === 'OK' ? 'Solved' : 'Attempted'}
+              {accepted > 0 ? 'Solved' : 'Attempted'}
             </Badge>
           </div>
           <a
@@ -64,7 +64,8 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
                 {problem.rating}
               </Badge>
             )}
-            <span>{total} attempts</span>
+            <span>{total} submissions</span>
+            <span>Latest {latestVerdict.replace(/_/g, ' ')}</span>
             <span
               className={cn(
                 'font-mono tabular-nums',

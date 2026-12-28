@@ -105,6 +105,32 @@ def test_spa_fallback_serves_index_for_deep_link(
     assert response.text == "<!doctype html><title>Built SPA</title>"
 
 
+def test_unknown_routes_return_404_and_generated_topics_are_served(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    dist = tmp_path / "dist"
+    topic = dist / "topics" / "implementation"
+    topic.mkdir(parents=True)
+    (topic / "index.html").write_text("<h1>Implementation</h1>", encoding="utf-8")
+    monkeypatch.setattr(main_module, "DIST_ROOT", dist)
+    assert client.get("/topics/implementation/").text == "<h1>Implementation</h1>"
+    assert client.get("/topics/not-a-topic/").status_code == 404
+    assert client.get("/not-a-route").status_code == 404
+    assert client.get("/solve/not-a-contest/A").status_code == 404
+
+
+def test_native_spa_routes_match_frontend_navigation() -> None:
+    import re
+
+    from backend.site_routes import SPA_PATHS, is_spa_path
+
+    source = (REPOSITORY_ROOT / "src/app/navigation.ts").read_text(encoding="utf-8")
+    block = source.split("export const PAGE_PATHS", 1)[1].split("};", 1)[0]
+    paths = set(re.findall(r":\s*'(/[^']*)'", block))
+    assert paths | {"/reset-password"} == SPA_PATHS
+    assert is_spa_path("/solve/1801/A/") and not is_spa_path("/solve/0/A")
+
+
 def test_missing_dist_serves_frontend_not_built_page(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

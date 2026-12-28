@@ -62,8 +62,11 @@ export function Problems({ submissions, stats }: ProblemsProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[rgb(var(--muted-foreground))] mt-1">
-              {explorer.rows.length} of {explorer.totalProblems} problems • {stats.solvedCount} solved
+              {explorer.rows.length} of {explorer.totalProblems} loaded problems • {stats.solvedCount} solved
             </p>
+            {explorer.unidentifiedSubmissions > 0 && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">
+              {explorer.unidentifiedSubmissions} submissions have no identifiable problem and are excluded from problem counts.
+            </p>}
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
@@ -129,7 +132,8 @@ export function Problems({ submissions, stats }: ProblemsProps) {
           <CardContent>
             {explorer.rows.length === 0 ? (
               <p className="text-sm text-[rgb(var(--muted-foreground))]">
-                No problems are available from this profile yet. Use Practice to choose a new problem.
+                {explorer.hasFilters ? 'No loaded problems match these filters. Clear the filters to see more.'
+                  : 'No identifiable problems are available in the loaded history. Use Practice to choose a new problem.'}
               </p>
             ) : (
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end">

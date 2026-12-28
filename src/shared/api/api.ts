@@ -495,9 +495,9 @@ class CFApi {
     return apiError;
   }
 
-  async getUserInfo(handle: string): Promise<CFUser> {
+  async getUserInfo(handle: string, signal?: AbortSignal): Promise<CFUser> {
     try {
-      const response = await this.client.get<APIResponse<CFUserWire>>(`/user/${encodeURIComponent(handle)}`);
+      const response = await this.client.get<APIResponse<CFUserWire>>(`/user/${encodeURIComponent(handle)}`, signal ? { signal } : {});
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -828,6 +828,23 @@ class CFApi {
 
   async getProblems(view?: 'practice'): Promise<{ problems: CFProblem[]; problemStatistics?: Array<{ contestId: number; index: string; solvedCount: number }>; stale?: boolean }> {
     const { data, stale } = await this.requestResult<{ problems: CFProblem[]; problemStatistics?: Array<{ contestId: number; index: string; solvedCount: number }> }>('/general/problems', view ? { view } : {});
+    return stale ? { ...data, stale: true } : data;
+  }
+
+  async getPracticeCatalogPage(options: {
+    tags: readonly string[]; curated: readonly string[]; excluded: readonly string[];
+    minimumRating: number; maximumRating?: number; offset?: number; limit?: number; version?: string;
+  }, signal?: AbortSignal): Promise<{
+    problems: CFProblem[]; nextOffset: number | null; version: string; total: number; stale?: boolean;
+  }> {
+    const { data, stale } = await this.requestResult<{
+      problems: CFProblem[]; nextOffset: number | null; version: string; total: number;
+    }>('/general/practice/catalog', {
+      tags: options.tags.join(','), curated: options.curated.join(','), exclude: options.excluded.join(','),
+      min_rating: options.minimumRating, offset: options.offset ?? 0, limit: options.limit ?? 2000,
+      ...(options.maximumRating !== undefined ? { max_rating: options.maximumRating } : {}),
+      ...(options.version ? { version: options.version } : {}),
+    }, signal);
     return stale ? { ...data, stale: true } : data;
   }
 

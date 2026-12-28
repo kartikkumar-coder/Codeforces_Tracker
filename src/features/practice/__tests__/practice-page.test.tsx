@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockPracticeCatalogFromProblems } from '@/testing/practiceCatalogFixture';
 import { fireEvent, render, screen, within } from '@/testing/setup';
 import { waitFor } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
@@ -23,7 +24,7 @@ function PracticeHarness(props: Omit<ComponentProps<typeof Practice>, 'selectedT
     })} />;
 }
 
-beforeEach(() => { vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false }); });
+beforeEach(() => { mockPracticeCatalogFromProblems(); vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false }); });
 
 afterEach(() => {
   vi.restoreAllMocks();

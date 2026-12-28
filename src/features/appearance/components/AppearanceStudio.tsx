@@ -6,6 +6,7 @@ import { APPEARANCE_LOOKS, matchesLook, type LookCollection } from '@/shared/the
 import { getColorScheme, workspaceColorVariables, type ColorSchemeName } from '@/shared/theme/colorSchemes';
 import { Atmosphere } from '@/features/appearance/components/Atmosphere';
 import { AccentSection, BackgroundSection, MotionSection, ThemeSection } from '@/features/appearance/components/AppearancePanel';
+import { FocusModeControl } from '@/features/appearance/components/FocusModeControl';
 
 type Look = { theme: Theme; colorScheme: ColorSchemeName; atmosphere: AtmosphereId };
 type Filter = 'All looks' | LookCollection;
@@ -100,6 +101,7 @@ export function AppearanceStudio() {
         })}
       </fieldset>
 
+      <FocusModeControl />
       <div className="appearance-studio__custom">
         <button type="button" className="appearance-studio__custom-toggle" aria-expanded={customize} aria-controls="appearance-custom-controls" onClick={() => setCustomize(!customize)}>
           <SlidersHorizontal size={19} />

@@ -1,5 +1,6 @@
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
+import { mockPracticeCatalogFromProblems } from '@/testing/practiceCatalogFixture';
 import { fireEvent, render, screen } from '@/testing/setup';
 import { MetricTile } from '@/shared/components/stats/MetricTile';
 import { Practice } from '@/features/practice/Practice';
@@ -44,6 +45,7 @@ describe('workspace accessibility', () => {
   });
 
   it('exposes coherent metric values and a keyboard accessible practice target', async () => {
+    mockPracticeCatalogFromProblems();
     vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false });
     vi.spyOn(cfApi, 'getProblems').mockResolvedValue({
       problems: [{ contestId: 2001, index: 'A', name: 'Example', type: 'PROGRAMMING', rating: 3400, tags: ['math'] }],

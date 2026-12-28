@@ -28,6 +28,7 @@ from backend.services.support_conversations import support_service
 from backend.notification_job import local_notification_loop
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
+from backend.site_routes import is_spa_path
 
 
 # Setup logging
@@ -168,7 +169,7 @@ async def clear_cache(
     return APIResponse(data={"cleared_entries": count}, message=f"Cleared {count} cache entries")
 
 
-# Serve React app for all non-API routes (SPA fallback)
+# Serve the application and generated public pages.
 @app.get("/{full_path:path}")
 async def serve_spa(full_path: str) -> Response:
     """Serve React SPA for all non-API routes (SPA fallback)."""
@@ -185,7 +186,22 @@ async def serve_spa(full_path: str) -> Response:
     ):
         return FileResponse(public_file)
 
-    # Serve index.html for all other routes (React Router handles routing)
+    # Serve generated topic pages, sitemap and other built assets directly.
+    dist_root = DIST_ROOT.resolve()
+    dist_file = (DIST_ROOT / full_path.lstrip("/")).resolve()
+    if dist_file.is_relative_to(dist_root):
+        if dist_file.is_dir():
+            dist_file = dist_file / "index.html"
+        if dist_file.is_file():
+            return FileResponse(dist_file)
+
+    if not is_spa_path("/" + full_path):
+        not_found = PUBLIC_ROOT / "404.html"
+        if not_found.is_file():
+            return FileResponse(not_found, status_code=404)
+        raise HTTPException(status_code=404, detail="Page not found")
+
+    # Serve the app shell for recognized client routes.
     index_file = DIST_ROOT / "index.html"
     if index_file.is_file():
         return FileResponse(index_file)

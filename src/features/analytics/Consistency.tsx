@@ -45,7 +45,7 @@ export function Consistency({ stats, submissions, ratingHistory }: ConsistencyPr
         <SectionHeading
           id="consistency-deep-dive"
           title="Activity lab"
-          description="The full submission history, broken down by month, hour and verdict."
+          description="Loaded submissions, broken down by month, hour and verdict."
         />
         <div className="mt-4">
           <Button variant="outline" onClick={() => requestNavigation('heatmap')}>

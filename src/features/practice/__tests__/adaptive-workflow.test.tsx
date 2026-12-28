@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockPracticeCatalogFromProblems } from '@/testing/practiceCatalogFixture';
 import { fireEvent, render, screen, within } from '@/testing/setup';
 import { Practice } from '@/features/practice/Practice';
 import { cfApi } from '@/shared/api/api';
@@ -15,6 +16,7 @@ function Harness({ handle = 'alpha' }: { handle?: string }) {
 }
 
 beforeEach(() => {
+  mockPracticeCatalogFromProblems();
   storage.clear();
   vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
   vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });

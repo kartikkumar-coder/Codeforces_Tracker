@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -42,6 +43,7 @@ async def exercise(database: Database) -> None:
     invitation = await service.create("a", create_payload())
     token, challenge_id = invitation["token"], invitation["id"]
     assert (await service.list("a"))[0]["status"] == "pending"
+    assert isinstance((await service.list("a"))[0]["ownGoalUpdatedAt"], int)
     assert await service.list("b") == []
     assert await service.list("c") == []
     assert await service.preview("b", token) == {"topicId": "graphs", "goal": {"target": 5, "completed": 2}}
@@ -59,6 +61,9 @@ async def exercise(database: Database) -> None:
     assert peer_view["otherHandle"] == "Alice"
     assert owner_view["otherGoal"] == {"target": 4, "completed": 1}
     assert peer_view["otherGoal"] == {"target": 5, "completed": 2}
+    assert owner_view["otherGoalUpdatedAt"] == peer_view["ownGoalUpdatedAt"]
+    assert owner_view["ownGoalUpdatedAt"] == peer_view["otherGoalUpdatedAt"]
+    assert isinstance(owner_view["otherGoalUpdatedAt"], int)
     assert "owner_id" not in owner_view and "peer_id" not in peer_view
     with pytest.raises(PeerStudyError):
         await service.update_goal("c", challenge_id, SharedGoal(target=1, completed=1))
@@ -88,7 +93,7 @@ def test_sqlite_and_d1_have_same_consent_and_revocation(tmp_path: Path) -> None:
         local = SqliteDatabase(str(tmp_path / "local.db"))
         await local.init_schema((USERS_SCHEMA_SQL,))
         await FriendsService(local).init_db()
-        await local.init_schema(PEER_STUDY_SCHEMA)
+        await PeerStudyService(local).init_db()
         await exercise(local)
         with closing(migrated_connection()) as connection:
             async with d1_environment(connection) as d1:
@@ -131,7 +136,7 @@ def test_concurrent_accept_claims_invitation_once(tmp_path: Path) -> None:
         await database.init_schema(("CREATE TABLE users (id TEXT PRIMARY KEY)",))
         friends = FriendsService(database)
         await friends.init_db()
-        await database.init_schema(PEER_STUDY_SCHEMA)
+        await PeerStudyService(database).init_db()
         for account, handle in (("a", "Bob"), ("b", "Alice"), ("c", "Alice")):
             await friends.add_friend(account, handle)
         return (await PeerStudyService(database).create("a", create_payload()))["token"]
@@ -166,6 +171,32 @@ def test_local_schema_matches_migration() -> None:
             buffer = ""
     assert not buffer.strip()
     assert statements == [statement.strip() for statement in PEER_STUDY_SCHEMA]
+
+
+def test_existing_local_goals_remain_unknown_until_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run() -> None:
+        database = SqliteDatabase(str(tmp_path / "legacy.db"))
+        await database.init_schema((USERS_SCHEMA_SQL,))
+        friends = FriendsService(database)
+        await friends.init_db()
+        await friends.add_friend("a", "Bob")
+        await database.init_schema(PEER_STUDY_SCHEMA)
+        await database.execute(
+            """INSERT INTO study_challenges
+               (id, owner_id, owner_friend_key, topic_id, owner_target, owner_completed,
+                invite_hash, invite_expires, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("old", "a", "bob", "graphs", 5, 2, "hash", 10**12, 1),
+        )
+        service = PeerStudyService(database)
+        await service.init_db()
+        await service.init_db()
+        assert (await service.list("a"))[0]["ownGoalUpdatedAt"] is None
+        monkeypatch.setattr("backend.services.peer_study.time", SimpleNamespace(time=lambda: 1234))
+        await service.update_goal("a", "old", SharedGoal(target=5, completed=3))
+        view = (await service.list("a"))[0]
+        assert view["ownGoalUpdatedAt"] == 1234
+        assert view["otherGoalUpdatedAt"] is None
+    anyio.run(run)
 
 
 def test_routes_require_auth_scope_and_explicit_goals(monkeypatch: pytest.MonkeyPatch, friend_env: FriendEnv) -> None:

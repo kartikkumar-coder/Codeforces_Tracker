@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Mail, Send } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
@@ -9,6 +9,7 @@ import { cfApi } from '@/shared/api/api';
 import { toApiError } from '@/shared/api/apiError';
 import type { NotificationPreferences, NotificationSettings as SettingsData } from '@/shared/types/notificationTypes';
 import { browserAlertsEnabled, inboxKey, notificationSettingsKey, setBrowserAlerts } from '@/shared/hooks/useNotifications';
+import { formatDeviceTime, nextMondayTarget } from '@/features/notifications/nextReminder';
 
 const options = [
   { key: 'contest_reminder', label: 'Contest reminders', description: 'An in-app alert up to one hour before a Codeforces contest.' },
@@ -30,6 +31,8 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [browserEnabled, setBrowserEnabled] = useState(browserAlertsEnabled);
+  const [browserPending, setBrowserPending] = useState(false);
+  const browserRequest = useRef(false);
   const [token, setToken] = useState(() => {
     const match = window.location.hash.match(/^#notification-verify=([A-Za-z0-9_-]+)$/);
     return match?.[1] ?? '';
@@ -84,6 +87,20 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
     setError(null);
   };
   const dirty = JSON.stringify(prefs) !== JSON.stringify(settings.preferences);
+  const [openedAt, setOpenedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setOpenedAt(Date.now());
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  const windows = useMemo(() => ({
+    summary: nextMondayTarget(openedAt, 'UTC', prefs.reminder_hour),
+    practice: nextMondayTarget(openedAt, prefs.time_zone, prefs.practice_hour),
+  }), [openedAt, prefs.reminder_hour, prefs.time_zone, prefs.practice_hour]);
   return (
     <form className="notification-settings" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
       <div className="notification-settings__field">
@@ -111,6 +128,8 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
           {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00 UTC</option>)}
         </select>
         <p>Existing activity reminders and summaries use UTC. Scheduled checks run every 15 minutes.</p>
+        {prefs.weekly_summary && windows.summary !== null &&
+          <p>Next Monday summary target in your device’s time zone: {formatDeviceTime(windows.summary)}.</p>}
       </div>
       {prefs.practice_reminder && <fieldset className="notification-settings__field">
         <legend>Weekly practice reminder</legend>
@@ -130,6 +149,9 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
           </select>
         </div>)}
         <p>Times use the selected zone. Equal quiet hours turn quiet hours off. A delayed reminder is sent after quiet hours.</p>
+        {windows.practice !== null
+          ? <p>Next Monday target in your device’s time zone: {formatDeviceTime(windows.practice)}. Quiet hours and scheduled checks can delay delivery.</p>
+          : <p role="status">Enter a valid time zone to preview the next Monday target.</p>}
       </fieldset>}
       <section className="notification-settings__delivery">
         <h3><Mail size={17} aria-hidden="true" /> Weekly email</h3>
@@ -158,9 +180,16 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
       <section className="notification-settings__delivery">
         <h3><Bell size={17} aria-hidden="true" /> This browser</h3>
         <label className="notification-option">
-          <span><strong>Browser alerts while the tracker is open</strong><small>Permission is managed by this browser.</small></span>
-          <input type="checkbox" role="switch" checked={browserEnabled} disabled={typeof Notification === 'undefined'}
+          <span><strong>Browser alerts while the tracker is open</strong><small>
+            {typeof Notification === 'undefined' ? 'This browser does not support notifications.' :
+              Notification.permission === 'denied' ? 'Permission is blocked. Change the notification permission in your browser settings.' :
+                'Permission is managed by this browser.'}
+          </small></span>
+          <input type="checkbox" role="switch" checked={browserEnabled} disabled={typeof Notification === 'undefined' || browserPending}
             onChange={async event => {
+              if (browserRequest.current) return;
+              browserRequest.current = true;
+              setBrowserPending(true);
               const checked = event.target.checked;
               try {
                 const enabled = await setBrowserAlerts(checked);
@@ -168,6 +197,7 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
                 if (checked && !enabled) reportError(new Error('Browser notification permission was denied or is unavailable.'));
                 else reportSuccess(enabled ? 'Browser alerts enabled.' : 'Browser alerts disabled.');
               } catch (err) { reportError(err); }
+              finally { browserRequest.current = false; setBrowserPending(false); }
             }} />
         </label>
       </section>

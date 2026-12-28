@@ -108,6 +108,10 @@ export function FeedbackControl() {
           <p className="text-sm">Choose what to share. We store your selections, optional message and UTC day.
             Network addresses are used for rate limiting and are not stored in feedback records.
             Do not include code, passwords or personal information.</p>
+          <p className="text-sm">Feedback is anonymous and has no reply channel. For account or payment help,{' '}
+            <a className="underline" href="/support" target="_blank" rel="noopener noreferrer">open support in a new tab</a>.
+            {' '}Read <a className="underline" href="/privacy" target="_blank" rel="noopener noreferrer">data and privacy in a new tab</a>.
+          </p>
           <div>
             <label className="block" htmlFor="feedback-area">Area</label>
             <select id="feedback-area" required disabled={pending} value={area} onChange={event => setArea(event.target.value as Area | '')}

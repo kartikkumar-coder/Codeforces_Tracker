@@ -15,6 +15,7 @@ import { NotificationSettings } from '@/features/notifications/components/Notifi
 import { PublicLink } from '@/features/public/PublicLink';
 import { requestNavigation } from '@/app/navigation';
 import { AccountDeletionControl } from '@/features/account/components/AccountDeletionControl';
+import { PerformanceDiagnosticsSettings } from '@/shared/performance/PerformanceDiagnosticsSettings';
 
 interface SettingsProps {
   user: CFUser | null;
@@ -22,17 +23,41 @@ interface SettingsProps {
   onClearCache: () => void;
 }
 
+type SettingsSection = 'profile' | 'appearance' | 'notifications' | 'privacy' | 'data';
+
+function sectionFromHash(hash: string): SettingsSection {
+  if (/^#notification-verify=[A-Za-z0-9_-]+$/.test(hash)) return 'notifications';
+  const section = hash.slice(1);
+  return section === 'profile' || section === 'appearance' || section === 'notifications'
+    || section === 'privacy' || section === 'data' ? section : 'profile';
+}
+
+function DataInventory() {
+  return <section aria-labelledby="data-inventory-title" className="space-y-3">
+    <h3 id="data-inventory-title" className="font-medium">Where your data lives</h3>
+    <ul className="space-y-3 text-sm text-[rgb(var(--muted-foreground))]">
+      <li><strong>Viewed Codeforces profile</strong> — Download public profile information from Privacy. This export does not include your tracker account or training records.</li>
+      <li><strong>Practice training</strong> — Plans, reviews, goals and journal entries can be synced to your account. Manage sync and the server copy in{' '}
+        <PublicLink className="underline" href="/practice" destination="practice" onNavigate={() => requestNavigation('practice')}>Practice → Goals, insights and tools</PublicLink>.
+        {' '}Turning sync off leaves the existing server copy in place.</li>
+      <li><strong>Local backups</strong> — The training backup excludes goals, diagnostics, drafts and preferences. Competition plans have a separate backup in Practice. Lab code can be downloaded separately. Keep these files private.</li>
+      <li><strong>Tracker account</strong> — Account deletion is available under Data. Browser-local records and provider records may remain under separate retention policies.</li>
+    </ul>
+    <PublicLink className="public-back-link" href="/privacy" destination="privacy" onNavigate={() => requestNavigation('privacy')}>Read the full data inventory</PublicLink>
+  </section>;
+}
+
 export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'appearance' | 'notifications' | 'privacy' | 'data'>(() =>
-    typeof window !== 'undefined' && /^#notification(?:s|-verify=)/.test(window.location.hash) ? 'notifications' : 'profile'
-  );
+  const [activeTab, setActiveTab] = useState<SettingsSection>(() => sectionFromHash(window.location.hash));
   const account = useAccountStore((state) => state.account);
   useEffect(() => {
-    const selectNotificationTab = () => {
-      if (/^#notification(?:s|-verify=)/.test(window.location.hash)) setActiveTab('notifications');
+    const selectSection = () => setActiveTab(sectionFromHash(window.location.hash));
+    window.addEventListener('hashchange', selectSection);
+    window.addEventListener('popstate', selectSection);
+    return () => {
+      window.removeEventListener('hashchange', selectSection);
+      window.removeEventListener('popstate', selectSection);
     };
-    window.addEventListener('hashchange', selectNotificationTab);
-    return () => window.removeEventListener('hashchange', selectNotificationTab);
   }, []);
 
   const handleExportData = () => {
@@ -63,7 +88,17 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                 variant={activeTab === id ? 'primary' : 'ghost'}
                 className='min-h-11 shrink-0 justify-start gap-2 px-3 text-sm sm:text-base'
                 aria-pressed={activeTab === id}
-                onClick={() => setActiveTab(id as typeof activeTab)}
+                onClick={() => {
+                  const section = id as SettingsSection;
+                  if (section !== activeTab) {
+                    // Do not leave a verification token in the previous history entry.
+                    if (window.location.hash.startsWith('#notification-verify=')) {
+                      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#notifications');
+                    }
+                    window.history.pushState(window.history.state, '', window.location.pathname + window.location.search + '#' + section);
+                    setActiveTab(section);
+                  }
+                }}
               >
                 <Icon className='w-4 h-4' />
                 {label}
@@ -203,6 +238,9 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     Open support conversations and help
                   </PublicLink>
                 </div>
+
+                <DataInventory />
+                <PerformanceDiagnosticsSettings />
                 <div>
                   <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-2'>Codeforces profile visibility</h4>
                   <p className='text-sm text-[rgb(var(--muted-foreground))]'>
@@ -238,7 +276,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                       </div>
                       <Button variant='outline' size='sm' onClick={handleExportData} disabled={!user}>
                         <Download className='w-4 h-4 mr-2' />
-                        Export
+                        Export viewed profile
                       </Button>
                     </div>
                   </div>
@@ -254,6 +292,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                 <CardDescription>Manage stored data and API cache</CardDescription>
               </CardHeader>
               <CardContent className='space-y-6'>
+                <DataInventory />
                 <div className='space-y-3'>
                   <p className='text-sm text-[rgb(var(--muted-foreground))]'>Clear cached API responses without removing your Practice records.</p>
                   <Button variant='outline' onClick={onClearCache}><RefreshCw className='w-4 h-4 mr-2' />Clear cache</Button>

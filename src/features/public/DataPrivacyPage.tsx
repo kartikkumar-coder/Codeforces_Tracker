@@ -34,6 +34,7 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
           <h2>Codeforces and external services</h2>
           <p>Profile lookups and problem data use Codeforces. The information available through Codeforces depends on its own visibility rules. Opening a statement may request its public URL from a statement archive or reader. Running code downloads language tools from public CDN services. The runtime runs in an isolated browser frame with network access limited to those services.</p>
           <p>External services and hosting infrastructure may receive network information under their own policies.</p>
+          <p>Optional anonymous page performance diagnostics can be enabled in Settings. They do not include account identifiers, handles, code or journal text.</p>
         </section>
         <section>
           <h2>Feedback and payments</h2>
@@ -46,6 +47,7 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
         <section>
           <h2>Manage your data</h2>
           <p>Use Practice sync controls to remove a synced training copy. Signed-in users can delete their CF Tracker account from Settings after confirming their password. Browser-local data can remain on this device. Settings also includes cache controls and a download of the viewed Codeforces profile.</p>
+          <a className="public-back-link" href="/settings#data">Open data controls</a>
           <p>Payment restriction and dispute references can remain for reconciliation. Hashed sign-in and recovery security counters become eligible for cleanup after 24 hours. Scheduled cleanup can lag. Provider records, infrastructure logs and backups follow separate retention policies.</p>
           <p>The Send feedback button in the header accepts product reports and does not provide a reply channel.</p>
           <PublicLink className="public-back-link" href="/support" destination="support" onNavigate={onNavigate}>Get help and support</PublicLink>

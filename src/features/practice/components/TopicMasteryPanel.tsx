@@ -11,6 +11,8 @@ interface TopicMasteryPanelProps {
   learningKey: string;
   allowLegacyLabRecovery?: boolean;
   mastery: TopicMastery;
+  latestAccepted?: number | null;
+  historyQuality?: 'loading' | 'stale' | 'unavailable' | 'partial' | 'complete';
   level: MasteryLevel;
   studiedLevels: readonly MasteryLevel[];
   onLevel: (level: MasteryLevel) => void;
@@ -18,7 +20,7 @@ interface TopicMasteryPanelProps {
   onPractice: () => void;
 }
 
-export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery = false, mastery, level, studiedLevels, onLevel, onStudied, onPractice }: TopicMasteryPanelProps) {
+export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery = false, mastery, latestAccepted, historyQuality, level, studiedLevels, onLevel, onStudied, onPractice }: TopicMasteryPanelProps) {
   const studied = studiedLevels.includes(level);
   const guide = useRef<HTMLDivElement>(null);
   const checkpoint = useRef<HTMLDivElement>(null);
@@ -28,6 +30,10 @@ export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery =
         <h4 id="topic-mastery-title" className="text-lg font-semibold text-[rgb(var(--foreground))]">Topic mastery · {mastery.rank}</h4>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
           {mastery.total} distinct problems completed · {mastery.accepted} accepted on Codeforces · {mastery.selfReported} self reported
+        </p>
+        <p className="mt-1 text-xs text-[rgb(var(--muted-foreground))]">
+          {latestAccepted ? 'Latest loaded acceptance · ' + new Date(latestAccepted * 1000).toLocaleDateString() : 'No dated acceptance in the loaded evidence.'}
+          {historyQuality && historyQuality !== 'complete' ? ' History is ' + historyQuality + '; missing records do not establish ability.' : ''}
         </p>
         <div role="progressbar" aria-label="Mastery levels completed" aria-valuemin={0} aria-valuemax={4}
           aria-valuenow={mastery.completedLevels} className="mt-2 h-2 overflow-hidden rounded-full bg-[rgb(var(--muted))]">
@@ -48,7 +54,7 @@ export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery =
                 ? `, including ${item.inBand} at ${item.label} difficulty or higher` : ''}.
             </li>)}
           </ul>
-          <p className="mt-2">Study completion is tracked separately. Each problem counts once per topic.</p>
+          <p className="mt-2">Self-reported records have no recorded date. Study, recall checks and local lab results are separate from judged verdicts. Each problem counts once per topic and may support multiple topics.</p>
         </details>
       </div>
       <div role="group" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Study and problem levels">

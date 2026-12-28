@@ -1,8 +1,9 @@
 import { ArrowUpRight } from 'lucide-react';
 import { DeltaChip } from '@/shared/components/stats/DeltaChip';
 import { formatDate, type CFRatingChange } from '@/shared/types';
+import type { ContestDelta } from '@/shared/lib/ratingDeltas';
 
-export function ContestHistoryCards({ contests }: { contests: readonly CFRatingChange[] }) {
+export function ContestHistoryCards({ contests, deltas }: { contests: readonly CFRatingChange[]; deltas: ReadonlyMap<number, ContestDelta> }) {
   if (contests.length === 0) {
     return <p className="py-6 text-center text-sm text-[rgb(var(--muted-foreground))]">No contests match your filters.</p>;
   }
@@ -11,7 +12,8 @@ export function ContestHistoryCards({ contests }: { contests: readonly CFRatingC
     <ul className="space-y-2" aria-label="Contest history">
       {contests.map(contest => {
         const url = 'https://codeforces.com/contest/' + contest.contestId;
-        const delta = contest.newRating - contest.oldRating;
+        const result = deltas.get(contest.contestId);
+        const delta = result && result.source !== 'unknown' ? result.change : null;
         return (
           <li key={contest.contestId} className="min-w-0 rounded-xl border border-[rgb(var(--card-border))] p-3">
             <a
@@ -29,8 +31,9 @@ export function ContestHistoryCards({ contests }: { contests: readonly CFRatingC
             </p>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                <span className="font-mono tabular-nums">{contest.oldRating} → {contest.newRating}</span>
-                <DeltaChip value={delta} tone={delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral'} />
+                <span className="font-mono tabular-nums">{delta === null ? '—' : contest.newRating - delta} → {contest.newRating}</span>
+                {delta === null ? <span className="text-xs text-[rgb(var(--muted-foreground))]">Change unknown</span>
+                  : <DeltaChip value={delta} tone={delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral'} />}
               </div>
               <a href={url + '/standings'} target="_blank" rel="noreferrer" aria-label={`View standings for ${contest.contestName}`}
                 className="inline-flex min-h-11 items-center rounded text-sm underline underline-offset-4">

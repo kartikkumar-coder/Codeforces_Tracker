@@ -14,6 +14,7 @@ from threading import Thread
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from browser_catalog_fixture import catalog_response
 
 
 class StaticHandler(SimpleHTTPRequestHandler):
@@ -75,6 +76,11 @@ def main():
                 return
             if url.path == "/api/auth/me":
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
+            elif url.path == "/api/general/practice/catalog":
+                if problems_unavailable:
+                    route.fulfill(status=503, json={"detail": "Fixture unavailable"})
+                else:
+                    route.fulfill(json=catalog_response(request.url, problems))
             elif url.path == "/api/general/problems":
                 if problems_unavailable:
                     route.fulfill(status=503, json={"detail": "Fixture unavailable"})

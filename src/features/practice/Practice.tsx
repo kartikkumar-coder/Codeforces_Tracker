@@ -10,6 +10,8 @@ import { loadPracticeQueue, practiceQueueQueryKey, readLegacyPracticeQueue } fro
 import { requestNavigation, requestSolveNavigation, solvePath } from '@/app/navigation';
 import { requestedTopic, requestedTopicLevel } from '@/features/practice/model/topicRequest';
 import { focusPracticeSection } from '@/features/practice/components/revealPracticeSection';
+import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
+import { fetchTopicCatalog } from '@/features/practice/model/topicCatalog';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeProps {
@@ -60,6 +62,8 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [failedSyncKey, setFailedSyncKey] = useState<string | null>(null);
   const [isSyncingSolved, setIsSyncingSolved] = useState(false);
+  const [catalogTopic, setCatalogTopic] = useState<string | null>(null);
+  const [fullBankRequested, setFullBankRequested] = useState(false);
   const syncAttemptedRef = useRef(new Set<string>());
   useEffect(() => {
     const id = window.location.hash.slice(1);
@@ -72,9 +76,19 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
     [accountId, handle]
   );
 
+  const topic = PRACTICE_TOPICS.find(item => item.id === catalogTopic);
+  const catalogQuery = useQuery({
+    queryKey: ['practice-topic-catalog', topic?.id],
+    queryFn: ({ signal }) => fetchTopicCatalog(topic!, signal),
+    enabled: !!topic,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
   const problemsetQuery = useQuery({
     queryKey: ['codeforces-practice-problemset'],
     queryFn: () => cfApi.getProblems('practice'),
+    enabled: fullBankRequested || (catalogQuery.isError && !catalogQuery.data),
+    retry: false,
   });
   const queueQuery = useQuery({
     queryKey: queueKey,
@@ -87,7 +101,12 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
     refetchOnWindowFocus: true,
   });
 
-  const problems = problemsetQuery.data?.problems ?? EMPTY_PROBLEMS;
+  const fullBank = problemsetQuery.data;
+  const catalog = catalogQuery.data;
+  const problems = fullBank?.problems ?? catalog?.problems ?? EMPTY_PROBLEMS;
+  const waitingForProblems = !fullBank && !catalog && (!catalogTopic || catalogQuery.isPending
+    || (catalogQuery.isError && problemsetQuery.isPending));
+  const problemError = !fullBank && !catalog && catalogQuery.isError ? problemsetQuery.error : null;
   const requestedTarget = selectedTarget ?? profileTarget(rating);
   const queueItems: PracticeQueueItem[] = queueQuery.data?.items ?? legacyItems;
   const solvedKeys = useMemo(() => {
@@ -195,12 +214,21 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         customTarget={selectedTarget !== null}
         onTargetChange={onTargetChange}
         problems={problems}
-        problemsLoading={problemsetQuery.isPending}
-        problemsFailed={!!problemsetQuery.error && !problemsetQuery.data}
-        problemsStale={!!problemsetQuery.data && (!!problemsetQuery.data.stale || !!problemsetQuery.error)}
-        problemsFetching={problemsetQuery.isFetching}
-        problemError={problemsetQuery.error ? toApiError(problemsetQuery.error).message : null}
+        topicScoped={!fullBank}
+        catalogTopicId={catalogTopic}
+        onTopicNeeded={setCatalogTopic}
+        onRequestFullBank={() => setFullBankRequested(true)}
+        fullBankFailed={problemsetQuery.isError && !fullBank}
+        onRetryFullBank={() => { void problemsetQuery.refetch(); }}
+        problemsLoading={waitingForProblems}
+        problemsFailed={!!problemError}
+        problemsStale={!!(fullBank?.stale || catalog?.stale || (fullBank && problemsetQuery.error) || (catalog && catalogQuery.error))}
+        problemsFetching={problemsetQuery.isFetching || catalogQuery.isFetching}
+        problemError={problemError ? toApiError(problemError).message : null}
         onRetryProblems={async () => {
+          const catalogResult = await catalogQuery.refetch();
+          if (!catalogResult.isError && !catalogResult.data?.stale) return true;
+          if (catalogResult.data) return false;
           const result = await problemsetQuery.refetch();
           return !result.isError && !result.data?.stale;
         }}

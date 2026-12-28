@@ -13,6 +13,8 @@ export interface StudyChallenge {
   otherHandle: string;
   ownGoal: SharedGoal;
   otherGoal: SharedGoal | null;
+  ownGoalUpdatedAt?: number | null;
+  otherGoalUpdatedAt?: number | null;
   expiresAt: number | null;
 }
 

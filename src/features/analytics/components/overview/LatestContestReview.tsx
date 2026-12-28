@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { DeltaChip } from '@/shared/components/stats/DeltaChip';
+import { computeContestDeltas } from '@/shared/lib/ratingDeltas';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
 import type { CFContest, CFRatingChange, CFSubmission } from '@/shared/types';
 
@@ -78,8 +79,9 @@ export function LatestContestReview({ ratingHistory, contests, submissions, prac
 
   if (!latest) return null;
 
-  const change = latest.newRating - latest.oldRating;
-  const hasRatingChange = latest.oldRating > 0 && Number.isFinite(change);
+  const delta = computeContestDeltas(ratingHistory).find(entry => entry.contestId === latest.contestId);
+  const change = delta?.change ?? 0;
+  const hasRatingChange = delta !== undefined && delta.source !== 'unknown';
 
   return (
     <details className="group mb-6 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
@@ -97,6 +99,7 @@ export function LatestContestReview({ ratingHistory, contests, submissions, prac
           {hasRatingChange && (
             <DeltaChip value={change} tone={change > 0 ? 'positive' : change < 0 ? 'negative' : 'neutral'} suffix="rating" />
           )}
+          {!hasRatingChange && <span className="text-sm text-[rgb(var(--muted-foreground))]">Rating change unknown</span>}
         </div>
 
         {attempts ? (

@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Protocol
 
+from backend.services.operational_metrics import upstream_event
+
 #: The fixed name of the single global pacer object. Every Worker isolate must
 #: address this exact name: a generated id would hand every caller its own
 #: object, and the upstream limit would stop being global.
@@ -211,6 +213,7 @@ class PacedUpstreamQueue:
         """Queue one upstream request behind the current slot."""
         state = await self._storage.load_state()
         if len(state.pending) >= MAX_PENDING_TICKETS:
+            upstream_event("queue", "overloaded", 0, len(state.pending))
             raise PacerQueueFull
         submitted = PacerState(state.next_allowed_at, (*state.pending, ticket))
         await self._storage.save_state(submitted)
@@ -235,6 +238,7 @@ class PacedUpstreamQueue:
             failure = UpstreamResult(503, '{"status":"FAILED","comment":"Upstream queue request expired"}',
                                      "application/json").encode()
             await self._storage.complete_ticket(ticket.ticket_id, failure, state)
+            upstream_event("queue", "expired", int(TICKET_LIFETIME_SECONDS * 1000), len(state.pending))
             expired_count += 1
         if (not state.pending or wait_seconds > 0.0 or
                 (state.pending[0].expires_at is not None and state.pending[0].expires_at <= now)):
@@ -262,12 +266,19 @@ class PacedUpstreamQueue:
     async def run_claimed(self, claim: SlotClaim, perform: Perform) -> PacerState:
         """Run the claimed ticket's upstream request and store the result."""
         ticket = claim.pending[0]
+        wait_ms = 0 if ticket.expires_at is None else round(
+            (self._clock() - (ticket.expires_at - TICKET_LIFETIME_SECONDS)) * 1000
+        )
+        outcome = "error"
         try:
             payload = await perform(ticket)
-            return await self.complete(ticket.ticket_id, payload)
+            released = await self.complete(ticket.ticket_id, payload)
+            outcome = "complete"
+            return released
         finally:
             # A failed upstream call or storage write must not wedge the queue.
             self._upstream_in_flight = False
+            upstream_event("queue", outcome, wait_ms, len(claim.pending))
 
     async def collect(self, ticket_id: str) -> str | None:
         """Return the stored result of a finished ticket, if it is ready."""

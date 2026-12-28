@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { CFProblem, CFProblemStats, CFSubmission } from '@/shared/types';
 import type { ProblemRow, ProblemSortConfig, ProblemSortKey } from '@/features/problems/components/types';
+import { submissionProblemKey } from '@/shared/lib/problemIdentity';
 
 export interface ProblemsExplorerState {
   readonly searchQuery: string;
@@ -14,6 +15,7 @@ export interface ProblemsExplorer {
   readonly rows: readonly ProblemRow[];
   readonly allTags: string[];
   readonly totalProblems: number;
+  readonly unidentifiedSubmissions: number;
   readonly state: ProblemsExplorerState;
   readonly hasFilters: boolean;
   readonly sortConfig: ProblemSortConfig;
@@ -33,17 +35,21 @@ function buildRows(
 ): ProblemRow[] {
   const problemMap = new Map<string, { problem: CFProblem; submissions: CFSubmission[] }>();
   for (const submission of submissions) {
-    const key = `${submission.problem.contestId}-${submission.problem.index}`;
+    const key = submissionProblemKey(submission);
+    if (key === null) continue;
     const existing = problemMap.get(key);
     if (existing) {
       existing.submissions.push(submission);
     } else {
-      problemMap.set(key, { problem: submission.problem, submissions: [submission] });
+      const problem = submission.problem.contestId === undefined && !submission.problem.problemsetName
+        && submission.contestId && submission.contestId > 0
+        ? { ...submission.problem, contestId: submission.contestId } : submission.problem;
+      problemMap.set(key, { problem, submissions: [submission] });
     }
   }
 
   let rows = Array.from(problemMap.entries()).map(([key, data]) => {
-    const problemSubmissions = data.submissions;
+    const problemSubmissions = [...data.submissions].sort((a, b) => b.id - a.id);
     const accepted = problemSubmissions.filter((entry) => entry.verdict === 'OK').length;
     const total = problemSubmissions.length;
     const acRate = total > 0 ? (accepted / total) * 100 : 0;
@@ -63,7 +69,7 @@ function buildRows(
     rows = rows.filter(
       (row) =>
         row.problem.name.toLowerCase().includes(query) ||
-        `${row.problem.contestId}${row.problem.index}`.toLowerCase().includes(query) ||
+        `${row.problem.contestId ?? row.problem.problemsetName ?? ''}${row.problem.index}`.toLowerCase().includes(query) ||
         row.problem.tags.some((tag: string) => tag.toLowerCase().includes(query))
     );
   }
@@ -125,8 +131,12 @@ export function useProblemsExplorer(
 
   const totalProblems = useMemo(() => {
     if (!submissions) return 0;
-    return new Set(submissions.map((entry) => `${entry.problem.contestId}-${entry.problem.index}`)).size;
+    return new Set(submissions.map(submissionProblemKey).filter((key): key is string => key !== null)).size;
   }, [submissions]);
+  const unidentifiedSubmissions = useMemo(
+    () => submissions?.filter(entry => submissionProblemKey(entry) === null).length ?? 0,
+    [submissions],
+  );
 
   const rows = useMemo(
     () => (submissions && stats ? buildRows(submissions, state, sortConfig) : []),
@@ -152,6 +162,7 @@ export function useProblemsExplorer(
     rows,
     allTags,
     totalProblems,
+    unidentifiedSubmissions,
     state,
     hasFilters:
       searchQuery !== '' ||

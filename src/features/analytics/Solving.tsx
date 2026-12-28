@@ -37,7 +37,7 @@ export function Solving({ stats, submissions }: SolvingProps) {
         <SectionHeading
           id="solving-deep-dive"
           title="Problem explorer"
-          description="Filter the full solved set by tag, rating and verdict."
+          description="Filter loaded attempted problems by tag, rating and latest verdict."
         />
         <div className="mt-4">
           <Button variant="outline" onClick={() => requestNavigation('problems')}>

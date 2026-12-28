@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
 import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
 import { OpportunityPlanner } from '@/features/practice/components/OpportunityPlanner';
@@ -19,6 +20,7 @@ import { UpcomingOpportunityDeadlines } from '@/features/practice/components/Upc
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { completionContinuation } from '@/features/practice/model/returnPractice';
+import { fetchTopicCatalog } from '@/features/practice/model/topicCatalog';
 import { createReview, gradeReview, reviewKey, updateReviewSchedule, type ReviewGrade, type ReviewProblem, type ReviewSource, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
 import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
@@ -44,7 +46,7 @@ import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, study
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
-  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, mergeLearningPreferences,
+  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, latestTopicAcceptance, learningStorageKey, mergeLearningPreferences,
   readLearningPreferences, topicTarget,
   type TopicProgress,
 } from '@/features/practice/model/learning';
@@ -76,9 +78,16 @@ interface PracticeLearningPathProps {
   queued: readonly (Pick<CFProblem, 'contestId' | 'index'> & { solved?: boolean })[];
   onSave: (problem: CFProblem) => void;
   saving: boolean;
+  topicScoped?: boolean;
+  catalogTopicId?: string | null;
+  onTopicNeeded?: (topicId: string) => void;
+  onRequestFullBank?: () => void;
+  fullBankFailed?: boolean;
+  onRetryFullBank?: () => void;
 }
 
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
+const EMPTY_PROBLEMS: readonly CFProblem[] = [];
 const CheckpointReviewQueue = lazy(() => import('@/features/practice/components/CheckpointReviewQueue'));
 
 function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
@@ -167,9 +176,10 @@ function SyncRecoveryBoundary(props: PracticeLearningPathProps & { storageKey: s
 }
 
 function LearningPath({
-  storageKey, initialTopic = null, initialLevel = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed,
+  storageKey, initialTopic = null, initialLevel = null, target, customTarget, onTargetChange, problems: providedProblems, problemsLoading: providedLoading, problemsFailed,
   problemsStale = false, problemsFetching = false, problemError, onRetryProblems, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
+  topicScoped = false, catalogTopicId, onTopicNeeded, onRequestFullBank, fullBankFailed = false, onRetryFullBank,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
   const trainingKey = trainingStorageKey(accountId, handle);
@@ -267,22 +277,27 @@ function LearningPath({
   const masteries = useMemo(() => new Map(PRACTICE_TOPICS.map(topic => [topic.id,
     getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
   const availableTopicIds = useMemo(() => {
-    if (problemsLoading || problemsFailed) return undefined;
-    return getAvailableTopicIds(problems, submissions ?? [], preferences.practiced, masteries);
-  }, [problems, problemsLoading, problemsFailed, masteries, submissions, preferences.practiced]);
+    if (topicScoped || providedLoading || problemsFailed) return undefined;
+    return getAvailableTopicIds(providedProblems, submissions ?? [], preferences.practiced, masteries);
+  }, [topicScoped, providedProblems, providedLoading, problemsFailed, masteries, submissions, preferences.practiced]);
   const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget)
     .map(item => ({ ...item, complete: masteries.get(item.topic.id)?.completedLevels === 4 })),
   [submissions, target, preferences.practiced, customTarget, masteries]);
   const recommended = useMemo(() => {
     if (goals.goal) {
-      const next = getGoalLearningPath({ goal: pathGoal(goals.goal), masteries, diagnostic: goals.diagnostic,
-        availableTopicIds }).find(step => step.ready && !preferences.skipped.includes(step.topicId));
+      const steps = getGoalLearningPath({ goal: pathGoal(goals.goal), masteries, diagnostic: goals.diagnostic,
+        availableTopicIds, skipped: preferences.skipped });
+      const next = steps.find(step => step.ready && step.available) ?? steps.find(step => step.ready);
       if (next) return progress.find(item => item.topic.id === next.topicId);
     }
-    return chooseNextTopic(progress, preferences.skipped);
+    return chooseNextTopic(progress, preferences.skipped, masteries);
   }, [goals.goal, goals.diagnostic, masteries, availableTopicIds, progress, preferences.skipped]);
   const selected = progress.find(item => item.topic.id === preferences.selectedTopic) ?? recommended ?? progress[0];
   const topic = selected.topic;
+  const catalogMatches = !topicScoped || catalogTopicId === topic.id;
+  const problems = catalogMatches ? providedProblems : EMPTY_PROBLEMS;
+  const problemsLoading = !catalogMatches || providedLoading;
+  useEffect(() => { onTopicNeeded?.(topic.id); }, [onTopicNeeded, topic.id]);
   const mastery = masteries.get(topic.id)!;
   const level = levelChoice?.topicId === topic.id ? levelChoice.level : mastery.nextLevel;
   const adaptiveRecommendation = useMemo(() => getAdaptiveRecommendation({
@@ -318,11 +333,25 @@ function LearningPath({
         && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
   }).map(task => task.id) : [], [activePlan, plan, preferences.studied, preferences.practiced, training.state.cards, submissions]);
   const completedTasks = useMemo(() => activePlan ? [...new Set([...plan.done, ...automatic])] : [], [activePlan, plan, automatic]);
-  const continuationUnavailable = problemsLoading || problemsFailed || problemsStale || submissionsLoading
+  // The saved plan can belong to a different topic from the one currently
+  // selected. Its continuation must use that topic's catalog.
+  const continuationTopic = activePlan && topicScoped && activePlan.topicId !== topic.id
+    ? PRACTICE_TOPICS.find(item => item.id === activePlan.topicId) : undefined;
+  const continuationCatalog = useQuery({
+    queryKey: ['practice-topic-catalog', continuationTopic?.id],
+    queryFn: ({ signal }) => fetchTopicCatalog(continuationTopic!, signal),
+    enabled: !!continuationTopic && !!activePlan && activePlan.tasks.every(task => completedTasks.includes(task.id)),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const continuationProblems = continuationTopic ? continuationCatalog.data?.problems ?? EMPTY_PROBLEMS : problems;
+  const continuationUnavailable = (continuationTopic
+    ? continuationCatalog.isPending || continuationCatalog.isError || !!continuationCatalog.data?.stale
+    : problemsLoading || problemsFailed || problemsStale) || submissionsLoading
     || (hasProfile && (submissions === null || historyStale));
   const continuation = useMemo(() => activePlan && !continuationUnavailable
-    ? completionContinuation(activePlan, completedTasks, problems, submissions ?? [], queued, preferences.practiced) : null,
-  [activePlan, continuationUnavailable, completedTasks, problems, submissions, queued, preferences.practiced]);
+    ? completionContinuation(activePlan, completedTasks, continuationProblems, submissions ?? [], queued, preferences.practiced) : null,
+  [activePlan, continuationUnavailable, completedTasks, continuationProblems, submissions, queued, preferences.practiced]);
   const measurementEligible = accountId === null && !handle && !hasProfile;
   const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
     !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
@@ -580,6 +609,11 @@ function LearningPath({
         blockedReason={lessonOnlyAvailable ? problemsFailed
           ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
           : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
+      {continuationTopic && (continuationCatalog.isError || continuationCatalog.data?.stale) &&
+        <div role="alert" className="space-y-2 text-sm">
+          <p>The saved session’s problem catalog could not be refreshed.</p>
+          <Button type="button" variant="outline" onClick={() => { void continuationCatalog.refetch(); }}>Retry session suggestions</Button>
+        </div>}
       <UpcomingOpportunityDeadlines accountId={accountId} handle={handle} now={now} />
       <PracticeExperiment experiment={experiment} started={!!activePlan} />
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
@@ -601,8 +635,15 @@ function LearningPath({
       <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
         submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
         storageError={training.error || goals.error} />
-      <details className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
+      <details onToggle={event => { if (event.currentTarget.open) onRequestFullBank?.(); }}
+        className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
+      {topicScoped && (fullBankFailed
+        ? <div role="alert" className="space-y-2 text-sm">
+          <p>The full problem bank is unavailable. Topic suggestions remain available.</p>
+          <Button type="button" variant="outline" onClick={onRetryFullBank}>Retry full problem bank</Button>
+        </div>
+        : <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">Loading the full problem bank for these tools…</p>)}
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
       <TrainingBackupPanel key={trainingKey} profile={{ accountId, handle }} state={training.state} storageKey={trainingKey}
@@ -622,8 +663,8 @@ function LearningPath({
           setNow(time);
           return training.update(current => ({ ...current, reviewHistory: { since: time, events: [] } }));
         }} />
-      <ContestPreparation accountId={accountId} handle={handle} problems={problems} problemsLoading={problemsLoading}
-        problemsFailed={problemsFailed} submissions={submissions} submissionsLoading={submissionsLoading} canLoadOlder={canLoadOlder} historyStale={historyStale}
+      <ContestPreparation accountId={accountId} handle={handle} problems={topicScoped ? EMPTY_PROBLEMS : problems} problemsLoading={topicScoped ? !fullBankFailed : problemsLoading}
+        problemsFailed={fullBankFailed || problemsFailed} submissions={submissions} submissionsLoading={submissionsLoading} canLoadOlder={canLoadOlder} historyStale={historyStale}
         onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
         onReview={(problem, topicId) => { if (addReview(problem, 'manual', topicId)) setTrainingFeedback('Problem added to the review schedule.'); }}
         onLog={(problem, topicId) => beginJournal(problem, topicId)} />
@@ -754,6 +795,8 @@ function LearningPath({
 
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
+            latestAccepted={latestTopicAcceptance(topic, submissions ?? [])}
+            historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
             onLevel={next => { setPracticeFeedback(null); updateTopicRequest(topic.id, next); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>

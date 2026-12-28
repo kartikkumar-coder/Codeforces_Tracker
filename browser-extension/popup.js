@@ -1,9 +1,11 @@
 const originLabel = document.querySelector('#origin');
 const enableButton = document.querySelector('#enable');
+const disableButton = document.querySelector('#disable');
 const statusLabel = document.querySelector('#status');
 const BRIDGE_ID = 'cf-tracker-active-site-bridge';
 
 let activeOrigin = '';
+let allowedOrigin = '';
 
 function getAllowedOrigin(urlValue) {
   try {
@@ -14,6 +16,39 @@ function getAllowedOrigin(urlValue) {
   } catch { /* Browser-internal pages do not have a site origin to grant. */ }
   return '';
 }
+
+async function showAllowedOrigin() {
+  const stored = await chrome.storage.local.get('cfTrackerAllowedOrigin');
+  allowedOrigin = getAllowedOrigin(stored.cfTrackerAllowedOrigin || '');
+  disableButton.hidden = !allowedOrigin;
+  disableButton.textContent = allowedOrigin ? 'Remove access for ' + allowedOrigin : 'Remove tracker site access';
+}
+
+void showAllowedOrigin().catch(() => {
+  statusLabel.textContent = 'Could not read saved tracker access. Open extension settings to manage permissions.';
+});
+
+disableButton.addEventListener('click', async () => {
+  if (!allowedOrigin) return;
+  const origin = allowedOrigin;
+  disableButton.disabled = true;
+  enableButton.disabled = true;
+  try {
+    // Revoke the background service's authorization before removing the script.
+    await chrome.storage.local.remove('cfTrackerAllowedOrigin');
+    await chrome.scripting.unregisterContentScripts({ ids: [BRIDGE_ID] }).catch(() => {});
+    const removed = await chrome.permissions.remove({ origins: [`${origin}/*`] });
+    statusLabel.textContent = removed ? 'Tracker access removed. Refresh any open tracker tabs.'
+      : 'Tracker access disabled. Check extension settings to remove the site permission.';
+    await showAllowedOrigin();
+    if (activeOrigin) enableButton.textContent = 'Enable on this site';
+  } catch {
+    statusLabel.textContent = 'Could not finish removing access. Check extension settings for remaining permissions.';
+  } finally {
+    disableButton.disabled = false;
+    enableButton.disabled = !activeOrigin;
+  }
+});
 
 chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
   activeOrigin = getAllowedOrigin(tab?.url || '');
@@ -38,6 +73,7 @@ enableButton.addEventListener('click', async () => {
     return;
   }
   try {
+    const previousOrigin = allowedOrigin;
     await chrome.scripting.unregisterContentScripts({ ids: [BRIDGE_ID] }).catch(() => {});
     await chrome.scripting.registerContentScripts([{
       id: BRIDGE_ID,
@@ -47,6 +83,10 @@ enableButton.addEventListener('click', async () => {
       persistAcrossSessions: true,
     }]);
     await chrome.storage.local.set({ cfTrackerAllowedOrigin: activeOrigin });
+    await showAllowedOrigin();
+    if (previousOrigin && previousOrigin !== activeOrigin) {
+      await chrome.permissions.remove({ origins: [`${previousOrigin}/*`] }).catch(() => false);
+    }
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id !== undefined) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['app-bridge.js'] });
     statusLabel.textContent = 'Enabled for this site. Refresh the tracker tab if the button is not detected.';

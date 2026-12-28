@@ -1,6 +1,7 @@
 import { PRACTICE_TOPIC_CEILINGS, PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
-import { isCuratedTopicProblem } from '@/features/practice/model/topicProblems';
+import { excludedTopicTags, isCuratedTopicProblem } from '@/features/practice/model/topicProblems';
 import { emptyMasteryBands, MASTERY_LEVELS, masteryBand, studyKey, summarizeMastery, type TopicMastery } from '@/features/practice/model/mastery';
+import { unmetPrerequisites } from '@/features/practice/model/prerequisites';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 export const TOPIC_SOLVES_REQUIRED = 3;
@@ -127,9 +128,29 @@ export function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId
   if (!topic.tags.some(tag => tags.has(tag))) return false;
   // Broad tags also occur on more advanced problems. Keep introductory graph
   // and container lessons focused on their own techniques.
-  if (topic.id === 'graphs' && ['trees', 'shortest paths', 'dsu', 'flows', '2-sat'].some(tag => tags.has(tag))) return false;
-  if (topic.id === 'data-structures' && ['segment tree', 'fenwick tree', 'dsu'].some(tag => tags.has(tag))) return false;
+  if (excludedTopicTags(topic.id).some(tag => tags.has(tag))) return false;
   return true;
+}
+
+function acceptedTopicIdentity(topic: PracticeTopic, submission: CFSubmission): string | null {
+  const problem = submission.problem;
+  const contestId = submission.contestId ?? problem.contestId;
+  const key = identity(contestId, problem.index);
+  if (submission.verdict !== 'OK' || !key || problem.type !== 'PROGRAMMING'
+    || problem.rating === undefined || !Number.isFinite(problem.rating) || problem.rating < topic.minimumRating
+    || !matchesTopic(problem, topic, contestId)) return null;
+  return key;
+}
+
+/** Most recent dated judged evidence in the loaded history. */
+export function latestTopicAcceptance(topic: PracticeTopic, submissions: readonly CFSubmission[]): number | null {
+  let latest: number | null = null;
+  for (const submission of submissions) {
+    const seconds = submission.creationTimeSeconds;
+    if (acceptedTopicIdentity(topic, submission) && Number.isFinite(seconds) && seconds > 0
+      && seconds <= 8_640_000_000_000 && (latest === null || seconds > latest)) latest = seconds;
+  }
+  return latest;
 }
 
 /** Mastery is independent of the target slider and counts each problem once. */
@@ -144,13 +165,8 @@ export function getTopicMastery(
     }
   }
   for (const submission of submissions) {
-    const problem = submission.problem;
-    const contestId = submission.contestId ?? problem.contestId;
-    const key = identity(contestId, problem.index);
-    if (submission.verdict !== 'OK' || !key || problem.type !== 'PROGRAMMING'
-      || problem.rating === undefined || !Number.isFinite(problem.rating) || problem.rating < topic.minimumRating
-      || !matchesTopic(problem, topic, contestId)) continue;
-    completed.set(key, { rating: problem.rating, accepted: true });
+    const key = acceptedTopicIdentity(topic, submission);
+    if (key) completed.set(key, { rating: submission.problem.rating!, accepted: true });
   }
   const bands = emptyMasteryBands();
   let accepted = 0;
@@ -189,14 +205,17 @@ export function getTopicProgress(submissions: readonly CFSubmission[], target: n
   });
 }
 
-export function chooseNextTopic(progress: readonly TopicProgress[], skipped: readonly string[]): TopicProgress | null {
+export function chooseNextTopic(progress: readonly TopicProgress[], skipped: readonly string[],
+  masteries?: ReadonlyMap<string, TopicMastery>): TopicProgress | null {
   const done = new Set([...progress.filter(item => item.complete).map(item => item.topic.id), ...skipped]);
-  const eligible = progress.filter(item => !done.has(item.topic.id) && item.topic.prerequisites.every(id => done.has(id)));
+  const eligible = progress.filter(item => !done.has(item.topic.id) && (masteries
+    ? unmetPrerequisites(item.topic, masteries, skipped).length === 0
+    : item.topic.prerequisites.every(id => done.has(id))));
   // When several prerequisites are met, address repeated difficulty first.
   const struggling = eligible
     .filter(item => item.attempted >= 3 && item.solved / item.attempted < 0.7)
     .sort((a, b) => a.solved / a.attempted - b.solved / b.attempted || b.attempted - a.attempted);
-  return struggling[0] ?? eligible[0] ?? progress.find(item => !done.has(item.topic.id)) ?? null;
+  return struggling[0] ?? eligible[0] ?? null;
 }
 
 /** Report availability using the same completion and level rules as recommendations. */

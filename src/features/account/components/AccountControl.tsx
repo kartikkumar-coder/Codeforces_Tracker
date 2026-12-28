@@ -11,16 +11,34 @@ export function AccountControl() {
   const status = useAccountStore((state) => state.status);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuItemsRef = useRef<HTMLDivElement>(null);
+  const openAtEnd = useRef(false);
 
   useEffect(() => {
     if (!menuOpen) return;
+    const menuItems = menuItemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    (openAtEnd.current ? menuItems?.[menuItems.length - 1] : menuItems?.[0])?.focus();
+    openAtEnd.current = false;
     const handlePointerDown = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      const items = Array.from(menuItemsRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+      if (!items.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
     };
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
@@ -51,13 +69,23 @@ export function AccountControl() {
   }
 
   return (
-    <div ref={menuRef} className="relative shrink-0">
+    <div ref={menuRef} className="relative shrink-0" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMenuOpen(false);
+    }}>
       <MagneticButton
         variant="outline"
         size="sm"
         className="h-11! w-11 max-w-[180px] gap-0! p-0! sm:w-auto sm:px-4!"
         magnetic={false}
+        ref={triggerRef}
         onClick={() => setMenuOpen((open) => !open)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            openAtEnd.current = event.key === 'ArrowUp';
+            setMenuOpen(true);
+          }
+        }}
         aria-label={`Account menu for ${account.email}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
@@ -70,6 +98,7 @@ export function AccountControl() {
 
       {menuOpen && (
         <div
+          ref={menuItemsRef}
           role="menu"
           className="absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-[rgb(var(--card-border))]/60 bg-[rgb(var(--card))]/95 p-2 shadow-xl backdrop-blur-xl"
         >

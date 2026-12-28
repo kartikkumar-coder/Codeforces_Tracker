@@ -6,15 +6,18 @@ import { RankBadge } from '@/shared/components/RankBadge';
 import { ExternalLink, Flag, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { formatDate, formatRating } from '@/shared/types';
 import type { CFRatingChange, CFContest } from '@/shared/types';
+import type { ContestDelta } from '@/shared/lib/ratingDeltas';
 
 interface ContestRowProps {
   contest: CFRatingChange;
   contests: CFContest[];
   rowIndex: number;
+  delta: ContestDelta | undefined;
 }
 
-export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
-  const change = contest.newRating - contest.oldRating;
+export function ContestRow({ contest, contests, rowIndex, delta }: ContestRowProps) {
+  const knownChange = delta !== undefined && delta.source !== 'unknown';
+  const change = knownChange ? delta.change : 0;
   const contestInfo = contests.find(c => c.id === contest.contestId);
   const { level, duration } = useMotionPolicy();
   const reducedMotion = level === 'off';
@@ -42,7 +45,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
                   : 'rgb(var(--muted-foreground))',
             opacity: 0
           }}
-          initial={{ scaleY: 0, opacity: 0 }}
+          initial={reducedMotion ? false : { scaleY: 0, opacity: 0 }}
           whileHover={reducedMotion ? undefined : { scaleY: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 30 }}
           aria-hidden="true"
@@ -52,7 +55,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
             change > 0 ? 'bg-success/10 text-[rgb(var(--success-text))]' :
             change < 0 ? 'bg-destructive/10 text-[rgb(var(--destructive-text))]' : 'bg-[rgb(var(--muted))] text-[rgb(var(--muted-foreground))]'
           )}>
-            {change > 0 ? '+' : change < 0 ? '' : '='}{change}
+            {knownChange ? `${change > 0 ? '+' : change < 0 ? '' : '='}${change}` : '—'}
           </div>
           <div>
             <a 
@@ -80,7 +83,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
         </Badge>
       </td>
       <td className="py-3 pr-4 text-center font-mono text-[rgb(var(--muted-foreground))]">
-        {formatRating(contest.oldRating)}
+        {knownChange ? formatRating(contest.newRating - change) : '—'}
       </td>
       <td className="py-3 pr-4 text-center font-mono font-bold text-[rgb(var(--foreground))]">
         <RankBadge rating={contest.newRating} size="sm" showIcon={false} />
@@ -92,8 +95,8 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
         )}>
           {change > 0 && <TrendingUp className="w-3 h-3" />}
           {change < 0 && <TrendingDown className="w-3 h-3" />}
-          {change === 0 && <Minus className="w-3 h-3" />}
-          <span>{changeCount}</span>
+          {knownChange && change === 0 && <Minus className="w-3 h-3" />}
+          <span>{knownChange ? changeCount : 'Unknown'}</span>
         </div>
       </td>
       <td className="py-3 pr-4">

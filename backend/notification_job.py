@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 from backend.services import cf_api_service
 from backend.services.auth_retention import prune_auth_limits
+from backend.services.performance import PerformanceService
+from backend.services.operational_metrics import scheduled_event
 from backend.services.notification_email import email_configured, send_email
 from backend.services.product_feedback import FeedbackService
 from backend.services.first_session import FirstSessionService
@@ -150,7 +153,22 @@ async def deliver_email() -> None:
 
 
 async def run_notifications() -> None:
+    """Run the job and record an aggregate outcome for operational monitoring."""
+    started = time.monotonic()
+    outcome = "error"
+    try:
+        await _run_notifications()
+        outcome = "complete"
+    finally:
+        scheduled_event(outcome, round((time.monotonic() - started) * 1000))
+
+
+async def _run_notifications() -> None:
     """Scan a bounded page each quarter hour, rotating fairly through accounts."""
+    try:
+        await PerformanceService(notification_service.database).prune(int(now_seconds()) // 86400)
+    except Exception:
+        logger.warning("Performance histogram retention cleanup failed")
     try:
         await prune_auth_limits(notification_service.database, int(now_seconds()))
     except Exception:

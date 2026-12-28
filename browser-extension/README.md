@@ -12,6 +12,8 @@ This companion is optional. Practice, statement viewing, and local tests work wi
 
 After updating an existing unpacked install, open the extensions page and click Reload for the companion, then refresh the tracker tab. Public statements and local tests in the tracker do not depend on the extension.
 
+To remove tracker access, open the popup and select **Remove access for** the saved site. Refresh open tracker tabs afterwards. You can also manage site permissions or uninstall the companion from the browser's extension settings. Removing access does not cancel a submission already sent to Codeforces. Check its status on Codeforces before retrying.
+
 The extension stores the submitted source in chrome.storage.session only while Codeforces processes the submission. It deletes that data when the submission result arrives, the submission tab closes, or Codeforces rejects the form. Browser session storage is cleared when the browser session ends.
 
 Only standard public contest problems are supported. Gym, group, private, and custom contests are outside this bridge.

@@ -10,6 +10,8 @@ import { ContestRow } from '@/features/contests/components/ContestRow';
 import { ContestHistoryCards } from '@/features/contests/components/ContestHistoryCards';
 import { useCompactLayout } from '@/shared/hooks/useCompactLayout';
 import { ratingHistoryToPoints } from '@/shared/components/charts/ratingChartModel';
+import { computeContestDeltas } from '@/shared/lib/ratingDeltas';
+import { contestSeries, type ContestSeries } from '@/features/contests/contestSeries';
 import type { CFContest, CFRatingChange } from '@/shared/types';
 
 interface ContestsProps {
@@ -45,6 +47,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
     direction: 'asc' | 'desc';
   }>({ key: 'ratingUpdateTimeSeconds', direction: 'desc' });
   const [currentPage, setCurrentPage] = useState(1);
+  const deltas = useMemo(() => new Map(computeContestDeltas(ratingHistory ?? []).map(delta => [delta.contestId, delta])), [ratingHistory]);
 
   const filteredHistory = useMemo(() => {
     if (!ratingHistory) return [];
@@ -59,9 +62,8 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
       );
     }
 
-    if (selectedPhase !== 'all' && contests) {
-      const contestTypeMap = new Map(contests.map((contest) => [contest.id, contest.type]));
-      history = history.filter((entry) => contestTypeMap.get(entry.contestId) === selectedPhase);
+    if (selectedPhase !== 'all') {
+      history = history.filter(entry => contestSeries(entry.contestName).has(selectedPhase as ContestSeries));
     }
 
     history.sort((a, b) => {
@@ -73,7 +75,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
     });
 
     return history;
-  }, [ratingHistory, contests, searchQuery, selectedPhase, sortConfig]);
+  }, [ratingHistory, searchQuery, selectedPhase, sortConfig]);
 
   const totalPages = Math.ceil(filteredHistory.length / ITEMS_PER_PAGE);
   const paginatedHistory = filteredHistory.slice(
@@ -161,16 +163,16 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
               <select
                 value={selectedPhase}
                 onChange={event => { setSelectedPhase(event.target.value); setCurrentPage(1); }}
-                aria-label="Filter by contest type"
+                aria-label="Filter by division or series"
                 className="input-field min-w-0 sm:w-auto"
               >
                 <option value="all">All Types</option>
-                <option value="1">Div. 1</option>
-                <option value="2">Div. 2</option>
-                <option value="3">Div. 3</option>
-                <option value="4">Div. 4</option>
-                <option value="5">Edu</option>
-                <option value="6">Global</option>
+                <option value="div1">Div. 1</option>
+                <option value="div2">Div. 2</option>
+                <option value="div3">Div. 3</option>
+                <option value="div4">Div. 4</option>
+                <option value="educational">Educational</option>
+                <option value="global">Global</option>
               </select>
               {compact && (
                 <select
@@ -198,7 +200,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
             </div>
           </CardHeader>
           <CardContent>
-            {compact ? <ContestHistoryCards contests={paginatedHistory} /> : (
+            {compact ? <ContestHistoryCards contests={paginatedHistory} deltas={deltas} /> : (
               <div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Scrollable contest table">
                 <table className="w-full">
                   <thead>
@@ -215,6 +217,7 @@ export function Contests({ ratingHistory, contests }: ContestsProps) {
                       <ContestRow
                         key={contest.contestId}
                         contest={contest}
+                        delta={deltas.get(contest.contestId)}
                         contests={contests ?? []}
                         rowIndex={index}
                       />

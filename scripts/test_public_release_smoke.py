@@ -28,6 +28,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             "/topics/implementation/": (200, '<h1>Implementation</h1>Worked example'),
             "/sitemap.xml": (200, SITEMAP),
             "/robots.txt": (200, 'Sitemap: https://example.com/sitemap.xml'),
+            "/__release-check-not-found__": (404, '<h1>Page not found</h1>'),
         }.get(self.path, (200, SHELL))
         self.send_response(status)
         self.end_headers()
@@ -49,7 +50,7 @@ class ReleaseSmokeTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
-        self.assertEqual(len(server.requests), 13)
+        self.assertEqual(len(server.requests), 14)
         self.assertTrue(all(method == "GET" for method, _ in server.requests))
 
     def test_rejects_invalid_origins(self):
@@ -63,6 +64,8 @@ class ReleaseSmokeTests(unittest.TestCase):
                            ("/api/auth/me", '{}'), ("/sitemap.xml", '<html/>')):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 smoke.check_response(path, 200, body)
+        with self.assertRaises(ValueError):
+            smoke.check_response("/__release-check-not-found__", 200, SHELL)
 
     def test_billing_and_support_expectations(self):
         import json

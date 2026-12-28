@@ -106,14 +106,14 @@ export function buildStandingMetrics(input: StandingMetricsInput): readonly Metr
       spark: { points: changes, tone: 'neutral', label: 'Per-contest change', baseline: 0 },
     },
     {
-      id: 'win-rate', label: 'Win rate', value: insights.winRate, unit: '%',
+      id: 'win-rate', label: 'Rating-gain rate', value: insights.winRate, unit: '%',
       baseline: `${insights.contestsWithGain.toLocaleString()} of ${insights.changeCount.toLocaleString()} contests gained rating`,
       encoding: 'meter',
-      format: (value) => value.toFixed(1),
-      meter: {
+      format: (value) => insights.changeCount > 0 ? value.toFixed(1) : '—',
+      ...(insights.changeCount > 0 ? { meter: {
         value: insights.winRate, max: 100, tone: 'primary', label: 'Contests with a rating gain',
         reference: { value: 50, label: '50% benchmark' },
-      },
+      } as const } : {}),
     },
     {
       id: 'years-active', label: 'Rated history span', value: insights.yearsActive,

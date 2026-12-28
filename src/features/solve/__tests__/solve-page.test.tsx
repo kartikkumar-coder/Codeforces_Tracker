@@ -64,6 +64,26 @@ afterEach(() => {
 });
 
 describe('in-site problem solver', () => {
+  it('downloads the current draft locally with the selected language filename', async () => {
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'local source' } });
+    const create = vi.fn(() => 'blob:local-draft');
+    const revoke = vi.fn();
+    const OriginalURL = URL;
+    vi.stubGlobal('URL', Object.assign(class extends OriginalURL {}, { createObjectURL: create, revokeObjectURL: revoke }));
+    let filename = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download; });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Download draft' }));
+      expect(filename).toBe('solution.cpp');
+      expect(create).toHaveBeenCalledWith(expect.any(Blob));
+      expect(screen.getByText(/Draft download requested/)).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(revoke).toHaveBeenCalledWith('blob:local-draft');
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
   it('copies a public sample into a new editable custom test without replacing existing tests', async () => {
     renderSolve();
     await screen.findByRole('heading', { name: 'First Problem' });
@@ -326,7 +346,7 @@ describe('in-site problem solver', () => {
     });
     expect(run.mock.calls[0][0]).toBe('cpp17');
     expect(run.mock.calls[0][1]).toBe('int main() { return 0; }');
-    expect(run.mock.calls[0][2]).toEqual([{ id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n' }]);
+    expect(run.mock.calls[0][2]).toEqual([{ id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n', comparison: 'tokens' }]);
   });
 
   it('announces all verdict counts and guides the learner to the first failed example', async () => {
@@ -394,7 +414,7 @@ describe('in-site problem solver', () => {
     expect(cfApi.getProblemStatement).toHaveBeenCalledTimes(2);
   });
 
-  it('loads the statement through the website reader when the Worker cannot fetch it', async () => {
+  it('only contacts the third-party reader after explicit consent', async () => {
     vi.mocked(cfApi.getProblemStatement).mockRejectedValue(new ApiError({
       kind: 'unreachable', message: 'Backend is unreachable.', status: 502,
     }));
@@ -404,6 +424,11 @@ describe('in-site problem solver', () => {
       statement_html: '<p>Loaded through the website reader.</p>',
     });
     renderSolve();
+
+    const load = await screen.findByRole('button', { name: 'Load third-party statement' });
+    expect(statementReader.fetchProblemStatementFromReader).not.toHaveBeenCalled();
+    expect(screen.getByText(/codewithsathya.github.io/)).toBeInTheDocument();
+    fireEvent.click(load);
 
     expect(await screen.findByRole('heading', { name: 'Browser fallback' })).toBeInTheDocument();
     expect(screen.getByText('Loaded through the website reader.')).toBeInTheDocument();
@@ -417,8 +442,10 @@ describe('in-site problem solver', () => {
     vi.mocked(statementReader.fetchProblemStatementFromReader).mockRejectedValue(new Error('Reader unavailable.'));
     renderSolve();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Load third-party statement' }));
+
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The problem statement is temporarily unavailable. Retry in a moment.'
+      'Reader unavailable.'
     );
     expect(screen.getByRole('button', { name: 'Retry statement' })).toBeInTheDocument();
     expect(statementReader.fetchProblemStatementFromReader).toHaveBeenCalledWith(1801, 'A');

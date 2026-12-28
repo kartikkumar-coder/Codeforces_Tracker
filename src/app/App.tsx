@@ -11,7 +11,7 @@ import { isPracticeTopicId } from '@/features/practice/model/topicIds';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
-import { isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, practiceReturnPath, solveHistoryState, solvePath, type Page, type SolveTarget } from '@/app/navigation';
+import { isKnownAppPath, isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, practiceReturnPath, solveHistoryState, solvePath, type Page, type SolveTarget } from '@/app/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/shared/types';
 import { AppNotice } from '@/app/components/AppNotice';
 import { SubmissionCoverage } from '@/features/analytics/components/SubmissionCoverage';
@@ -114,6 +114,7 @@ function AppContent() {
   });
   const contests: CFContest[] = contestCatalog.data?.contests ?? [];
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
+  const [, setNavigationRevision] = useState(0);
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname, window.location.search));
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -137,6 +138,7 @@ function AppContent() {
     setSolveTarget(null);
     const path = pageToPath(page);
     if (window.location.pathname === path) return;
+    setNavigationRevision(revision => revision + 1);
     if (replace) {
       window.history.replaceState({ page }, '', path);
     } else {
@@ -158,12 +160,13 @@ function AppContent() {
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
-  const pageTitle = activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' || activePage === 'support' ? null : PAGE_TITLES[activePage];
+  const unknownPath = !isKnownAppPath(window.location.pathname);
+  const pageTitle = unknownPath || activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' || activePage === 'support' ? null : PAGE_TITLES[activePage];
 
   useEffect(() => {
-    document.title = activePage === 'support' ? 'Help and support | CF Tracker' : activePage === 'pricing' ? 'Pricing | CF Tracker' : activePage === 'privacy'
+    document.title = unknownPath ? 'Page not found | CF Tracker' : activePage === 'support' ? 'Help and support | CF Tracker' : activePage === 'pricing' ? 'Pricing | CF Tracker' : activePage === 'privacy'
       ? 'Data and privacy | CF Tracker' : 'CF Tracker | Codeforces Practice and Analytics';
-  }, [activePage]);
+  }, [activePage, unknownPath]);
 
   const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null, knownUser?: CFUser): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
@@ -537,7 +540,7 @@ function AppContent() {
       && Boolean(localStorage.getItem('cf-last-handle'))) return;
     // Navigation updates the URL before React commits the next page. A pending
     // effect from the previous page must not replace a newly opened problem URL.
-    if (activePage === 'solve' || parseSolveTarget(window.location.pathname)) return;
+    if (!isKnownAppPath(window.location.pathname) || activePage === 'solve' || parseSolveTarget(window.location.pathname)) return;
     const path = pageToPath(activePage);
     if (window.location.pathname !== path) {
       window.history.replaceState({ page: activePage }, '', path);
@@ -548,6 +551,7 @@ function AppContent() {
     const handlePopState = () => {
       setCurrentPage(pathToPage(window.location.pathname));
       setSolveTarget(parseSolveTarget(window.location.pathname, window.location.search));
+      setNavigationRevision(revision => revision + 1);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -563,6 +567,22 @@ function AppContent() {
     window.addEventListener('cf-tracker:navigate', handleNavigateEvent);
     return () => window.removeEventListener('cf-tracker:navigate', handleNavigateEvent);
   }, [navigate]);
+
+  useEffect(() => {
+    const handlePracticeTopic = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !isPracticeTopicId(event.detail)) return;
+      const path = '/practice?topic=' + encodeURIComponent(event.detail);
+      setCurrentPage('practice');
+      setSolveTarget(null);
+      setNavigationRevision(revision => revision + 1);
+      if (window.location.pathname + window.location.search + window.location.hash !== path) {
+        window.history.pushState({ page: 'practice' }, '', path);
+      }
+      document.scrollingElement?.scrollTo?.(0, 0);
+    };
+    window.addEventListener('cf-tracker:practice-topic', handlePracticeTopic);
+    return () => window.removeEventListener('cf-tracker:practice-topic', handlePracticeTopic);
+  }, []);
 
   useEffect(() => {
     const handleSolveEvent = (event: Event) => {
@@ -617,6 +637,17 @@ function AppContent() {
     : null;
 
   const renderPage = () => {
+    if (unknownPath) return (
+      <section className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5">
+        <h1 className="text-2xl font-semibold">Page not found</h1>
+        <p>The requested page does not exist.</p>
+        <a href="/" className="text-[rgb(var(--primary))] underline" onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          navigate('search');
+        }}>Return to search</a>
+      </section>
+    );
     const isProfileLoading = isLoading && activePage !== 'search';
     const isDataLoading = isProfileLoading || isSubmissionHistoryLoading;
     const searchPage = (
@@ -814,6 +845,8 @@ function AppContent() {
                     key={currentUser.handle}
                     accountId={accountId}
                     handle={currentUser.handle}
+                    selectedTarget={practiceTargets.get(practiceTargetScope(accountId, currentUser.handle))
+                      ?? practiceTargets.get(currentUser.handle) ?? null}
                     historyIncomplete={nextSubmissionOffset !== null || !submissionsAvailable}
                     onRefresh={() => void loadUserData(currentUser.handle)}
                     currentStreak={submissionsAvailable ? stats?.streakData.currentStreak : undefined}

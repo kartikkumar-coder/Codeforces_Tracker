@@ -4,6 +4,7 @@ import { AppearanceStudio } from '@/features/appearance/components/AppearanceStu
 import { appearanceStore, ATMOSPHERES } from '@/shared/theme/appearance';
 import { APPEARANCE_LOOKS } from '@/shared/theme/appearanceLooks';
 import { colorSchemes, workspaceColorVariables } from '@/shared/theme/colorSchemes';
+import { FocusModeControl } from '@/features/appearance/components/FocusModeControl';
 
 afterEach(() => {
   cleanup();
@@ -43,5 +44,25 @@ describe('Appearance Studio', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(document.documentElement).toHaveAttribute('data-atmosphere', 'aurora');
     unsubscribe();
+  });
+
+  it('restores the previous look and motion after leaving and reopening focus mode', () => {
+    const saved = new Map<string, string>();
+    vi.mocked(sessionStorage.getItem).mockImplementation(key => saved.get(key) ?? null);
+    vi.mocked(sessionStorage.setItem).mockImplementation((key, value) => { saved.set(key, value); });
+    vi.mocked(sessionStorage.removeItem).mockImplementation(key => { saved.delete(key); });
+    appearanceStore.applyPreferences({ theme: 'dark', colorScheme: 'ocean', atmosphere: 'aurora', motion: 'full' });
+    const view = render(<FocusModeControl />);
+    fireEvent.click(screen.getByRole('button', { name: /Enable focus mode/ }));
+    expect(appearanceStore.getSnapshot()).toMatchObject({ atmosphere: 'void', motion: 'off' });
+    view.unmount();
+    render(<FocusModeControl />);
+    fireEvent.click(screen.getByRole('button', { name: /Restore previous look/ }));
+    expect(appearanceStore.getSnapshot()).toMatchObject({
+      theme: 'dark', colorScheme: 'ocean', atmosphere: 'aurora', motion: 'full',
+    });
+    vi.mocked(sessionStorage.getItem).mockReset().mockReturnValue(null);
+    vi.mocked(sessionStorage.setItem).mockReset();
+    vi.mocked(sessionStorage.removeItem).mockReset();
   });
 });

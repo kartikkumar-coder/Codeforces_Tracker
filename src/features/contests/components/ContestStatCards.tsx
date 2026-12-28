@@ -69,19 +69,19 @@ function buildContestMetrics(ratingHistory: readonly CFRatingChange[]): readonly
     },
     {
       id: 'win-rate',
-      label: 'Win rate',
+      label: 'Rating-gain rate',
       value: winRate,
       unit: '%',
       baseline: `${contestsWithGain} of ${changeCount} known changes gained rating`,
       encoding: 'meter',
-      format: (value) => value.toFixed(1),
-      meter: {
+      format: (value) => changeCount > 0 ? value.toFixed(1) : '—',
+      ...(changeCount > 0 ? { meter: {
         value: winRate,
         max: 100,
         tone: 'primary',
         label: 'Contests with a rating gain',
         reference: { value: 50, label: '50%' },
-      },
+      } as const } : {}),
       icon: Flag,
     },
   ];

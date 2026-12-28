@@ -22,7 +22,7 @@ describe('ContestStatCards', () => {
     expect(container.querySelector('[data-metric="avg-rating-change"]'))
       .toHaveAttribute('aria-label', 'Average rating change: 500 rating per contest');
     expect(container.querySelector('[data-metric="win-rate"]'))
-      .toHaveAttribute('aria-label', 'Win rate: 100.0 %');
+      .toHaveAttribute('aria-label', 'Rating-gain rate: 100.0 %');
     expect(container.querySelector('[data-metric="win-rate"]'))
       .toHaveTextContent('1 of 1 known changes gained rating');
 
@@ -31,6 +31,6 @@ describe('ContestStatCards', () => {
     expect(container.querySelector('[data-metric="avg-rating-change"]'))
       .toHaveTextContent('mean over 0 contests with a known change');
     expect(container.querySelector('[data-metric="win-rate"]'))
-      .toHaveAttribute('aria-label', 'Win rate: 0.0 %');
+      .toHaveAttribute('aria-label', 'Rating-gain rate: — %');
   });
 });

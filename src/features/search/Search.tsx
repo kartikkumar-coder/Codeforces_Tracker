@@ -52,9 +52,9 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
   const previewIdRef = useRef(0);
   const commitInFlightRef = useRef(false);
 
-  const requestUser = useCallback(async (handle: string): Promise<SearchOutcome> => {
+  const requestUser = useCallback(async (handle: string, signal?: AbortSignal): Promise<SearchOutcome> => {
     try {
-      return { status: 'found', user: await cfApi.getUserInfo(handle) };
+      return { status: 'found', user: await (signal ? cfApi.getUserInfo(handle, signal) : cfApi.getUserInfo(handle)) };
     } catch (err) {
       const apiError = toApiError(err);
       if (apiError.kind === 'not-found') return { status: 'not-found' };
@@ -104,13 +104,13 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
     if (handle !== debouncedHandle || handle.length < 2 || commitInFlightRef.current) return;
 
     const previewId = ++previewIdRef.current;
-    let cancelled = false;
-    void requestUser(handle).then(outcome => {
-      if (cancelled || previewId !== previewIdRef.current) return;
+    const controller = new AbortController();
+    void requestUser(handle, controller.signal).then(outcome => {
+      if (controller.signal.aborted || previewId !== previewIdRef.current) return;
       setPreview(outcome.status === 'found' ? outcome.user : null);
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [debouncedHandle, handle, requestUser]);
 

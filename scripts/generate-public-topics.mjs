@@ -23,6 +23,7 @@ try {
   const { PublicTopicSite } = await server.ssrLoadModule('/src/features/public/topics/PublicTopicSite.tsx');
   const { parseTopicRoute, topicMetadata, publicTopic, topicPath } = await server.ssrLoadModule('/src/features/public/topics/publicTopics.ts');
   const { PRACTICE_TOPICS } = await server.ssrLoadModule('/src/features/practice/model/curriculum.ts');
+  const { PAGE_PATHS } = await server.ssrLoadModule('/src/app/navigation.ts');
   const ids = new Set();
   for (const topic of PRACTICE_TOPICS) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(topic.id) || ids.has(topic.id) || !publicTopic(topic.id)) {
@@ -58,6 +59,14 @@ try {
     `Disallow: /overview\nDisallow: /solving\nDisallow: /consistency\nDisallow: /heatmap\nDisallow: /solve/\n` +
     `Disallow: /reset-password\nSitemap: ${origin}/sitemap.xml\n`;
   await writeFile(join(dist, 'robots.txt'), robots, 'utf8');
+  // Serve known SPA routes from static assets without sending all page views
+  // through the Worker. Unknown paths receive the platform's 404 page.
+  const appPaths = [...new Set([...Object.values(PAGE_PATHS), '/reset-password'])].filter(path => path !== '/');
+  const rewrites = appPaths.flatMap(path => [
+    `${path} / 200`, `${path}/ / 200`,
+  ]);
+  rewrites.push('/solve/:contest/:index / 200', '/solve/:contest/:index/ / 200');
+  await writeFile(join(dist, '_redirects'), rewrites.join('\n') + '\n', 'utf8');
   console.log(`Generated ${paths.length} public topic pages and ${sitemapPaths.length} sitemap URLs.`);
 } finally {
   await server.close();

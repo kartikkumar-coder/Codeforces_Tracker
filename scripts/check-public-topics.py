@@ -80,6 +80,13 @@ def main():
             assert all(topic in page.links for topic in topic_paths), 'Index is missing a topic link'
     robots = (dist / 'robots.txt').read_text(encoding='utf8')
     assert f'Sitemap: {origin}/sitemap.xml' in robots
+    rules = [line.split() for line in (dist / '_redirects').read_text(encoding='utf8').splitlines() if line]
+    assert all(len(rule) == 3 and rule[1:] == ['/', '200'] for rule in rules), 'Invalid SPA rewrite'
+    sources = {rule[0] for rule in rules}
+    assert {'/practice', '/practice/', '/settings', '/reset-password',
+            '/solve/:contest/:index', '/solve/:contest/:index/'} <= sources
+    assert '/' not in sources and not any('*' in source or source.startswith('/topics') for source in sources)
+    assert 'noindex' in (dist / '404.html').read_text(encoding='utf8')
     print(f'PASS {len(topic_paths)} standalone lessons, index, unique metadata, canonical URLs, sitemap and robots')
 
 
