@@ -122,6 +122,14 @@ def _check_training_account(request: Request, current: CurrentSession) -> None:
         raise HTTPException(412, "Training account changed", headers=_PRIVATE_HEADERS)
 
 
+def _account_data_owner(request: Request, response: Response, current: CurrentSession = Depends(require_user)) -> CurrentSession:
+    """Reject account data requests made by a tab belonging to another session."""
+    if request.headers.get("x-account-id") != current.account.id:
+        raise HTTPException(412, "Account changed. Refresh and try again.", headers=_PRIVATE_HEADERS)
+    response.headers.update(_PRIVATE_HEADERS)
+    return current
+
+
 @router.get("/training/{handle}", responses=AUTH_REQUIRED)
 async def get_training(
     request: Request,
@@ -387,12 +395,6 @@ def _set_session_cookie(response: Response, session: Session) -> None:
     )
 
 
-def _clear_session_cookie(response: Response) -> None:
-    """Remove the session cookie."""
-    settings = get_settings()
-    response.delete_cookie(key=settings.session_cookie_name, path="/")
-
-
 async def _saved_handles_payload(user_id: str) -> SavedHandlesResponse:
     """Build the saved-handles payload for one account."""
     handles = await account_data_service.list_saved_handles(user_id)
@@ -447,11 +449,12 @@ async def login(request: Request, response: Response) -> AccountResponse:
 
 
 @router.post("/logout")
-async def logout(request: Request, response: Response) -> dict[str, bool]:
+async def logout(request: Request) -> dict[str, bool]:
     """End the current session.
 
-    Signing out always succeeds locally: the cookie is cleared even when the
-    session was already gone, so a stale browser can always sign out.
+    Leave the cookie in place after revocation. A delayed logout response must
+    not clear a newer login cookie from another tab. The revoked token is inert
+    and expires normally or is replaced by the next login.
     """
     settings = get_settings()
     token = request.cookies.get(settings.session_cookie_name)
@@ -459,7 +462,6 @@ async def logout(request: Request, response: Response) -> dict[str, bool]:
         session = await auth_service.resolve_session(token)
         if session is not None:
             await auth_service.logout(session.id)
-    _clear_session_cookie(response)
     return {"success": True}
 
 
@@ -472,7 +474,7 @@ async def me(current: CurrentSession = Depends(require_user)) -> AccountResponse
 @router.get("/friends", response_model=APIResponse[FriendListResponse], responses=AUTH_REQUIRED)
 async def get_account_friends(
     response: Response,
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[FriendListResponse]:
     """Return the signed-in account's application-level friend list."""
     stored_handles = await friends_service.list_friend_handles(current.account.id)
@@ -515,7 +517,7 @@ async def get_account_friends(
 )
 async def add_account_friend(
     request: FriendHandleRequest = Body(...),
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[FriendMutationResponse]:
     """Add a Codeforces user to the signed-in account's friend list."""
     friend_key = normalize_handle(request.friend_handle)
@@ -561,7 +563,7 @@ async def remove_account_friend(
     friend_handle: str = Path(
         ..., description="Codeforces handle", min_length=1, max_length=24
     ),
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[FriendRemovalResponse]:
     """Remove a friend from the signed-in account's list.
 
@@ -588,24 +590,32 @@ async def remove_account_friend(
     )
 
 
+def _practice_account(request: Request, response: Response, current: CurrentSession = Depends(require_user)) -> CurrentSession:
+    """Reject queue operations started under a different signed-in account."""
+    if request.headers.get("x-practice-account") != current.account.id:
+        raise HTTPException(412, "Account changed. Refresh and try again.", headers=_PRIVATE_HEADERS)
+    response.headers.update(_PRIVATE_HEADERS)
+    return current
+
+
 @router.get(
     "/practice/{handle}/progress", response_model=APIResponse[dict[str, int]], responses=AUTH_REQUIRED
 )
-async def get_practice_progress(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[dict[str, int]]:
+async def get_practice_progress(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(_practice_account)) -> APIResponse[dict[str, int]]:
     return APIResponse(data=await account_data_service.practice_progress(current.account.id, handle))
 
 
 @router.get(
     "/practice/{handle}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
 )
-async def get_practice(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+async def get_practice(handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(_practice_account)) -> APIResponse[PracticeItems]:
     return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
 
 @router.post(
     "/practice/{handle}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
 )
-async def save_practice(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+async def save_practice(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(_practice_account)) -> APIResponse[PracticeItems]:
     await account_data_service.save_practice(current.account.id, handle, payload)
     return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
@@ -613,7 +623,7 @@ async def save_practice(payload: PracticeItem, handle: str = Path(..., min_lengt
 @router.delete(
     "/practice/{handle}/{contest_id}/{index}", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
 )
-async def remove_practice(handle: str = Path(..., min_length=1, max_length=24), contest_id: int = Path(..., gt=0), index: str = Path(..., min_length=1, max_length=32), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+async def remove_practice(handle: str = Path(..., min_length=1, max_length=24), contest_id: int = Path(..., gt=0), index: str = Path(..., min_length=1, max_length=32), current: CurrentSession = Depends(_practice_account)) -> APIResponse[PracticeItems]:
     await account_data_service.remove_practice(current.account.id, handle, contest_id, index)
     return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
@@ -621,7 +631,7 @@ async def remove_practice(handle: str = Path(..., min_length=1, max_length=24), 
 @router.put(
     "/practice/{handle}/solved", response_model=APIResponse[PracticeItems], responses=AUTH_REQUIRED
 )
-async def mark_practice_solved(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(require_user)) -> APIResponse[PracticeItems]:
+async def mark_practice_solved(payload: PracticeItem, handle: str = Path(..., min_length=1, max_length=24), current: CurrentSession = Depends(_practice_account)) -> APIResponse[PracticeItems]:
     await account_data_service.mark_practice_solved(current.account.id, handle, payload)
     return APIResponse(data=PracticeItems(items=await account_data_service.list_practice(current.account.id, handle)))
 
@@ -630,7 +640,7 @@ async def mark_practice_solved(payload: PracticeItem, handle: str = Path(..., mi
     "/saved-handles", response_model=APIResponse[SavedHandlesResponse], responses=AUTH_REQUIRED
 )
 async def get_saved_handles(
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[SavedHandlesResponse]:
     """Return the handles the signed-in account keeps."""
     return APIResponse(data=await _saved_handles_payload(current.account.id))
@@ -641,7 +651,7 @@ async def get_saved_handles(
 )
 async def add_saved_handle(
     payload: SavedHandleInput = Body(...),
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[SavedHandlesResponse]:
     """Save one handle for the signed-in account."""
     await account_data_service.add_saved_handle(current.account.id, payload.handle)
@@ -653,7 +663,7 @@ async def add_saved_handle(
 )
 async def remove_saved_handle(
     handle: str = Path(..., description="Codeforces handle", min_length=1, max_length=24),
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[SavedHandlesResponse]:
     """Remove one saved handle from the signed-in account."""
     await account_data_service.remove_saved_handle(current.account.id, handle)
@@ -664,7 +674,7 @@ async def remove_saved_handle(
     "/preferences", response_model=APIResponse[PreferencesResponse], responses=AUTH_REQUIRED
 )
 async def get_preferences(
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[PreferencesResponse]:
     """Return the signed-in account's appearance preferences."""
     preferences = await account_data_service.get_preferences(current.account.id)
@@ -681,7 +691,7 @@ async def get_preferences(
 )
 async def put_preferences(
     payload: PreferencesPayload = Body(...),
-    current: CurrentSession = Depends(require_user),
+    current: CurrentSession = Depends(_account_data_owner),
 ) -> APIResponse[PreferencesResponse]:
     """Replace the signed-in account's appearance preferences."""
     try:

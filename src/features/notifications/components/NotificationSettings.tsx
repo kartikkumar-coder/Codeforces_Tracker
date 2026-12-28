@@ -37,7 +37,7 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
   function reportError(err: unknown) { setError(toApiError(err).message); setMessage(null); }
   function reportSuccess(text: string) { setError(null); setMessage(text); }
   const save = useMutation({
-    mutationFn: () => cfApi.saveNotificationSettings(prefs),
+    mutationFn: () => cfApi.saveNotificationSettings(accountId, prefs),
     onSuccess: data => {
       setSettings(data);
       setPrefs(data.preferences);
@@ -47,7 +47,7 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
     onError: reportError,
   });
   const test = useMutation({
-    mutationFn: () => cfApi.testNotification(),
+    mutationFn: () => cfApi.testNotification(accountId),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: inboxKey(accountId) });
       reportSuccess('Test notification added to your inbox.');
@@ -55,12 +55,12 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
     onError: reportError,
   });
   const requestEmail = useMutation({
-    mutationFn: () => cfApi.requestNotificationEmail(),
+    mutationFn: () => cfApi.requestNotificationEmail(accountId),
     onSuccess: () => reportSuccess('Verification email sent. Open its link while signed in.'),
     onError: reportError,
   });
   const retryEmail = useMutation({
-    mutationFn: () => cfApi.retryNotificationEmail(),
+    mutationFn: () => cfApi.retryNotificationEmail(accountId),
     onSuccess: () => {
       setSettings(previous => ({ ...previous, email_failures: 0 }));
       reportSuccess('Failed emails queued for the next scheduled check.');
@@ -68,7 +68,7 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
     onError: reportError,
   });
   const verify = useMutation({
-    mutationFn: () => cfApi.verifyNotificationEmail(token),
+    mutationFn: () => cfApi.verifyNotificationEmail(accountId, token),
     onSuccess: () => {
       setToken('');
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
@@ -187,7 +187,7 @@ export function NotificationSettings({ suggestedHandle }: { suggestedHandle: str
   const accountId = useAccountStore(state => state.account?.id ?? null);
   const query = useQuery({
     queryKey: notificationSettingsKey(accountId),
-    queryFn: () => cfApi.getNotificationSettings(),
+    queryFn: () => cfApi.getNotificationSettings(accountId!),
     enabled: accountId !== null,
   });
   return (

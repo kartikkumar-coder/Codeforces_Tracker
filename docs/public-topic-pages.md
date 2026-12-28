@@ -2,7 +2,7 @@
 
 The home page links to `/topics/`, an index of the existing curated curriculum. Each topic has a stable `/topics/<id>/` page with a recognition guide, foundation lesson, worked example, common mistakes, a reasoning check and a developing-level introduction. Prerequisites and the next topic link to their public pages.
 
-The production build generates standalone HTML from the same curriculum used in Practice. These pages work without JavaScript and do not load account or profile APIs. The Practice link opens `/practice?topic=<id>`, which selects the requested topic while retaining the learner’s difficulty preference. Selecting another topic updates the link. Returning to the recommended path removes the topic parameter.
+The production build generates standalone HTML from the same curriculum used in Practice. These pages work without JavaScript and do not load account or profile APIs. The Practice link opens `/practice?topic=<id>#practice-topic-problems`, which selects the requested topic and focuses its problems while retaining the learner’s difficulty preference. Selecting another topic updates the link. Returning to the recommended path removes the topic parameter.
 
 ## Build and hosting
 

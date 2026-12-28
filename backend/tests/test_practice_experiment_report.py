@@ -31,6 +31,8 @@ def test_report_filters_and_suppresses(tmp_path: Path) -> None:
                    ("outside", plan["experimentId"], "variant", end, 1, 1, 0))
     with pytest.raises(ValueError, match="follow-up"):
         build_report(path, plan, end + FOLLOWUP_SECONDS - 1)
+    with pytest.raises(ValueError, match="four hours"):
+        build_report(path, {**plan, "followUpSeconds": 0}, end + FOLLOWUP_SECONDS)
     report = build_report(path, plan, end + FOLLOWUP_SECONDS)
     assert report["control"] == report["variant"] == {"assigned": 10, "completed": 5, "guardrailEvents": 1}
     assert "withdrawn" not in json.dumps(report)

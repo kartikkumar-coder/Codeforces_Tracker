@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NotificationSettings } from '@/features/notifications/components/NotificationSettings';
 import { NotificationCenter } from '@/features/notifications/components/NotificationCenter';
 import type { NotificationSettings as SettingsData } from '@/shared/types/notificationTypes';
+import { useAccountStore } from '@/shared/state/accountStore';
 
 const api = vi.hoisted(() => ({
   getNotificationSettings: vi.fn(), saveNotificationSettings: vi.fn(), getNotificationInbox: vi.fn(),
@@ -11,12 +12,8 @@ const api = vi.hoisted(() => ({
   verifyNotificationEmail: vi.fn(), retryNotificationEmail: vi.fn(),
 }));
 vi.mock('@/shared/api/api', () => ({ cfApi: api }));
-vi.mock('@/shared/state/accountStore', () => ({
-  useAccountStore: Object.assign(
-    (selector: (state: { account: { id: string } }) => unknown) => selector({ account: { id: 'account-a' } }),
-    { subscribe: () => () => {}, getState: () => ({ status: 'anonymous' }) }
-  ),
-}));
+
+const account = (id: string) => ({ id, email: id + '@example.test', isAdmin: false, createdAt: '', lastLoginAt: null });
 
 const settings: SettingsData = {
   preferences: {
@@ -34,8 +31,9 @@ function mount(element: React.ReactElement) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  useAccountStore.setState({ account: account('account-a'), status: 'authenticated' });
   api.getNotificationSettings.mockResolvedValue(settings);
-  api.saveNotificationSettings.mockImplementation(async preferences => ({ ...settings, preferences }));
+  api.saveNotificationSettings.mockImplementation(async (_account, preferences) => ({ ...settings, preferences }));
   api.getNotificationInbox.mockResolvedValue({
     unread: 1, items: [{ id: 'event-1', kind: 'rating_change', title: 'Rating updated',
       body: 'Your rating is now 1500.', href: '/contests', created_at: 1790000000, read_at: null }],
@@ -53,7 +51,7 @@ describe('notification settings and inbox', () => {
     fireEvent.change(screen.getByLabelText('Reminder and summary time'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
     await screen.findByText('Notification preferences saved.');
-    expect(api.saveNotificationSettings).toHaveBeenCalledWith(expect.objectContaining({
+    expect(api.saveNotificationSettings).toHaveBeenCalledWith('account-a', expect.objectContaining({
       handle: 'tourist', weekly_summary: true, reminder_hour: 20,
     }));
     expect(screen.getByText(/Email delivery is unavailable/)).toBeVisible();
@@ -63,7 +61,7 @@ describe('notification settings and inbox', () => {
     mount(<NotificationSettings suggestedHandle="tourist" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Send test notification' }));
     await screen.findByText('Test notification added to your inbox.');
-    expect(api.testNotification).toHaveBeenCalledOnce();
+    expect(api.testNotification).toHaveBeenCalledWith('account-a');
   });
 
   it('saves explicit practice reminder consent and local quiet hours', async () => {
@@ -74,7 +72,7 @@ describe('notification settings and inbox', () => {
     fireEvent.change(screen.getByLabelText('Monday reminder time'), { target: { value: '19' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
     await screen.findByText('Notification preferences saved.');
-    expect(api.saveNotificationSettings).toHaveBeenCalledWith(expect.objectContaining({
+    expect(api.saveNotificationSettings).toHaveBeenCalledWith('account-a', expect.objectContaining({
       practice_reminder: true, time_zone: 'America/New_York', practice_hour: 19, quiet_start: 21, quiet_end: 8,
     }));
   });
@@ -86,7 +84,7 @@ describe('notification settings and inbox', () => {
     expect(await screen.findByRole('dialog', { name: 'Notification inbox' })).toBeVisible();
     expect(screen.getByText('Rating updated')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
-    await waitFor(() => expect(api.readNotifications).toHaveBeenCalledWith(undefined));
+    await waitFor(() => expect(api.readNotifications).toHaveBeenCalledWith('account-a', undefined));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -94,7 +92,7 @@ describe('notification settings and inbox', () => {
   it('loads older notifications without losing the first page', async () => {
     const item = { id: 'first', kind: 'test', title: 'Recent alert', body: 'Recent',
       href: '/settings', created_at: 1790000000, read_at: null };
-    api.getNotificationInbox.mockImplementation(async (offset: number) => offset === 0
+    api.getNotificationInbox.mockImplementation(async (_account: string, offset: number) => offset === 0
       ? { items: [item], unread: 2, next_offset: 100 }
       : { items: [{ ...item, id: 'second', title: 'Older alert' }], unread: 2, next_offset: null });
     mount(<NotificationCenter />);
@@ -102,6 +100,25 @@ describe('notification settings and inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load older notifications' }));
     expect(await screen.findByText('Older alert')).toBeVisible();
     expect(screen.getByText('Recent alert')).toBeVisible();
-    expect(api.getNotificationInbox).toHaveBeenCalledWith(100);
+    expect(api.getNotificationInbox).toHaveBeenCalledWith('account-a', 100);
+  });
+
+  it('keeps a delayed save bound to its original account after switching', async () => {
+    let finish: (value: SettingsData) => void = () => {};
+    api.saveNotificationSettings.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    api.getNotificationSettings.mockImplementation(async (id: string) => ({
+      ...settings, preferences: { ...settings.preferences, handle: id === 'account-a' ? 'first' : 'second' },
+    }));
+    mount(<NotificationSettings suggestedHandle="" />);
+    await waitFor(() => expect(screen.getByLabelText('Codeforces handle')).toHaveValue('first'));
+    fireEvent.click(screen.getByRole('switch', { name: /Weekly summary/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledWith('account-a', expect.anything()));
+    act(() => useAccountStore.setState({ account: account('account-b'), status: 'authenticated' }));
+    await waitFor(() => expect(screen.getByLabelText('Codeforces handle')).toHaveValue('second'));
+    await act(async () => finish(settings));
+    expect(screen.getByLabelText('Codeforces handle')).toHaveValue('second');
+    expect(screen.queryByText('Notification preferences saved.')).not.toBeInTheDocument();
+    expect(api.getNotificationSettings).toHaveBeenCalledWith('account-b');
   });
 });

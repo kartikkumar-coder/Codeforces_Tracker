@@ -33,6 +33,8 @@ def build_report(database: Path, plan: dict[str, Any], now: int) -> dict[str, An
     if (plan.get("primaryMetric") != "Full Practice checklist completed within four hours"
             or plan.get("guardrailMetric") != "Confusing guidance reported within four hours"):
         raise ValueError("Plan metrics do not match the recorded events.")
+    if plan.get("followUpSeconds", FOLLOWUP_SECONDS) != FOLLOWUP_SECONDS:
+        raise ValueError("Practice guidance requires four hours of follow-up.")
     start, end = timestamp(plan.get("startsAt")), timestamp(plan.get("endsAt"))
     if not 3600 <= end - start <= 28 * 86400:
         raise ValueError("Invalid fixed window.")

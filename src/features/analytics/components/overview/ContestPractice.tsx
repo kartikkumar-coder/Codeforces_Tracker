@@ -48,7 +48,7 @@ function readQueue(storageKey: string): QueueItem[] {
   return value;
 }
 
-function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; handle: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
+function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; accountId: string; handle: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
   const [queue, setQueue] = useState<{ items: QueueItem[]; error: string | null }>({ items: [], error: null });
   const [loadingQueue, setLoadingQueue] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -62,7 +62,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     setQueue(current => ({ ...current, error: null }));
     try { setLocalItems(readQueue(storageKey)); }
     catch { setQueue(current => ({ ...current, error: STORAGE_ERROR })); }
-    void cfApi.listPractice(handle).then(items => {
+    void cfApi.listPractice(handle, accountId).then(items => {
       if (!active) return;
       if (!Array.isArray(items) || !items.every(isQueueItem)) {
         setQueue(current => ({ ...current, items: [], error: 'The server returned invalid practice queue data. Reload to try again.' }));
@@ -73,7 +73,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
       if (active) setQueue(current => ({ ...current, error: 'Could not load your practice queue. Try again.' }));
     }).finally(() => { if (active) setLoadingQueue(false); });
     return () => { active = false; };
-  }, [handle, storageKey, reload]);
+  }, [accountId, handle, storageKey, reload]);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
@@ -143,7 +143,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     if (busy || loadingQueue) return;
     setBusy(true);
     try {
-      const items = await cfApi.savePractice(handle, { ...problem, solved: false, savedAt: Date.now() });
+      const items = await cfApi.savePractice(handle, accountId, { ...problem, solved: false, savedAt: Date.now() });
       setQueue({ items, error: null });
     } catch {
       setQueue(current => ({ ...current, error: 'Could not save the problem. Try again.' }));
@@ -154,7 +154,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     if (busy || loadingQueue) return;
     setBusy(true);
     try {
-      const items = await cfApi.removePractice(handle, item.contestId, item.index);
+      const items = await cfApi.removePractice(handle, accountId, item.contestId, item.index);
       setQueue({ items, error: null });
     } catch {
       setQueue(current => ({ ...current, error: 'Could not remove the problem. Try again.' }));
@@ -166,7 +166,7 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     setBusy(true);
     try {
       let items: PracticeQueueItem[] = queue.items;
-      for (const item of localItems) items = await cfApi.savePractice(handle, item);
+      for (const item of localItems) items = await cfApi.savePractice(handle, accountId, item);
       setQueue({ items, error: null });
       localStorage.removeItem(storageKey);
       setLocalItems([]);
@@ -183,11 +183,11 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
       && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
       && Number.isFinite(submission.creationTimeSeconds)).map(submission => submission.creationTimeSeconds);
     setBusy(true);
-    void cfApi.markPracticeSolved(handle, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
+    void cfApi.markPracticeSolved(handle, accountId, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
       .then(items => setQueue({ items, error: null }))
       .catch(() => setQueue(current => ({ ...current, error: 'Could not sync solved status. Refresh to retry.' })))
       .finally(() => setBusy(false));
-  }, [accepted, busy, contest.submissions, handle, loadingQueue, queue.error, queue.items]);
+  }, [accepted, accountId, busy, contest.submissions, handle, loadingQueue, queue.error, queue.items]);
 
   const [progress, setProgress] = useState<{ saved: number; solved: number } | null>(null);
   const [progressError, setProgressError] = useState(false);
@@ -195,13 +195,13 @@ function PracticeWorkspace({ storageKey, handle, historyIncomplete, onRefresh, c
     if (loadingQueue || busy) return;
     let active = true;
     setProgressError(false);
-    void cfApi.getPracticeProgress(handle).then(data => {
+    void cfApi.getPracticeProgress(handle, accountId).then(data => {
       if (active) setProgress(data);
     }).catch(() => {
       if (active) { setProgress(null); setProgressError(true); }
     });
     return () => { active = false; };
-  }, [handle, queue.items, loadingQueue, busy]);
+  }, [accountId, handle, queue.items, loadingQueue, busy]);
 
   return (
     <>
@@ -296,5 +296,5 @@ export function ContestPractice({ accountId, handle, historyIncomplete, onRefres
   if (!accountId) return <LatestContestReview {...contest} onSignInToPractice={() => openAuthDialog()} />;
 
   const storageKey = 'cf-tracker-practice:' + encodeURIComponent(accountId) + ':' + encodeURIComponent(handle.toLowerCase());
-  return <PracticeWorkspace key={storageKey} storageKey={storageKey} handle={handle} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
+  return <PracticeWorkspace key={storageKey} storageKey={storageKey} accountId={accountId} handle={handle} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
 }

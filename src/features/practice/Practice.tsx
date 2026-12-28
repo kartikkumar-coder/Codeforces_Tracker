@@ -99,7 +99,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
       if (!accountId || problem.contestId === undefined) {
         throw new Error('Sign in to sync your practice list across devices.');
       }
-      return cfApi.savePractice(handle, {
+      return cfApi.savePractice(handle, accountId, {
         contestId: problem.contestId,
         index: problem.index,
         name: problem.name,
@@ -116,8 +116,10 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   });
 
   const removeMutation = useMutation({
-    mutationFn: (item: Pick<PracticeQueueItem, 'contestId' | 'index'>) =>
-      cfApi.removePractice(handle, item.contestId, item.index),
+    mutationFn: (item: Pick<PracticeQueueItem, 'contestId' | 'index'>) => {
+      if (!accountId) throw new Error('Sign in to manage your practice queue.');
+      return cfApi.removePractice(handle, accountId, item.contestId, item.index);
+    },
     onSuccess: (items: PracticeQueueItem[]) => {
       queryClient.setQueryData<PracticeQueueSnapshot>(queueKey, { handle, items });
       setActionError(null);
@@ -140,7 +142,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
       .map((submission) => submission.creationTimeSeconds);
     setIsSyncingSolved(true);
     setQueueSyncError(null);
-    void cfApi.markPracticeSolved(handle, {
+    void cfApi.markPracticeSolved(handle, accountId, {
       ...unsyncedSolved,
       solved: true,
       solvedAt: solvedAtSeconds.length ? Math.min(...solvedAtSeconds) * 1000 : null,

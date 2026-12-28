@@ -42,7 +42,9 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
   const [drawerPage, setDrawerPage] = useState<string | null>(null);
   const drawerOpen = drawerPage === currentPage;
   const [compactSidebar, setCompactSidebar] = useState(false);
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -54,13 +56,30 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchRef.current?.focus();
+        if (window.innerWidth < 640) {
+          setSearchExpanded(true);
+          searchRef.current?.focus();
+        } else searchRef.current?.focus();
       }
-      if (event.key === 'Escape') setDrawerPage(null);
+      if (event.key === 'Escape') {
+        setDrawerPage(null);
+        if (searchExpanded) {
+          setSearchExpanded(false);
+          searchButtonRef.current?.focus();
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [searchExpanded]);
+
+  useEffect(() => {
+    if (searchExpanded) searchRef.current?.focus();
+    if (!searchExpanded) return;
+    const onResize = () => { if (window.innerWidth >= 640) setSearchExpanded(false); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [searchExpanded]);
 
   useEffect(() => {
     const toggleSidebar = () => {
@@ -102,6 +121,10 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
     event.preventDefault();
     if (!query.trim()) return;
     setDrawerPage(null);
+    if (searchExpanded) {
+      setSearchExpanded(false);
+      searchButtonRef.current?.focus();
+    }
     onSearch(query.trim());
   };
 
@@ -167,12 +190,19 @@ export function SciFiHeader({ user, onSearch, onNavigate, currentPage, isLoading
             </div>
           ) : <Brand onClick={() => navigate('search')} />}
           <div className="workspace-topbar-actions">
-            <form className="workspace-search" onSubmit={submitSearch} role="search">
+            <button ref={searchButtonRef} type="button" className="workspace-mobile-search-button"
+              aria-label="Open handle search" aria-expanded={searchExpanded} aria-controls="workspace-handle-search"
+              onClick={() => setSearchExpanded(true)}><Search size={19} aria-hidden="true" /></button>
+            <form id="workspace-handle-search" className={searchExpanded ? 'workspace-search workspace-search--expanded' : 'workspace-search'} onSubmit={submitSearch} role="search">
               <Search size={17} aria-hidden="true" />
               <input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)}
                 aria-label="Search user" placeholder="Search handle" disabled={isLoading} autoComplete="off" />
               <kbd>⌘ K</kbd>
               <button type="submit" className="sr-only">Search</button>
+              <button type="button" className="workspace-mobile-search-close" aria-label="Close handle search" onClick={() => {
+                setSearchExpanded(false);
+                searchButtonRef.current?.focus();
+              }}><X size={19} aria-hidden="true" /></button>
             </form>
             <AppearanceTrigger />
             <FeedbackControl />

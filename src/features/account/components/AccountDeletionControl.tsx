@@ -74,9 +74,10 @@ function DeleteForm({ accountId, onDeleted }: { accountId: string; onDeleted: ()
 
   return <section aria-labelledby="account-delete-title" className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
     <h4 id="account-delete-title" className="font-medium text-[rgb(var(--foreground))]">Delete account</h4>
-    <p className="text-sm text-[rgb(var(--muted-foreground))]">Permanently remove your CF Tracker account and its saved server data.
+    <p className="text-sm text-[rgb(var(--muted-foreground))]">Permanently remove your CF Tracker account and its account-owned server data.
       Paid report access will end. This does not issue a refund or delete your Codeforces account.
-      Browser-only drafts and settings can remain on this device.</p>
+      Payment restriction and dispute references, temporary hashed security counters, provider records, logs and backups
+      may remain under separate retention policies. Browser-only drafts and settings can remain on this device.</p>
     {!expanded ? <Button ref={trigger} type="button" variant="outline" onClick={() => setExpanded(true)}>Delete account</Button> :
       <form onSubmit={submit} className="space-y-3">
         <label className="block text-sm font-medium">Current password

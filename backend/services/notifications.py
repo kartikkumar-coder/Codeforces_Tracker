@@ -15,6 +15,9 @@ from backend.services.practice_reminders import local_datetime
 from backend.storage import Database, Row, Statement, row_as_int
 
 Kind = Literal["contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "practice_reminder", "new_features", "test"]
+ActivityKind = Literal["rating_change", "streak_reminder", "weekly_summary"]
+_ACTIVITY_FLAGS = {"rating_change": "rating_change", "streak_reminder": "streak_reminder",
+                   "weekly_summary": "weekly_summary"}
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS practice_reminder_preferences (
@@ -136,6 +139,11 @@ class NotificationService:
 
     async def save_preferences(self, user_id: str, prefs: NotificationPreferences) -> None:
         await self.database.batch((Statement(
+            """UPDATE notifications SET email_state='cancelled' WHERE user_id=? AND email_state='pending'
+               AND (?=0 OR EXISTS (SELECT 1 FROM notification_preferences p
+                 WHERE p.user_id=? AND lower(p.handle)<>lower(?)))""",
+            (user_id, int(prefs.weekly_email), user_id, prefs.handle),
+        ), Statement(
             """INSERT INTO notification_preferences
                (user_id, handle, contest_reminder, rating_change, streak_reminder,
                 weekly_summary, weekly_email, new_features, reminder_hour, updated_at)
@@ -157,11 +165,23 @@ class NotificationService:
             (user_id, int(prefs.practice_reminder), prefs.time_zone, prefs.practice_hour,
              prefs.quiet_start, prefs.quiet_end),
         )))
-        if not prefs.weekly_email:
-            await self.database.execute(
-                "UPDATE notifications SET email_state='cancelled' WHERE user_id=? AND email_state='pending'",
-                (user_id,),
-            )
+
+    async def create_activity_event(
+        self, user_id: str, key: str, kind: ActivityKind, title: str, body: str, href: str,
+        prefs: NotificationPreferences, *, email: bool = False,
+    ) -> None:
+        """Insert only if the settings used to fetch activity are still current."""
+        flag = _ACTIVITY_FLAGS[kind]
+        hour = prefs.reminder_hour if kind in ("streak_reminder", "weekly_summary") else None
+        event_id = hashlib.sha256(f"{user_id}:{key}".encode()).hexdigest()
+        await self.database.execute(
+            f"""INSERT OR IGNORE INTO notifications (id, user_id, kind, title, body, href, created_at, email_state)
+               SELECT ?, user_id, ?, ?, ?, ?, ?,
+                 CASE WHEN ?=1 AND weekly_email=1 AND email_verified_at IS NOT NULL THEN 'pending' ELSE 'none' END
+               FROM notification_preferences WHERE user_id=? AND lower(handle)=lower(?) AND {flag}=1
+                 AND (? IS NULL OR reminder_hour=?)""",
+            (event_id, kind, title, body, href, now_seconds(), int(email), user_id, prefs.handle, hour, hour),
+        )
 
     async def email_verified(self, user_id: str) -> bool:
         row = await self.database.fetch_one(
@@ -179,6 +199,16 @@ class NotificationService:
                (id, user_id, kind, title, body, href, created_at, email_state)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (event_id, user_id, kind, title, body, href, now_seconds(), "pending" if email else "none"),
+        )
+
+    async def create_feature_event(self, user_id: str, key: str, title: str, body: str, href: str) -> None:
+        """Insert an announcement only while the account still wants announcements."""
+        event_id = hashlib.sha256(f"{user_id}:{key}".encode()).hexdigest()
+        await self.database.execute(
+            """INSERT OR IGNORE INTO notifications (id, user_id, kind, title, body, href, created_at)
+               SELECT ?, user_id, 'new_features', ?, ?, ?, ? FROM notification_preferences
+               WHERE user_id=? AND new_features=1""",
+            (event_id, title, body, href, now_seconds(), user_id),
         )
 
     async def inbox(self, user_id: str, offset: int = 0, limit: int = 100) -> list[dict[str, object]]:

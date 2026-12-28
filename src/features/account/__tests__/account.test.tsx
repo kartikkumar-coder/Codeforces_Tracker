@@ -3,7 +3,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import App from '@/app/App';
 import { createAxiosMock, type MockResponse } from '@/testing/mocks/axiosMock';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
-import { resetAccountStoreForTests } from '@/shared/state/accountStore';
+import { resetAccountStoreForTests, useAccountStore } from '@/shared/state/accountStore';
 
 const axiosMocks = vi.hoisted(() => ({ current: null as ReturnType<typeof createAxiosMock> | null }));
 
@@ -86,6 +86,43 @@ beforeEach(() => {
 });
 
 describe('the account surface', () => {
+  it('keeps the workspace until sign-out is confirmed and offers a retry', async () => {
+    respondWith('signed-in');
+    const normal = mock().state.handle;
+    let fail = true;
+    mock().state.handle = request => request.url === '/auth/logout' && fail
+      ? { status: 503, data: { detail: 'Unavailable' } } : normal(request);
+    render(<App />);
+    const accountButton = await screen.findByRole('button', { name: /account menu for tracked@example\.com/i });
+    fireEvent.click(accountButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-out could not be confirmed');
+    expect(screen.getByRole('button', { name: /account menu for tracked@example\.com/i })).toBeVisible();
+    expect(localStorage.removeItem).not.toHaveBeenCalledWith('cf-last-handle');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry sign-out' }));
+    await waitFor(() => expect(useAccountStore.getState().account).toBeNull());
+    expect(localStorage.removeItem).toHaveBeenCalledWith('cf-last-handle');
+  });
+
+  it('does not clear a newer sign-in when an older sign-out finishes', async () => {
+    respondWith('signed-in');
+    const normal = mock().state.handle;
+    let finish!: (response: MockResponse) => void;
+    mock().state.handle = request => request.url === '/auth/logout'
+      ? new Promise(resolve => { finish = resolve; }) : normal(request);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /account menu for tracked@example\.com/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }));
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    const current = useAccountStore.getState().account!;
+    act(() => useAccountStore.setState({ account: { ...current, id: 'u-2', email: 'new@example.com' } }));
+    await act(async () => finish({ status: 200, data: { success: true } }));
+    expect(useAccountStore.getState().account?.id).toBe('u-2');
+    expect(screen.getByRole('button', { name: /account menu for new@example\.com/i })).toBeVisible();
+    expect(localStorage.removeItem).not.toHaveBeenCalledWith('cf-last-handle');
+  });
+
   it('renders the profile and submissions while rating history is still loading', async () => {
     vi.mocked(localStorage.getItem).mockImplementation(key => key === 'cf-last-handle' ? 'tourist' : null);
     let resolveRating!: (response: MockResponse) => void;

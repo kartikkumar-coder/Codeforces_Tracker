@@ -117,6 +117,8 @@ function AppContent() {
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
+  const [logoutError, setLogoutError] = useState(false);
+  const logoutInFlightRef = useRef(false);
   const pendingRef = useRef<{ handle: string; navigateTo: Page | null; attempts: number; lastEpoch: number } | null>(null);
   const loadGenerationRef = useRef(0);
   const submissionRequestRef = useRef(0);
@@ -450,15 +452,23 @@ function AppContent() {
   }, []);
 
   const handleLogout = useCallback(() => {
-    loadGenerationRef.current += 1;
-    pendingRef.current = null;
-    setIsLoading(false);
+    if (logoutInFlightRef.current) return;
+    logoutInFlightRef.current = true;
+    const signingOutAccount = useAccountStore.getState().account;
+    setLogoutError(false);
     void (async () => {
       try {
         await signOutAccount();
-      } catch (error) {
-        console.warn('Sign-out request failed', error);
+      } catch {
+        if (useAccountStore.getState().account === signingOutAccount) setLogoutError(true);
+        return;
+      } finally {
+        logoutInFlightRef.current = false;
       }
+      if (useAccountStore.getState().account) return;
+      loadGenerationRef.current += 1;
+      pendingRef.current = null;
+      setIsLoading(false);
       clearWorkspace();
       navigate('search', true);
     })();
@@ -729,6 +739,10 @@ function AppContent() {
           isLoading={isLoading}
         />
 
+        {logoutError && <div role="alert" className="mb-4 space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+          <p>Sign-out could not be confirmed. Retry before leaving this device.</p>
+          <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={handleLogout}>Retry sign-out</button>
+        </div>}
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
         <main className={activePage === 'search' || activePage === 'pricing' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>

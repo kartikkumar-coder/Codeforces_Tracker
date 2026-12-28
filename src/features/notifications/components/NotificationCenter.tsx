@@ -40,8 +40,9 @@ export function NotificationCenter() {
     };
   }, [open]);
   async function markRead(id?: string) {
+    if (!accountId) return false;
     try {
-      await cfApi.readNotifications(id);
+      await cfApi.readNotifications(accountId, id);
       setError(null);
       await client.invalidateQueries({ queryKey: inboxKey(accountId) });
       return true;

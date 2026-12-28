@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.services.billing_provider import billing_config, checkout_enabled  # noqa: E402
+from backend.services.support_contact import public_support_email  # noqa: E402
 
 SETTINGS = (
     "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "BILLING_PUBLIC_URL",
@@ -23,10 +24,13 @@ def main() -> int:
     args = parser.parse_args()
     config = billing_config()
     enabled = checkout_enabled()
+    requested = os.getenv("BILLING_CHECKOUT_ENABLED", "").strip().lower() == "true"
     present = [name for name in SETTINGS if os.environ.get(name, "")]
     missing = [name for name in SETTINGS if name not in present]
 
     print("Checkout: " + ("enabled" if enabled else "disabled"))
+    print("Checkout requested: " + ("yes" if requested else "no"))
+    print("Public support contact: " + ("configured" if public_support_email() else "missing or invalid"))
     print("Configuration: " + ("valid" if config else "incomplete or invalid"))
     if missing:
         print("Missing settings: " + ", ".join(missing))
@@ -40,7 +44,7 @@ def main() -> int:
         return 0 if config else 1
     if args.require in ("test", "live"):
         return 0 if config and enabled and config.live == (args.require == "live") else 1
-    return 1 if not config and (enabled or present) else 0
+    return 1 if (not config and (requested or present)) or (requested and not enabled) else 0
 
 
 if __name__ == "__main__":

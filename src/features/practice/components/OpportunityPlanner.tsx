@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createOpportunity, formatPrizeAmount, OPPORTUNITY_STEPS, opportunityStorageKey, opportunityUrl, parsePrizeAmount,
   PRIZE_CURRENCIES, validDeadline, type Opportunity, type OpportunityStep, type PrizeCurrency } from '@/features/practice/model/opportunityPlanner';
-import { useOpportunityPlanner } from '@/features/practice/model/useOpportunityPlanner';
+import { readOpportunityStore, useOpportunityPlanner } from '@/features/practice/model/useOpportunityPlanner';
+import { buildOpportunityCalendar } from '@/features/practice/model/opportunityCalendar';
 import { localDay } from '@/features/practice/model/trainingStore';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { OpportunityBackupPanel } from '@/features/practice/components/OpportunityBackupPanel';
@@ -24,6 +25,8 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
   const { store, error, update, reload } = useOpportunityPlanner(storageKey);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState('');
+  const [exporting, setExporting] = useState<string | null>(null);
+  const exportGeneration = useRef(0);
   const [today, setToday] = useState(() => localDay(Date.now()));
   const [receiptDraft, setReceiptDraft] = useState<{ id: string; revision: number; currency: PrizeCurrency; amount: string } | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -33,6 +36,7 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
   const receiptId = receiptDraft?.id;
   useEffect(() => { if (draftOpen) titleInput.current?.focus(); }, [draftOpen]);
   useEffect(() => { if (receiptId) amountInput.current?.focus(); }, [receiptId]);
+  useEffect(() => () => { exportGeneration.current++; }, []);
   useEffect(() => {
     const refreshDay = () => setToday(localDay(Date.now()));
     const timer = window.setInterval(refreshDay, 60_000);
@@ -40,6 +44,35 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshDay); };
   }, []);
   const focusHeading = () => requestAnimationFrame(() => heading.current?.focus());
+
+  async function downloadDeadline(item: Opportunity) {
+    const request = ++exportGeneration.current;
+    setExporting(item.id); setMessage('');
+    let objectUrl: string | null = null;
+    try {
+      const calendar = await buildOpportunityCalendar(item);
+      if (request !== exportGeneration.current) return;
+      const latest = readOpportunityStore(storageKey);
+      const current = latest.store.opportunities.find(entry => entry.id === item.id);
+      if (latest.error || !current || current.revision !== item.revision || current.deadline !== item.deadline
+        || current.title !== item.title || current.url !== item.url) {
+        setMessage('The opportunity changed or could not be read. Review it and try the download again.');
+        return;
+      }
+      objectUrl = URL.createObjectURL(new Blob([calendar], { type: 'text/calendar;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `cf-tracker-deadline-${item.deadline}.ics`;
+      document.body.appendChild(link);
+      try { link.click(); } finally { link.remove(); }
+      setMessage('Calendar file prepared. Import it into your calendar to choose any alerts.');
+    } catch {
+      if (request === exportGeneration.current) setMessage('The calendar file could not be prepared in this browser.');
+    } finally {
+      if (objectUrl) { const created = objectUrl; window.setTimeout(() => URL.revokeObjectURL(created), 1000); }
+      if (request === exportGeneration.current) setExporting(null);
+    }
+  }
 
   function changeItem(id: string, revision: number, change: (item: Opportunity) => Opportunity | null): boolean {
     const saved = update(current => {
@@ -116,8 +149,11 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
       {store.opportunities.map(item => <li key={item.id} className="space-y-3 rounded-xl border border-[rgb(var(--card-border))] p-4">
         <h4 className="font-semibold">{item.title}</h4>
         <p className="text-sm">{item.deadline ? `Deadline date ${item.deadline}${item.deadline < today ? ' (past date)' : ''}` : 'No deadline recorded'}</p>
+        {item.deadline && <p className="text-xs text-[rgb(var(--muted-foreground))]">Calendar downloads use an all-day date. Confirm the exact time and time zone with the organizer.</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2">Open official link (opens new tab)</a>
+          {item.deadline && <button type="button" className={button} disabled={exporting !== null}
+            aria-label={`Download deadline for ${item.title} (.ics)`} onClick={() => void downloadDeadline(item)}>Download deadline (.ics)</button>}
           {item.topicId && onOpenTopic && <button type="button" className={button} onClick={() => onOpenTopic(item.topicId!)}>
             Study {PRACTICE_TOPICS.find(topic => topic.id === item.topicId)?.title}</button>}
         </div>

@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
+import httpx
 from fastapi import BackgroundTasks, Request, Response
 from fastapi.testclient import TestClient
 
 import backend.routes.auth as routes
+import backend.middleware as middleware
 import backend.services.auth as auth_module
 from backend.security import PBKDF2_ITERATIONS, hash_password, password_needs_rehash
 from backend.services import password_reset
@@ -38,6 +40,52 @@ async def _database(kind: str, tmp_path: Path) -> AsyncIterator[Database]:
     else:
         async with d1_environment(migrated_connection()) as d1:
             yield d1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["sqlite", "d1"])
+async def test_delayed_logout_cannot_clear_a_newer_login(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _database(kind, tmp_path) as db:
+        auth = AuthService(db)
+        account = await auth.register("owner@example.test", PASSWORD)
+        monkeypatch.setattr(routes, "auth_service", auth)
+        monkeypatch.setattr(middleware, "auth_service", auth)
+        original_logout = auth.logout
+        revoked, release = asyncio.Event(), asyncio.Event()
+
+        async def delayed_logout(session_id: str) -> bool:
+            result = await original_logout(session_id)
+            revoked.set()
+            await release.wait()
+            return result
+
+        monkeypatch.setattr(auth, "logout", delayed_logout)
+        transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+        async with httpx.AsyncClient(transport=transport, base_url="https://fixture.test") as client:
+            credentials = {"email": account.email, "password": PASSWORD}
+            assert (await client.post("/api/auth/login", json=credentials)).status_code == 200
+            old_token = client.cookies.get(auth.settings.session_cookie_name)
+            assert old_token
+            delayed = asyncio.create_task(client.post("/api/auth/logout"))
+            try:
+                await asyncio.wait_for(revoked.wait(), timeout=10)
+                assert (await client.post("/api/auth/login", json=credentials)).status_code == 200
+                new_token = client.cookies.get(auth.settings.session_cookie_name)
+                assert new_token and new_token != old_token
+                assert (await client.get("/api/auth/me")).status_code == 200
+            finally:
+                release.set()
+            response = await delayed
+            assert response.status_code == 200 and "set-cookie" not in response.headers
+            assert client.cookies.get(auth.settings.session_cookie_name) == new_token
+            assert (await client.get("/api/auth/me")).status_code == 200
+            assert await auth.resolve_session(old_token) is None
+            # The retained cookie is inert after an ordinary logout.
+            assert (await client.post("/api/auth/logout")).status_code == 200
+            assert await auth.resolve_session(new_token) is None
+            assert (await client.get("/api/auth/me")).status_code == 401
 
 
 @pytest.mark.anyio

@@ -18,9 +18,10 @@ retrying.
 The database deletes owned rows and shared study challenges in the same
 statement as the user. Insert guards reject late writes for a deleted account.
 Payment restrictions and disputes retain provider identifiers without an
-account ID so late events can still be handled. Public caches, anonymous
-feedback, expiring abuse counters, provider records, logs and backups have
-separate retention policies. Legacy friend archive rows cannot be attributed
+account ID so late events can still be handled. Hashed security counters become
+eligible for scheduled cleanup 24 hours after their window starts. Cleanup can
+lag during outages or a backlog. Public caches, anonymous feedback, provider
+records, logs and backups have separate retention policies. Legacy friend archive rows cannot be attributed
 reliably to accounts and are preserved for operator review. An email already
 being delivered may still arrive after deletion.
 

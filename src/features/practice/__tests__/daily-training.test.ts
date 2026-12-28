@@ -38,6 +38,29 @@ describe('daily training', () => {
     expect(suggestionReason({ ...pick(1, 'Continue'), prior: 'attempted' }, 'Implementation', 1200)).toMatch(/attempted/);
     expect(suggestionReason(pick(1, 'Stretch', 1400), 'Implementation', 1200)).toMatch(/above/);
   });
+  it('explains recommendations against the effective level target while retaining the preference', () => {
+    const options = { topicId: 'implementation', level: 'advanced' as const, target: 3000,
+      minutes: 60 as const, now, cards: [] };
+    // Automatic topic limits and the selected level can put the effective target
+    // far below the saved global preference. A manual target may remain 3000.
+    const automatic = buildDailyPlan({ ...options, suggestionTarget: 1500,
+      suggestions: [pick(1, 'Core practice', 1500)] });
+    const manual = buildDailyPlan({ ...options, suggestionTarget: 3000,
+      suggestions: [pick(2, 'Core practice', 3000)] });
+    expect(automatic.target).toBe(3000);
+    expect(automatic.effectiveTarget).toBe(1500);
+    expect(automatic.tasks[1].reason).toMatch(/near your 1,500 target/);
+    expect(manual.target).toBe(3000);
+    expect(manual.effectiveTarget).toBe(3000);
+    expect(manual.tasks[1].reason).toMatch(/near your 3,000 target/);
+    const state = { ...emptyTrainingState(), plan: automatic };
+    expect(parseTrainingState(JSON.parse(JSON.stringify(state)))?.plan).toMatchObject({ target: 3000, effectiveTarget: 1500 });
+    const { effectiveTarget: _effectiveTarget, ...legacy } = automatic;
+    expect(parseTrainingState({ ...state, plan: legacy })?.plan).toEqual(legacy);
+    for (const effectiveTarget of [null, -1, 1500.5, '1500', 10001]) {
+      expect(parseTrainingState({ ...state, plan: { ...automatic, effectiveTarget } })).toBeNull();
+    }
+  });
   it('normalizes persisted problem snapshots and avoids claiming distant picks are near the target', () => {
     const long = { ...pick(1, 'Core practice', 2200), problem: { ...problem(1, 2200), name: 'x'.repeat(300) } };
     const plan = buildDailyPlan({ topicId: 'implementation', level: 'advanced', target: 1500, minutes: 60, now,

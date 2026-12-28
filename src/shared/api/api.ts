@@ -141,6 +141,10 @@ function isCancellation(error: unknown): boolean {
   return false;
 }
 
+function accountDataConfig(accountId: string) {
+  return { headers: { 'X-Account-Id': accountId } };
+}
+
 class CFApi {
   readonly client: AxiosInstance;
   private cache: Map<string, { data: unknown; timestamp: number }> = new Map();
@@ -372,36 +376,44 @@ class CFApi {
     }
   }
 
-  async getNotificationSettings(): Promise<NotificationSettings> {
-    return (await this.client.get<NotificationSettings>('/notifications/preferences')).data;
+  async getNotificationSettings(accountId: string): Promise<NotificationSettings> {
+    return (await this.client.get<NotificationSettings>('/notifications/preferences', {
+      headers: { 'X-Notification-Account': accountId },
+    })).data;
   }
 
-  async saveNotificationSettings(preferences: NotificationPreferences): Promise<NotificationSettings> {
-    return (await this.client.put<NotificationSettings>('/notifications/preferences', preferences)).data;
+  async saveNotificationSettings(accountId: string, preferences: NotificationPreferences): Promise<NotificationSettings> {
+    return (await this.client.put<NotificationSettings>('/notifications/preferences', preferences, {
+      headers: { 'X-Notification-Account': accountId },
+    })).data;
   }
 
-  async getNotificationInbox(offset = 0): Promise<NotificationInbox> {
-    return (await this.client.get<NotificationInbox>('/notifications/inbox', { params: { offset } })).data;
+  async getNotificationInbox(accountId: string, offset = 0): Promise<NotificationInbox> {
+    return (await this.client.get<NotificationInbox>('/notifications/inbox', {
+      params: { offset }, headers: { 'X-Notification-Account': accountId },
+    })).data;
   }
 
-  async readNotifications(id?: string): Promise<void> {
-    await this.client.post('/notifications/read' + (id ? '/' + encodeURIComponent(id) : ''));
+  async readNotifications(accountId: string, id?: string): Promise<void> {
+    await this.client.post('/notifications/read' + (id ? '/' + encodeURIComponent(id) : ''), {}, {
+      headers: { 'X-Notification-Account': accountId },
+    });
   }
 
-  async testNotification(): Promise<void> {
-    await this.client.post('/notifications/test');
+  async testNotification(accountId: string): Promise<void> {
+    await this.client.post('/notifications/test', {}, { headers: { 'X-Notification-Account': accountId } });
   }
 
-  async requestNotificationEmail(): Promise<void> {
-    await this.client.post('/notifications/email/request');
+  async requestNotificationEmail(accountId: string): Promise<void> {
+    await this.client.post('/notifications/email/request', {}, { headers: { 'X-Notification-Account': accountId } });
   }
 
-  async verifyNotificationEmail(token: string): Promise<void> {
-    await this.client.post('/notifications/email/verify', { token });
+  async verifyNotificationEmail(accountId: string, token: string): Promise<void> {
+    await this.client.post('/notifications/email/verify', { token }, { headers: { 'X-Notification-Account': accountId } });
   }
 
-  async retryNotificationEmail(): Promise<void> {
-    await this.client.post('/notifications/email/retry');
+  async retryNotificationEmail(accountId: string): Promise<void> {
+    await this.client.post('/notifications/email/retry', {}, { headers: { 'X-Notification-Account': accountId } });
   }
 
   async registerAccount(email: string, password: string): Promise<AccountUser> {
@@ -549,12 +561,12 @@ class CFApi {
   }
 
   // Account-scoped data: the friend list, the saved handles and the appearance
-  // preferences belong to the signed-in account, so no owner handle is sent.
+  // preferences belong to the account identified when the request was started.
   // These endpoints use the shared `APIResponse` envelope.
 
-  async listFriends(): Promise<FriendListResponse> {
+  async listFriends(accountId: string): Promise<FriendListResponse> {
     try {
-      const response = await this.client.get<APIResponse<FriendListWire>>('/auth/friends');
+      const response = await this.client.get<APIResponse<FriendListWire>>('/auth/friends', accountDataConfig(accountId));
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -573,11 +585,11 @@ class CFApi {
     }
   }
 
-  async addFriend(friendHandle: string): Promise<FriendMutationResponse> {
+  async addFriend(accountId: string, friendHandle: string): Promise<FriendMutationResponse> {
     try {
       const response = await this.client.post<APIResponse<FriendMutationWire>>('/auth/friends', {
         friend_handle: friendHandle.trim(),
-      });
+      }, accountDataConfig(accountId));
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -596,11 +608,11 @@ class CFApi {
     }
   }
 
-  async removeFriend(friendHandle: string): Promise<FriendRemovalResponse> {
+  async removeFriend(accountId: string, friendHandle: string): Promise<FriendRemovalResponse> {
     try {
       // No request body: proxies and edge adapters drop a DELETE body.
       const response = await this.client.delete<APIResponse<FriendRemovalWire>>(
-        `/auth/friends/${encodeURIComponent(friendHandle.trim())}`
+        `/auth/friends/${encodeURIComponent(friendHandle.trim())}`, accountDataConfig(accountId)
       );
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
@@ -620,9 +632,9 @@ class CFApi {
     }
   }
 
-  async listSavedHandles(): Promise<SavedHandlesResponse> {
+  async listSavedHandles(accountId: string): Promise<SavedHandlesResponse> {
     try {
-      const response = await this.client.get<APIResponse<SavedHandlesResponse>>('/auth/saved-handles');
+      const response = await this.client.get<APIResponse<SavedHandlesResponse>>('/auth/saved-handles', accountDataConfig(accountId));
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -635,41 +647,41 @@ class CFApi {
     }
   }
 
-  async listPractice(handle: string): Promise<PracticeQueueItem[]> {
-    const response = await this.client.get<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`);
+  async listPractice(handle: string, accountId: string): Promise<PracticeQueueItem[]> {
+    const response = await this.client.get<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`, { headers: { 'X-Practice-Account': accountId } });
     if (!response.data.success || !response.data.data) throw new Error('Could not load practice queue');
     return response.data.data.items;
   }
 
-  async getPracticeProgress(handle: string): Promise<{ saved: number; solved: number }> {
-    const response = await this.client.get<APIResponse<{ saved: number; solved: number }>>(`/auth/practice/${encodeURIComponent(handle)}/progress`);
+  async getPracticeProgress(handle: string, accountId: string): Promise<{ saved: number; solved: number }> {
+    const response = await this.client.get<APIResponse<{ saved: number; solved: number }>>(`/auth/practice/${encodeURIComponent(handle)}/progress`, { headers: { 'X-Practice-Account': accountId } });
     if (!response.data.success || !response.data.data) throw new Error('Could not load practice progress');
     return response.data.data;
   }
 
-  async savePractice(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
-    const response = await this.client.post<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`, item);
+  async savePractice(handle: string, accountId: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
+    const response = await this.client.post<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}`, item, { headers: { 'X-Practice-Account': accountId } });
     if (!response.data.success || !response.data.data) throw new Error('Could not save practice problem');
     return response.data.data.items;
   }
 
-  async removePractice(handle: string, contestId: number, index: string): Promise<PracticeQueueItem[]> {
-    const response = await this.client.delete<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/${contestId}/${encodeURIComponent(index)}`);
+  async removePractice(handle: string, accountId: string, contestId: number, index: string): Promise<PracticeQueueItem[]> {
+    const response = await this.client.delete<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/${contestId}/${encodeURIComponent(index)}`, { headers: { 'X-Practice-Account': accountId } });
     if (!response.data.success || !response.data.data) throw new Error('Could not remove practice problem');
     return response.data.data.items;
   }
 
-  async markPracticeSolved(handle: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
-    const response = await this.client.put<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/solved`, item);
+  async markPracticeSolved(handle: string, accountId: string, item: PracticeQueueItem): Promise<PracticeQueueItem[]> {
+    const response = await this.client.put<APIResponse<{ items: PracticeQueueItem[] }>>(`/auth/practice/${encodeURIComponent(handle)}/solved`, item, { headers: { 'X-Practice-Account': accountId } });
     if (!response.data.success || !response.data.data) throw new Error('Could not sync solved status');
     return response.data.data.items;
   }
 
-  async addSavedHandle(handle: string): Promise<SavedHandlesResponse> {
+  async addSavedHandle(accountId: string, handle: string): Promise<SavedHandlesResponse> {
     try {
       const response = await this.client.post<APIResponse<SavedHandlesResponse>>(
         '/auth/saved-handles',
-        { handle: handle.trim() }
+        { handle: handle.trim() }, accountDataConfig(accountId)
       );
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
@@ -683,11 +695,11 @@ class CFApi {
     }
   }
 
-  async removeSavedHandle(handle: string): Promise<SavedHandlesResponse> {
+  async removeSavedHandle(accountId: string, handle: string): Promise<SavedHandlesResponse> {
     try {
       // No request body: the handle to remove travels in the path.
       const response = await this.client.delete<APIResponse<SavedHandlesResponse>>(
-        `/auth/saved-handles/${encodeURIComponent(handle.trim())}`
+        `/auth/saved-handles/${encodeURIComponent(handle.trim())}`, accountDataConfig(accountId)
       );
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
@@ -701,9 +713,9 @@ class CFApi {
     }
   }
 
-  async getPreferences(): Promise<PreferencesResponse> {
+  async getPreferences(accountId: string): Promise<PreferencesResponse> {
     try {
-      const response = await this.client.get<APIResponse<PreferencesResponse>>('/auth/preferences');
+      const response = await this.client.get<APIResponse<PreferencesResponse>>('/auth/preferences', accountDataConfig(accountId));
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -716,11 +728,11 @@ class CFApi {
     }
   }
 
-  async savePreferences(preferences: AppearancePreferences): Promise<PreferencesResponse> {
+  async savePreferences(accountId: string, preferences: AppearancePreferences): Promise<PreferencesResponse> {
     try {
       const response = await this.client.put<APIResponse<PreferencesResponse>>('/auth/preferences', {
         preferences,
-      });
+      }, accountDataConfig(accountId));
       if (!response.data.success) {
         throw new Error(response.data.error || 'API request failed');
       }
@@ -734,18 +746,18 @@ class CFApi {
   }
 
   /** @deprecated The friend list belongs to the signed-in account now; use {@link listFriends}. */
-  async getUserFriends(_ownerHandle: string): Promise<FriendListResponse> {
-    return this.listFriends();
+  async getUserFriends(accountId: string): Promise<FriendListResponse> {
+    return this.listFriends(accountId);
   }
 
   /** @deprecated The friend list belongs to the signed-in account now; use {@link addFriend}. */
-  async addUserFriend(_ownerHandle: string, friendHandle: string): Promise<FriendMutationResponse> {
-    return this.addFriend(friendHandle);
+  async addUserFriend(accountId: string, friendHandle: string): Promise<FriendMutationResponse> {
+    return this.addFriend(accountId, friendHandle);
   }
 
   /** @deprecated The friend list belongs to the signed-in account now; use {@link removeFriend}. */
-  async removeUserFriend(_ownerHandle: string, friendHandle: string): Promise<FriendRemovalResponse> {
-    return this.removeFriend(friendHandle);
+  async removeUserFriend(accountId: string, friendHandle: string): Promise<FriendRemovalResponse> {
+    return this.removeFriend(accountId, friendHandle);
   }
 
   async getContests(gym = false): Promise<CFContest[]> {

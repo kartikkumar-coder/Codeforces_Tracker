@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from backend.services.notifications import now_seconds
+from backend.services.support_contact import public_support_email
 from backend.storage import get_request_environment
 
 
@@ -61,8 +62,8 @@ def billing_config() -> BillingConfig | None:
 
 
 def checkout_enabled() -> bool:
-    """Keep new purchases off until the owner explicitly enables them."""
-    return _setting("BILLING_CHECKOUT_ENABLED").strip().lower() == "true"
+    """Allow new purchases only with an explicit flag and public support contact."""
+    return _setting("BILLING_CHECKOUT_ENABLED").strip().lower() == "true" and public_support_email() is not None
 
 
 class ProviderError(Exception):

@@ -34,6 +34,7 @@ def signed_in_client(email: str = "owner@example.com") -> Iterator[TestClient]:
         json={"email": email, "password": PASSWORD},
     )
     assert registered.status_code == 200
+    client.headers.update({"X-Account-Id": str(registered.json()["user"]["id"])})
     try:
         yield client
     finally:

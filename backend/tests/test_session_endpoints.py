@@ -11,6 +11,7 @@ import backend.middleware as middleware_module
 import backend.routes.auth as auth_routes
 import backend.services.cache as cache_module
 import backend.services.cf_api as cf_api_module
+import main as main_module
 from backend.config import get_settings
 from backend.services.auth import AuthService
 from backend.services.cache import CacheService
@@ -57,6 +58,8 @@ def client(
     cache = CacheService(str(tmp_path / "cache.db"))
     anyio.run(cache.init_db)
     monkeypatch.setattr(cache_module, "cache_service", cache)
+    monkeypatch.setattr(cf_api_module, "cache_service", cache)
+    monkeypatch.setattr(main_module, "cache_service", cache)
 
     friends = FriendsService(str(tmp_path / "friends.db"))
     anyio.run(friends.init_db)
@@ -122,7 +125,8 @@ def test_the_friend_mutation_requires_a_session(client: TestClient) -> None:
     )
     assert registered.status_code == 200
 
-    authenticated = client.post("/api/auth/friends", json={"friend_handle": "Petr"})
+    authenticated = client.post("/api/auth/friends", json={"friend_handle": "Petr"},
+                                headers={"X-Account-Id": registered.json()["user"]["id"]})
     assert authenticated.status_code == 201
 
 

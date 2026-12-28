@@ -42,6 +42,17 @@ describe('local training backups', () => {
     expect(backup().training.plan?.target).toBe(1200);
   });
 
+  it('round trips an effective target and accepts older plans without one', () => {
+    const legacy = state();
+    expect(backup(legacy).training.plan).not.toHaveProperty('effectiveTarget');
+    const current = { ...legacy, plan: { ...legacy.plan!, target: 3000, effectiveTarget: 1200 } };
+    expect(backup(current).training.plan).toMatchObject({ target: 3000, effectiveTarget: 1200 });
+    const valid = backup(current);
+    const invalid = { ...valid, training: { ...valid.training,
+      plan: { ...valid.training.plan, effectiveTarget: null } } };
+    expect(parseTrainingBackup(JSON.stringify(invalid), profile).error).toMatch(/invalid/);
+  });
+
   it('rejects malformed, oversized, duplicated and silently normalized data', () => {
     const valid = backup();
     expect(parseTrainingBackup('{bad', profile).error).toMatch(/JSON/);

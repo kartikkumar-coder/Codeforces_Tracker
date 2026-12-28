@@ -125,16 +125,16 @@ def test_production_verification_is_read_only_and_runs_after_deploy(workflow: di
     steps = _run_steps(_deployer(workflow))
     commands = [str(step["run"]) for step in steps]
 
-    verification = next(index for index, run in enumerate(commands) if "/api/general/health" in run)
+    verification = next(index for index, run in enumerate(commands) if "scripts/smoke-public-release.py" in run)
     deployment = next(index for index, run in enumerate(commands) if "wrangler deploy" in run)
 
     assert verification > deployment
     environment = steps[verification].get("env", {})
     assert isinstance(environment, dict)
     assert environment.get("WORKER_URL") == "${{ steps.deploy.outputs.url }}"
-    assert '"$WORKER_URL/practice"' in commands[verification]
-    assert all(line.strip().startswith("curl --fail ") for line in commands[verification].splitlines())
-    assert not any(flag in commands[verification] for flag in ("--data", "--request", "-X ", "--upload-file"))
+    assert commands[verification].strip() == 'python3 scripts/smoke-public-release.py "$WORKER_URL"'
+    # The script's loopback regression checks that it issues only anonymous GETs.
+    assert any("test_public_release_smoke.py" in run for run in _runs(_jobs(workflow)["backend-test"]))
     assert not any("test_parity.py" in run for run in commands)
 
 

@@ -35,6 +35,8 @@ export interface DailyPlan {
   topicId: string;
   level: MasteryLevel;
   target: number;
+  /** Effective rating used to select this plan's problems. Older plans omit it. */
+  effectiveTarget?: number;
   minutes: TrainingMinutes;
   tasks: TrainingTask[];
   done: string[];
@@ -118,6 +120,8 @@ export function parseTrainingState(value: unknown): TrainingState | null {
   const p = value.plan;
   if (object(p) && typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && time(p.createdAt)
     && topic(p.topicId) && level(p.level) && typeof p.target === 'number' && Number.isFinite(p.target)
+    && (!('effectiveTarget' in p) || (typeof p.effectiveTarget === 'number' && Number.isSafeInteger(p.effectiveTarget)
+      && p.effectiveTarget >= 800 && p.effectiveTarget <= 10000))
     && minutes(p.minutes) && Array.isArray(p.tasks) && Array.isArray(p.done)) {
     const tasks = new Map<string, TrainingTask>();
     for (const item of p.tasks) {
@@ -131,6 +135,7 @@ export function parseTrainingState(value: unknown): TrainingState | null {
     }
     if (tasks.size !== p.tasks.length || p.done.some(id => typeof id !== 'string' || !tasks.has(id))) return null;
     plan = { date: p.date, createdAt: p.createdAt, topicId: p.topicId, level: p.level, target: p.target,
+      ...(typeof p.effectiveTarget === 'number' ? { effectiveTarget: p.effectiveTarget } : {}),
       minutes: p.minutes, tasks: [...tasks.values()], done: [...new Set(p.done.filter((id): id is string => typeof id === 'string' && tasks.has(id)))] };
   } else if (p !== null) return null;
   if (value.dismissed.some(key => typeof key !== 'string' || !/^[1-9]\d*\/[A-Z][0-9]{0,2}$/.test(key))) return null;

@@ -143,6 +143,12 @@ jobs:
       - name: Run tests
         run: python -m pytest backend/ -v --cov=backend --cov-report=xml
 
+      - name: Verify billing operations tools
+        run: python -m unittest discover -s scripts -p "test_billing_*.py"
+
+      - name: Verify public release smoke checks
+        run: python -m unittest discover -s scripts -p "test_public_release_smoke.py"
+
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         with:
@@ -280,9 +286,7 @@ jobs:
         if: steps.release-head.outputs.current == 'true'
         env:
           WORKER_URL: ${{ steps.deploy.outputs.url }}
-        run: |
-          curl --fail --silent --show-error --retry 3 "$WORKER_URL/api/general/health"
-          curl --fail --silent --show-error --retry 3 --output /dev/null "$WORKER_URL/practice"
+        run: python3 scripts/smoke-public-release.py "$WORKER_URL"
 
   # Notify on failure
   notify-failure:

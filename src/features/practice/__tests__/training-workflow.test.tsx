@@ -32,6 +32,26 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('keeps the effective plan target visible and offers a rebuild when the same preference changes mode', async () => {
+    vi.mocked(cfApi.getProblems).mockResolvedValue({ problems: [1500, 3000].map((rating, index) => ({
+      contestId: 2200 + index, index: 'A', name: `Exercise ${rating}`, type: 'PROGRAMMING', rating, tags: ['implementation'],
+    })), problemStatistics: [] });
+    const { rerender } = render(<Practice {...props} rating={3000} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
+    const home = screen.getByRole('region', { name: 'Start today’s session' });
+    fireEvent.click(within(home).getByRole('button', { name: 'Start today’s plan' }));
+    expect(read().plan).toMatchObject({ target: 3000, effectiveTarget: 1500 });
+    expect(within(plan()).getByText(/Target 1,500.*preference 3,000/)).toBeInTheDocument();
+    rerender(<Practice {...props} rating={3000} selectedTarget={3000} />);
+    expect(within(plan()).getByText(/Your settings changed/)).toBeInTheDocument();
+    expect(within(plan()).getByText(/Target 1,500.*preference 3,000/)).toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Rebuild today’s plan' }));
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Confirm rebuild' }));
+    expect(read().plan).toMatchObject({ target: 3000, effectiveTarget: 3000 });
+    expect(within(plan()).getByText(/Target 3,000/)).toBeInTheDocument();
+  });
+
   it('marks a daily task once without changing mastery or undoing a newer tab’s completion', async () => {
     const changeTarget = vi.fn();
     render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
@@ -59,6 +79,39 @@ describe('training workflow', () => {
       fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'binary-search' } });
       expect(window.location.search).toBe('?topic=binary-search&source=lesson');
       expect(targetChange).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('focuses matching problems from a public lesson while recommendations load', async () => {
+    let resolve!: (value: { problems: CFProblem[]; problemStatistics: [] }) => void;
+    vi.mocked(cfApi.getProblems).mockReturnValue(new Promise(r => { resolve = r; }));
+    const targetChange = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=prefix-sums#practice-topic-problems');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={targetChange} />);
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('prefix-sums');
+      expect(screen.getByRole('heading', { name: 'Practice this topic' })).toHaveFocus();
+      expect(screen.getByText('Loading practice problems…')).toBeVisible();
+      await act(async () => resolve({ problems: [{ contestId: 1398, index: 'C', name: 'Prefix exercise',
+        type: 'PROGRAMMING', rating: 1300, tags: ['prefix sums'] }], problemStatistics: [] }));
+      expect(await screen.findByRole('heading', { name: 'Prefix sums problem bank' })).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Practice this topic' })).toHaveFocus();
+      expect(targetChange).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('keeps a planner fragment focused when a topic is also requested', () => {
+    window.history.replaceState({}, '', '/practice?topic=implementation#opportunity-planner-title');
+    try {
+      render(<Practice {...props} />);
+      const heading = screen.getByRole('heading', { name: 'Competition opportunities' });
+      expect(heading).toHaveFocus();
+      expect(heading.closest('details')).toHaveAttribute('open');
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
     } finally {
       window.history.replaceState({}, '', '/');
     }
@@ -270,9 +323,9 @@ describe('training workflow', () => {
     }));
     const client = createMockQueryClient();
     const { rerender } = render(<Practice {...props} accountId="account" handle="alpha" submissions={[accepted]} />, { queryClient: client });
-    await waitFor(() => expect(mark).toHaveBeenCalledWith('alpha', expect.objectContaining({ solved: true })));
+    await waitFor(() => expect(mark).toHaveBeenCalledWith('alpha', 'account', expect.objectContaining({ solved: true })));
     rerender(<Practice {...props} accountId="account" handle="beta" submissions={[{ ...accepted, author: { contestId: 2100, members: [{ handle: 'beta' }] } }]} />);
-    await waitFor(() => expect(mark).toHaveBeenCalledWith('beta', expect.objectContaining({ solved: true })));
+    await waitFor(() => expect(mark).toHaveBeenCalledWith('beta', 'account', expect.objectContaining({ solved: true })));
     await act(async () => { finishAlpha([{ ...item, solved: true, name: 'Alpha only' }]); });
     expect(client.getQueryData(['practice-queue', 'account', 'beta'])).toEqual({ handle: 'beta', items: [item] });
     await act(async () => { finishBeta([{ ...item, solved: true, name: 'Beta only' }]); });

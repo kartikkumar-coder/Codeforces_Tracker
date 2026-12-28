@@ -49,7 +49,7 @@ export function useNotificationInbox(accountId: string | null, showBrowserAlerts
     queryKey: inboxKey(accountId),
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const data = await cfApi.getNotificationInbox(pageParam);
+      const data = await cfApi.getNotificationInbox(accountId!, pageParam);
       if (!Array.isArray(data?.items) || typeof data.unread !== 'number') {
         throw new Error('The notification inbox returned an invalid response.');
       }

@@ -58,7 +58,7 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
   const topic = PRACTICE_TOPICS.find(item => item.id === plan.topicId);
-  const levelTarget = topic ? masteryTarget(topic, plan.level, plan.target) : plan.target;
+  const levelTarget = plan.effectiveTarget ?? (topic ? masteryTarget(topic, plan.level, plan.target) : plan.target);
   const due = dueReviews(cards, now);
   const scheduled = cards.filter(card => card.pausedAt == null && card.dueAt > now).sort((a, b) => a.dueAt - b.dueAt);
   const paused = cards.filter(card => card.pausedAt != null).sort((a, b) => a.dueAt - b.dueAt);

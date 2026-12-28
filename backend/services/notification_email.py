@@ -93,11 +93,12 @@ async def send_email(recipient: str, subject: str, text: str, key: str) -> None:
         payload = {"from": _setting("NOTIFICATION_FROM_EMAIL"), "to": [recipient],
                    "subject": subject, "text": text}
     if sys.platform == "emscripten":
-        from js import Object, fetch  # type: ignore[import-not-found]
+        from js import AbortSignal, Object, fetch  # type: ignore[import-not-found]
         from pyodide.ffi import to_js  # type: ignore[import-not-found]
 
         options = to_js(
-            {"method": "POST", "headers": headers, "body": json.dumps(payload)},
+            {"method": "POST", "headers": headers, "body": json.dumps(payload),
+             "signal": AbortSignal.timeout(20000)},
             dict_converter=Object.fromEntries,
         )
         response = await fetch(url, options)
