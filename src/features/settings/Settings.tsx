@@ -198,6 +198,12 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
               </CardHeader>
               <CardContent className='space-y-6'>
                 <div>
+                  <h3 className='text-sm font-medium text-[rgb(var(--foreground))]'>Help and support</h3>
+                  <PublicLink className='public-back-link' href='/support' destination='support' onNavigate={() => requestNavigation('support')}>
+                    Open support conversations and help
+                  </PublicLink>
+                </div>
+                <div>
                   <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-2'>Codeforces profile visibility</h4>
                   <p className='text-sm text-[rgb(var(--muted-foreground))]'>
                     Profile information comes from Codeforces. Manage its visibility in your Codeforces settings. Practice sync is optional and managed in Practice.

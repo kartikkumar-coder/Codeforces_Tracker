@@ -1,9 +1,17 @@
 # Public support
 
 The Help and support page explains account recovery, optional Practice sync and
-payment report troubleshooting. It can be used without signing in. The page
-offers a mail link only when an operator explicitly configures a public
-mailbox. It does not send messages or submit a support ticket.
+payment report troubleshooting. The guidance can be used without signing in.
+The page offers a mail link only when an operator explicitly configures a public
+mailbox. Email sent through that link uses the visitor's email client.
+
+Signed-in users can also start a private support conversation and return to it
+to read replies. An in-app notification indicates when support has replied.
+Conversations belong to the signed-in account. Administrators
+can read and reply to them to provide support. Closing a conversation is final;
+start a new one if further help is needed. Do not include passwords, reset links,
+API keys, full card details or security codes. For an uncertain payment, check
+the existing purchase before paying again.
 
 ## Configuration
 
@@ -29,10 +37,16 @@ password-reset email delivery. If a payment is uncertain, check the provider
 dashboard before asking the customer to pay again. Never request passwords,
 reset links, full card numbers or security codes.
 
+In-app conversations are stored with the account and are available to authorized
+support administrators. Open conversations remain until closed or the account is
+deleted. Closed conversations become eligible for bounded cleanup after 90 days.
+Scheduled cleanup can be delayed. Deleting the account removes its
+conversations and messages from the application database. Backups and external
+email have separate retention policies. See [Data and privacy](data-privacy.md)
+and [Support operations](support-operations.md).
+
 ## Integration
 
-Render `SupportPage` from `src/features/public/SupportPage.tsx` on the public
-`/support` route and link it from the site footer. Pass the app's
-`onNavigate` callback. The component uses the existing public page styles
-and the existing sign-in dialog. The product feedback form remains a separate
-channel without a reply address.
+The public `/support` route links to the sign-in flow for account conversations.
+Product feedback remains a separate voluntary channel without an account reply
+address. In-app messages are visible to the account and authorized administrators.

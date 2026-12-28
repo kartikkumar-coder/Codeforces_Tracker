@@ -11,6 +11,7 @@ from backend.services.billing import BILLING_SCHEMA
 from backend.services.friends import _FRIENDS_INDEX_SQL, _FRIENDS_TABLE_SQL
 from backend.services.notifications import SCHEMA as NOTIFICATION_SCHEMA, now_seconds
 from backend.services.peer_study_schema import PEER_STUDY_SCHEMA
+from backend.services.support_schema import SUPPORT_SCHEMA, SUPPORT_TRIGGER_NAMES
 from backend.services.training_sync import SCHEMA as TRAINING_SCHEMA
 from backend.storage import D1Database
 
@@ -41,11 +42,11 @@ async def _prepare(auth: AuthService) -> None:
             *ACCOUNT_SCHEMA_STATEMENTS, _FRIENDS_TABLE_SQL, _FRIENDS_INDEX_SQL,
             *(sql for sql in ACCOUNT_DATA_SCHEMA_STATEMENTS if sql.lstrip().upper().startswith("CREATE")),
             *NOTIFICATION_SCHEMA, TRAINING_SCHEMA,
-            *PEER_STUDY_SCHEMA, *BILLING_SCHEMA, *ACCOUNT_REMOVAL_SCHEMA,
+            *PEER_STUDY_SCHEMA, *BILLING_SCHEMA, *SUPPORT_SCHEMA, *ACCOUNT_REMOVAL_SCHEMA,
         ))
     # A missing migration must never turn a delete into a partial cleanup.
     names = ("remove_account_owned_data", *("require_account_" + table for table in OWNED_TABLES),
-             "require_study_accounts_insert", "require_study_account_update")
+             "require_study_accounts_insert", "require_study_account_update", *SUPPORT_TRIGGER_NAMES)
     placeholders = ",".join("?" for _ in names)
     rows = await db.fetch_all(f"SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ({placeholders})", names)
     if len(rows) != len(names):
