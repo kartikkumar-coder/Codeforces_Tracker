@@ -117,6 +117,19 @@ def review(browser, origin, width, screenshots=None):
     assert re.search(r"\r\nDTSTAMP:\d{8}T\d{6}Z\r\n", unfolded)
     assert "VALARM" not in unfolded and "cf-tracker-opportunities-v1" not in unfolded
     download.delete()
+    page.get_by_role("button", name="Edit opportunity").click()
+    page.get_by_label("Organizer time (optional)").fill("17:00")
+    expect(page.get_by_role("button", name="Save opportunity")).to_be_disabled()
+    page.get_by_label("Organizer UTC offset (optional)").fill("+05:30")
+    page.get_by_role("button", name="Save opportunity").click()
+    expect(summary.locator("time")).to_have_attribute("datetime", f"{deadline}T11:30:00.000Z")
+    with page.expect_download() as timed_info:
+        page.get_by_role("button", name=f"Download deadline for {title} (.ics)").click()
+    timed = timed_info.value
+    timed_content = timed.path().read_bytes().replace(b"\r\n ", b"")
+    assert f"DTSTART:{deadline.replace('-', '')}T113000Z\r\n".encode() in timed_content
+    assert b"DTSTART;VALUE=DATE" not in timed_content
+    timed.delete()
     page.get_by_label("Submit on the official site").check()
     page.get_by_role("button", name="Record received prize").click()
     page.get_by_label("Currency").select_option("USD")
@@ -154,7 +167,7 @@ def review(browser, origin, width, screenshots=None):
     expect(page.get_by_label("Choose a topic")).to_have_value("implementation")
     assert not writes and not external and not errors, (writes, external, errors)
     context.close()
-    print(f"PASS {width}px: deadline summary and keyboard planner reveal, calendar download and ICS contents, validation, storage retry, receipt, reload, conflicting edit")
+    print(f"PASS {width}px: deadline summary, exact UTC and date-only calendar exports, keyboard planner reveal, validation, storage retry, receipt, reload, conflicting edit")
 
 
 def main():

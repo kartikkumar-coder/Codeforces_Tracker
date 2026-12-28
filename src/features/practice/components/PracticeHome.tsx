@@ -49,10 +49,10 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
       setError('The checklist could not be confirmed. Check the current plan and browser storage.');
     }
   }
-  const openProblem = (event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string) => {
+  const openProblem = (event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string, topicId: string, level: MasteryLevel) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestSolveNavigation(contestId, index);
+    requestSolveNavigation(contestId, index, topicId, 'home', level);
   };
   return <section aria-labelledby="practice-home-title" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <p className="text-sm font-medium text-[rgb(var(--primary))]">Your next action</p>
@@ -79,7 +79,7 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
     {started && next?.kind === 'study' && <Button type="button" onClick={() => onLesson(next.topicId, next.level)}>Continue lesson</Button>}
     {started && next?.kind === 'review' && <Button type="button" onClick={() => focusTask(next.id)}>Continue review</Button>}
     {started && next && (next.kind === 'practice' || next.kind === 'stretch') && next.problem &&
-      <a href={solvePath(next.problem.contestId, next.problem.index)} onClick={event => openProblem(event, next.problem!.contestId, next.problem!.index)}
+      <a href={solvePath(next.problem.contestId, next.problem.index, next.topicId, 'home', next.level)} onClick={event => openProblem(event, next.problem!.contestId, next.problem!.index, next.topicId, next.level)}
         className="inline-flex min-h-11 items-center font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">Continue solving</a>}
     {started && next && next.kind !== 'review' && <div className="space-y-1">
       <Button type="button" variant="outline" onClick={complete}>

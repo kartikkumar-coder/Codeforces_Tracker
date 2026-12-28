@@ -44,7 +44,7 @@ describe('Practice home', () => {
     const done = [plan.tasks[0].id, plan.tasks[1].id];
     expect(nextTrainingTask(plan, done)?.id).toBe('practice:2001/A');
     rerender(<PracticeHome {...props} completed={done} />);
-    expect(screen.getByRole('link', { name: 'Continue solving' })).toHaveAttribute('href', '/solve/2001/A');
+    expect(screen.getByRole('link', { name: 'Continue solving' })).toHaveAttribute('href', '/solve/2001/A?topic=implementation&from=home&level=foundation');
     rerender(<PracticeHome {...props} completed={plan.tasks.map(t => t.id)} />);
     expect(screen.getByText('Today’s session is complete')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review today’s plan' })).toBeEnabled();

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.services.billing_provider import billing_config, checkout_enabled  # noqa: E402
+from backend.services.billing_provider import billing_config, billing_policy_urls, checkout_enabled  # noqa: E402
 from backend.services.support_contact import public_support_email  # noqa: E402
 
 SETTINGS = (
@@ -31,6 +31,7 @@ def main() -> int:
     print("Checkout: " + ("enabled" if enabled else "disabled"))
     print("Checkout requested: " + ("yes" if requested else "no"))
     print("Public support contact: " + ("configured" if public_support_email() else "missing or invalid"))
+    print("Public policies: " + ("configured" if billing_policy_urls() else "missing or invalid"))
     print("Configuration: " + ("valid" if config else "incomplete or invalid"))
     if missing:
         print("Missing settings: " + ", ".join(missing))

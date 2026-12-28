@@ -26,7 +26,7 @@ export function useTrainingState(key: string) {
   const update = useCallback((change: Change, requireClean = false) => {
     const previous = current.current;
     const latest = previous.dirty ? previous : load(key);
-    if (requireClean && (previous.dirty || previous.error || latest.error)) {
+    if (requireClean && (previous.dirty || latest.error)) {
       if (latest.error && !previous.dirty) publish({ ...previous, error: latest.error });
       return false;
     }
@@ -47,7 +47,7 @@ export function useTrainingState(key: string) {
       return true;
     } catch {
       if (requireClean) {
-        publish({ ...latest, error: 'The local merge could not be saved. No training changes were applied.' });
+        publish({ ...latest, error: 'The training change could not be saved to this browser. No changes were applied.' });
         return false;
       }
       publish({ ...latest, state, dirty: true, error: 'Changes could not be saved to this browser. They remain in this session.' });

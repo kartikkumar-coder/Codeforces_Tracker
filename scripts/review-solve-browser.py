@@ -65,6 +65,8 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
                 }})
             elif path == "/api/general/health":
                 route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
+            elif path == "/api/general/problems":
+                route.fulfill(json={"success": True, "data": {"problems": [], "problemStatistics": []}})
             else:
                 route.fulfill(json={"success": True, "data": []})
         elif block_new_scripts and path.endswith(".js") and path not in javascript:
@@ -125,6 +127,12 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
         page.reload(wait_until="networkidle")
         expect(page.get_by_placeholder("Paste custom input").nth(1)).to_have_value("new input")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.goto(origin + "/solve/1801/A?topic=binary-search&from=queue", wait_until="networkidle")
+        expect(page.get_by_label("Technique to explore")).to_have_value("binary-search")
+        page.get_by_role("button", name="Back to Practice").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Spaced review")).to_be_focused()
+        assert page.url.endswith("/practice#review-queue-title")
     assert not writes, writes
     context.close()
     return initial

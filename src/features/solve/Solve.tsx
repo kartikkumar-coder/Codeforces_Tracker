@@ -9,11 +9,11 @@ import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
 import { TestCaseCoach } from '@/features/solve/components/TestCaseCoach';
 import { LanguageStudy } from '@/features/solve/components/LanguageStudy';
 import { diagnosticHint, LANGUAGE_NOTES, SOLUTION_LANGUAGES, starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
-import { hasPendingLocalRecord, readLocalRecord, retryPendingLocalRecords, subscribeLocalRecordStatus, writeLocalRecord } from '@/features/solve/model/localRecords';
+import { hasPendingLocalRecord, readLocalRecord, readLocalRecordRecovery, readLocalRecordStatus, retryPendingLocalRecords, subscribeLocalRecordStatus, writeLocalRecord } from '@/features/solve/model/localRecords';
 import { cfApi } from '@/shared/api/api';
 import { ApiError } from '@/shared/api/apiError';
 import { fetchProblemStatementFromReader } from '@/features/solve/model/statementReader';
-import { isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission } from '@/features/solve/model/codeforcesExtension';
+import { clearPendingSubmission, getPendingSubmission, isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission, rememberPendingSubmission } from '@/features/solve/model/codeforcesExtension';
 import { ProblemStatement } from '@/features/solve/components/ProblemStatement';
 import { describeTestResult, runLocalTests, type LocalTestCase, type LocalTestResult } from '@/features/solve/model/solutionRunner';
 import { requestNavigation, type SolveTarget } from '@/app/navigation';
@@ -33,7 +33,7 @@ interface SolveProps {
   target: SolveTarget;
   handle: string;
   accountId?: string | null;
-  onBack: () => void;
+  onBack: (reflection?: boolean) => void;
   onRefreshSubmissions: () => void;
 }
 
@@ -100,11 +100,49 @@ async function loadProblemStatement(target: SolveTarget) {
   }
 }
 
-export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmissions }: SolveProps) {
+export function Solve(props: SolveProps) {
+  return <SolveWorkspace key={JSON.stringify([props.target.contestId, props.target.index, props.handle.toLowerCase()])} {...props} />;
+}
+
+function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSubmissions }: SolveProps) {
+  const [restoredSubmission] = useState(() => getPendingSubmission(handle, target.contestId, target.index));
   const hasUnsavedLocalChanges = useSyncExternalStore(subscribeLocalRecordStatus, hasPendingLocalRecord, hasPendingLocalRecord);
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
+  const customTestsRef = useRef(customTests);
+  const editedDrafts = useRef(new Set<string>());
+  const editedTests = useRef(false);
+  const [storageUnreadable, setStorageUnreadable] = useState(() =>
+    !readLocalRecordStatus(DRAFT_STORAGE_KEY).readable || !readLocalRecordStatus(CUSTOM_TEST_STORAGE_KEY).readable);
+  const updateCustomTests = (update: (current: CustomTest[]) => CustomTest[]) => {
+    const next = update(customTestsRef.current);
+    customTestsRef.current = next;
+    editedTests.current = true;
+    setCustomTests(next);
+    const allTests = readStorageRecord(CUSTOM_TEST_STORAGE_KEY);
+    allTests[problemId(target)] = next;
+    writeLocalRecord(CUSTOM_TEST_STORAGE_KEY, allTests);
+  };
+  const changeSource = (next: string) => {
+    editedDrafts.current.add(draftKey(target, language));
+    setSource(next);
+    const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
+    drafts[draftKey(target, language)] = next;
+    writeLocalRecord(DRAFT_STORAGE_KEY, drafts);
+  };
+  const retryLoadingLocalRecords = () => {
+    retryPendingLocalRecords();
+    const drafts = readLocalRecordStatus(DRAFT_STORAGE_KEY);
+    const tests = readLocalRecordStatus(CUSTOM_TEST_STORAGE_KEY);
+    setStorageUnreadable(!drafts.readable || !tests.readable);
+    if (drafts.readable && !editedDrafts.current.has(draftKey(target, language))) setSource(readDraft(target, language));
+    if (tests.readable && !editedTests.current) {
+      const next = loadCustomTests(target);
+      customTestsRef.current = next;
+      setCustomTests(next);
+    }
+  };
   const testFocus = useRef<string | null>(null);
   useEffect(() => {
     if (!testFocus.current) return;
@@ -114,7 +152,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   const addGuidedTest = () => {
     const id = crypto.randomUUID();
     testFocus.current = id;
-    setCustomTests(current => [...current, { id, input: '', expected: '' }]);
+    updateCustomTests(current => [...current, { id, input: '', expected: '' }]);
   };
   const [storedResults, setResults] = useState<LocalTestResult[]>([]);
   const [storedMessage, setRunnerMessage] = useState('');
@@ -122,10 +160,12 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   const [running, setIsRunning] = useState(false);
   const [isExtensionAvailable, setIsExtensionAvailable] = useState(false);
   const [isExtensionSetupOpen, setIsExtensionSetupOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(Boolean(restoredSubmission));
   const [submitMessage, setSubmitMessage] = useState('');
-  const [submitError, setSubmitError] = useState('');
-  const activeSubmissionRef = useRef<string | null>(null);
+  const [submitError, setSubmitError] = useState(restoredSubmission ? 'The previous submission result is unknown. Check Codeforces submissions before retrying.' : '');
+  const [submissionUncertain, setSubmissionUncertain] = useState(Boolean(restoredSubmission));
+  const activeSubmissionRef = useRef<string | null>(restoredSubmission);
+  const submissionTimer = useRef<number | null>(null);
   const abortRunRef = useRef<AbortController | null>(null);
   const problemQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
@@ -150,7 +190,11 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
       if (event.source !== window || event.origin !== window.location.origin || !isCodeforcesExtensionMessage(event.data)) return;
       if (event.data.requestId !== activeSubmissionRef.current) return;
       if (event.data.type === 'submission-result') {
+        if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
+        submissionTimer.current = null;
+        clearPendingSubmission(handle, target.contestId, target.index, event.data.requestId!);
         activeSubmissionRef.current = null;
+        setSubmissionUncertain(false);
         setIsSubmitting(false);
         setSubmitError('');
         setSubmitMessage(event.data.submissionId
@@ -158,26 +202,20 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
           : 'Codeforces received the submission. Refresh tracked submissions to check its official verdict.');
         onRefreshSubmissions();
       } else if (event.data.type === 'submission-failed') {
-        activeSubmissionRef.current = null;
-        setIsSubmitting(false);
-        setSubmitError(event.data.message || 'Codeforces did not complete the submission.');
+        if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
+        submissionTimer.current = null;
+        setSubmissionUncertain(true);
+        setSubmitMessage('');
+        setSubmitError((event.data.message || 'The companion lost the submission result.') + ' Check Codeforces submissions before retrying.');
       }
     };
     window.addEventListener('message', receiveStatus);
     return () => window.removeEventListener('message', receiveStatus);
-  }, [onRefreshSubmissions]);
+  }, [handle, onRefreshSubmissions, target.contestId, target.index]);
 
-  useEffect(() => {
-    const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
-    drafts[draftKey(target, language)] = source;
-    writeLocalRecord(DRAFT_STORAGE_KEY, drafts);
-  }, [language, source, target]);
-
-  useEffect(() => {
-    const allTests = readStorageRecord(CUSTOM_TEST_STORAGE_KEY);
-    allTests[problemId(target)] = customTests;
-    writeLocalRecord(CUSTOM_TEST_STORAGE_KEY, allTests);
-  }, [customTests, target]);
+  useEffect(() => () => {
+    if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
+  }, []);
 
   const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
   const inputs = useMemo(() => ({ language, source, cases }), [language, source, cases]);
@@ -257,7 +295,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
   };
 
   const handleSubmit = async () => {
-    if (!source.trim() || !problemQuery.data) return;
+    if (activeSubmissionRef.current || !source.trim() || !problemQuery.data) return;
     if (!handle) {
       setSubmitError('Connect a Codeforces profile before submitting officially.');
       return;
@@ -273,30 +311,53 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
 
     const requestId = crypto.randomUUID();
     activeSubmissionRef.current = requestId;
+    rememberPendingSubmission(handle, target.contestId, target.index, requestId);
+    setSubmissionUncertain(false);
     setIsSubmitting(true);
     setSubmitError('');
     setSubmitMessage('Opening the signed-in Codeforces session…');
+    submissionTimer.current = window.setTimeout(() => {
+      if (activeSubmissionRef.current !== requestId) return;
+      submissionTimer.current = null;
+      setSubmissionUncertain(true);
+      setSubmitMessage('');
+      setSubmitError('The submission result is unknown. Check Codeforces submissions before retrying.');
+    }, 90_000);
     try {
       await queueCodeforcesSubmission({ requestId, contestId: target.contestId, index: target.index, language, source, expectedHandle: handle });
-      if (activeSubmissionRef.current === requestId) {
+      if (activeSubmissionRef.current === requestId && submissionTimer.current !== null) {
         setSubmitMessage('Code sent to Codeforces through your browser session. Waiting for its official submission result…');
       }
     } catch (error) {
-      activeSubmissionRef.current = null;
-      setIsSubmitting(false);
+      if (activeSubmissionRef.current !== requestId) return;
+      if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
+      submissionTimer.current = null;
+      setSubmissionUncertain(true);
       setSubmitMessage('');
-      setSubmitError(error instanceof Error ? error.message : 'The optional companion did not complete the submission.');
+      setSubmitError((error instanceof Error ? error.message : 'The companion did not confirm the submission.') + ' Check Codeforces submissions before retrying.');
     }
   };
 
+  const releaseSubmission = () => {
+    if (!window.confirm('Have you checked your Codeforces submissions and confirmed another submission is needed? The earlier request may still complete.')) return;
+    if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
+    submissionTimer.current = null;
+    if (activeSubmissionRef.current) clearPendingSubmission(handle, target.contestId, target.index, activeSubmissionRef.current);
+    activeSubmissionRef.current = null;
+    setSubmissionUncertain(false);
+    setIsSubmitting(false);
+    setSubmitError('');
+    setSubmitMessage('');
+  };
+
   const changeCustomTest = (id: string, field: 'input' | 'expected', value: string) => {
-    setCustomTests((current) => current.map((test) => test.id === id ? { ...test, [field]: value } : test));
+    updateCustomTests((current) => current.map((test) => test.id === id ? { ...test, [field]: value } : test));
   };
 
   return (
     <div className="solve-workspace space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={onBack}>Back to Practice</Button>
+        <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={() => onBack()}>Back to Practice</Button>
         {problemQuery.data && <a href={problemQuery.data.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>}
       </div>
 
@@ -342,8 +403,8 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
               </CardContent>
             </Card>
 
-            <SolveGuidance key={JSON.stringify([accountId, handle.toLowerCase(), problemId(target)])} target={target} name={problemQuery.data.name}
-              accountId={accountId} handle={handle} onBack={onBack} />
+            <SolveGuidance key={JSON.stringify([accountId, handle.toLowerCase(), problemId(target), target.topicId])} target={target} name={problemQuery.data.name}
+              accountId={accountId} handle={handle} onBack={() => onBack(true)} />
             </div>
 
             <div className="min-w-0 space-y-5">
@@ -365,16 +426,27 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={stopRun}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
                       <Button type="button" variant="outline" size="sm" disabled={!handle || isSubmitting || !source.trim()} leftIcon={isSubmitting ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />} onClick={() => void handleSubmit()}>
-                        {isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
+                        {submissionUncertain ? 'Submission status unknown' : isSubmitting ? 'Submitting…' : 'Submit to Codeforces'}
                       </Button>
                     </div>
                   </div>
-                  <SolutionEditor language={language} value={source} onChange={setSource} />
+                  <SolutionEditor language={language} value={source} onChange={changeSource} />
                   <LanguageStudy key={language + ':' + problemId(target)} target={target} language={language} />
                   {hasUnsavedLocalChanges && <div role="alert" className="space-y-1 text-sm text-[rgb(var(--destructive))]">
                     <p>Browser storage is unavailable. Drafts and tests are held in this tab until saving succeeds.</p>
                     <button type="button" className="underline" onClick={retryPendingLocalRecords}>Retry saving locally</button>
                   </div>}
+                  {storageUnreadable && <div role="alert" className="space-y-1 text-sm text-[rgb(var(--destructive-text))]">
+                    <p>Saved drafts or tests could not be read. Retry to load them. Any edits made here will be preserved.</p>
+                    <button type="button" className="underline" onClick={retryLoadingLocalRecords}>Retry loading locally</button>
+                  </div>}
+                  {[
+                    ...((readLocalRecordRecovery(DRAFT_STORAGE_KEY)[draftKey(target, language)] ?? []).filter((value): value is string => typeof value === 'string').map(value => ({ label: 'Previous saved solution', value }))),
+                    ...((readLocalRecordRecovery(CUSTOM_TEST_STORAGE_KEY)[problemId(target)] ?? []).map(value => ({ label: 'Previous saved custom tests', value: JSON.stringify(value, null, 2) }))),
+                  ].map((entry, index) => <details key={index} className="text-xs text-[rgb(var(--muted-foreground))]">
+                    <summary className="cursor-pointer">{entry.label} {index + 1}</summary>
+                    <textarea readOnly aria-label={entry.label} value={entry.value} className="input-field mt-2 min-h-24 w-full font-mono" />
+                  </details>)}
                   {!handle && <p className="text-xs text-[rgb(var(--muted-foreground))]">
                     Local editing and tests work as a guest.{' '}
                     <button type="button" onClick={() => requestNavigation('search')} className="text-[rgb(var(--primary))] underline">Connect a profile to submit</button>
@@ -383,6 +455,10 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                   {runnerError && <p role="alert" className="flex items-start gap-2 text-xs text-[rgb(var(--destructive-text))]"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{runnerError}</p>}
                   {submitMessage && <p role="status" className="text-xs text-[rgb(var(--success))]">{submitMessage}</p>}
                   {submitError && <p role="alert" className="text-xs text-[rgb(var(--destructive-text))]">{submitError}</p>}
+                  {submissionUncertain && <div className="flex flex-wrap gap-3 text-xs">
+                    <a className="underline" href={'https://codeforces.com/submissions/' + encodeURIComponent(handle)} target="_blank" rel="noreferrer">Check Codeforces submissions</a>
+                    <button type="button" className="underline" onClick={releaseSubmission}>I checked, allow another submission</button>
+                  </div>}
                   {!isExtensionAvailable ? (
                     <details
                       open={isExtensionSetupOpen}
@@ -406,7 +482,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
               <Card>
                 <CardHeader className="flex flex-wrap items-center justify-between gap-3">
                   <div><CardTitle>Tests</CardTitle><p className="mt-1 text-xs text-[rgb(var(--muted-foreground))]">Sample and custom input/output pairs only.</p></div>
-                  <Button type="button" variant="outline" size="sm" leftIcon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setCustomTests((current) => [...current, { id: crypto.randomUUID(), input: '', expected: '' }])}>Add custom test</Button>
+                  <Button type="button" variant="outline" size="sm" leftIcon={<Plus className="size-4" aria-hidden="true" />} onClick={() => updateCustomTests((current) => [...current, { id: crypto.randomUUID(), input: '', expected: '' }])}>Add custom test</Button>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {problemQuery.data.samples.map((sample, index) => (
@@ -416,7 +492,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                       <label className="text-xs font-medium text-[rgb(var(--muted-foreground))]">Expected output<textarea readOnly value={sample.output} className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
                       </div>
                       <button type="button" className="text-xs text-[rgb(var(--primary))] underline" onClick={() =>
-                        setCustomTests(current => [...current, { id: crypto.randomUUID(), input: sample.input, expected: sample.output }])}>
+                        updateCustomTests(current => [...current, { id: crypto.randomUUID(), input: sample.input, expected: sample.output }])}>
                         Copy sample {index + 1} to a custom test
                       </button>
                     </div>
@@ -424,7 +500,7 @@ export function Solve({ target, handle, accountId = null, onBack, onRefreshSubmi
                   <TestCaseCoach onAddTest={addGuidedTest} />
                   {customTests.map((test, index) => (
                     <div key={test.id} className="rounded-xl border border-dashed border-[rgb(var(--card-border))] p-3">
-                      <div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-medium text-[rgb(var(--foreground))]">Custom test {index + 1}</p>{customTests.length > 1 && <button type="button" aria-label={`Remove custom test ${index + 1}`} className="rounded p-1 text-[rgb(var(--muted-foreground))] hover:text-[rgb(var(--destructive-text))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]" onClick={() => setCustomTests((current) => current.filter((item) => item.id !== test.id))}><Trash2 className="size-4" aria-hidden="true" /></button>}</div>
+                      <div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-medium text-[rgb(var(--foreground))]">Custom test {index + 1}</p>{customTests.length > 1 && <button type="button" aria-label={`Remove custom test ${index + 1}`} className="rounded p-1 text-[rgb(var(--muted-foreground))] hover:text-[rgb(var(--destructive-text))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]" onClick={() => updateCustomTests((current) => current.filter((item) => item.id !== test.id))}><Trash2 className="size-4" aria-hidden="true" /></button>}</div>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="text-xs text-[rgb(var(--muted-foreground))]">Input<textarea id={'custom-input-' + test.id} value={test.input} onChange={(event) => changeCustomTest(test.id, 'input', event.target.value)} placeholder="Paste custom input" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>
                         <label className="text-xs text-[rgb(var(--muted-foreground))]">Expected output<textarea value={test.expected} onChange={(event) => changeCustomTest(test.id, 'expected', event.target.value)} placeholder="Optional expected output" className="input-field mt-1.5 min-h-24 resize-y font-mono text-xs leading-5" /></label>

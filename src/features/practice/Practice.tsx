@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Code2, ListChecks, RefreshCw, Target, Trash2 } from 'lucide-react';
+import { CheckCircle2, Code2, ListChecks, Target, Trash2 } from 'lucide-react';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
 import { PracticeLearningPath } from '@/features/practice/components/PracticeLearningPath';
 import { Button } from '@/shared/components/ui/Button';
@@ -8,7 +8,8 @@ import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
 import { toApiError } from '@/shared/api/apiError';
 import { loadPracticeQueue, practiceQueueQueryKey, readLegacyPracticeQueue } from '@/features/practice/model/queue';
 import { requestNavigation, requestSolveNavigation, solvePath } from '@/app/navigation';
-import { requestedTopic } from '@/features/practice/model/topicRequest';
+import { requestedTopic, requestedTopicLevel } from '@/features/practice/model/topicRequest';
+import { focusPracticeSection } from '@/features/practice/components/revealPracticeSection';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeProps {
@@ -60,6 +61,12 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const [failedSyncKey, setFailedSyncKey] = useState<string | null>(null);
   const [isSyncingSolved, setIsSyncingSolved] = useState(false);
   const syncAttemptedRef = useRef(new Set<string>());
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!['practice-home-title', 'daily-training-title', 'return-practice-title', 'review-queue-title'].includes(id)) return;
+    const target = document.getElementById(id) ?? document.getElementById('practice-home-title');
+    if (target && focusPracticeSection(target.id)) target.scrollIntoView?.({ block: 'start' });
+  }, []);
   const legacyItems = useMemo(
     () => readLegacyPracticeQueue(accountId, handle),
     [accountId, handle]
@@ -178,27 +185,9 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         </div>
       </section>
 
-      {problemsetQuery.error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--destructive))]/30 bg-[rgb(var(--destructive))]/5 p-4">
-          <p className="text-sm text-[rgb(var(--destructive-text))]">{toApiError(problemsetQuery.error).message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void problemsetQuery.refetch()}>
-            <RefreshCw aria-hidden="true" className="size-4" /> Retry problems
-          </Button>
-        </div>
-      )}
-      {problemsetQuery.data?.stale && !problemsetQuery.error && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4">
-          <p className="text-sm text-[rgb(var(--muted-foreground))]">
-            Codeforces is temporarily unavailable. Showing a previously cached problem list, so recent problems may be missing.
-          </p>
-          <Button type="button" variant="outline" size="sm" disabled={problemsetQuery.isFetching} onClick={() => void problemsetQuery.refetch()}>
-            <RefreshCw aria-hidden="true" className="size-4" /> Retry problems
-          </Button>
-        </div>
-      )}
-
       <PracticeLearningPath
         initialTopic={requestedTopic(window.location.pathname, window.location.search)}
+        initialLevel={requestedTopicLevel(window.location.pathname, window.location.search)}
         accountId={accountId}
         handle={handle}
         hasProfile={Boolean(handle)}
@@ -207,7 +196,14 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         onTargetChange={onTargetChange}
         problems={problems}
         problemsLoading={problemsetQuery.isPending}
-        problemsFailed={!!problemsetQuery.error}
+        problemsFailed={!!problemsetQuery.error && !problemsetQuery.data}
+        problemsStale={!!problemsetQuery.data && (!!problemsetQuery.data.stale || !!problemsetQuery.error)}
+        problemsFetching={problemsetQuery.isFetching}
+        problemError={problemsetQuery.error ? toApiError(problemsetQuery.error).message : null}
+        onRetryProblems={async () => {
+          const result = await problemsetQuery.refetch();
+          return !result.isError && !result.data?.stale;
+        }}
         submissions={submissions}
         submissionsLoading={submissionsLoading}
         onRetryHistory={onRetryHistory}

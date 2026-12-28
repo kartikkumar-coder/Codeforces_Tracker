@@ -10,6 +10,7 @@ SETTINGS = (
     "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "BILLING_PUBLIC_URL",
     "BILLING_AMOUNT_USD_CENTS", "BILLING_CHECKOUT_ENABLED",
     "SUPPORT_PUBLIC_EMAIL",
+    "BILLING_TERMS_URL", "BILLING_REFUND_POLICY_URL",
 )
 FIXTURE = {
     "STRIPE_SECRET_KEY": "sk_test_FixtureOnly",
@@ -18,6 +19,8 @@ FIXTURE = {
     "BILLING_AMOUNT_USD_CENTS": "499",
     "BILLING_CHECKOUT_ENABLED": "true",
     "SUPPORT_PUBLIC_EMAIL": "help@example.com",
+    "BILLING_TERMS_URL": "https://tracker.example.com/terms",
+    "BILLING_REFUND_POLICY_URL": "https://tracker.example.com/refunds",
 }
 
 
@@ -53,6 +56,13 @@ class BillingReadinessTests(unittest.TestCase):
             self.assertIn("Public support contact: missing or invalid", result.stdout)
             self.assertNotIn(live["STRIPE_SECRET_KEY"], result.stdout + result.stderr)
             self.assertEqual(self.run_checker({**live, "SUPPORT_PUBLIC_EMAIL": support}).returncode, 1)
+        for key in ("BILLING_TERMS_URL", "BILLING_REFUND_POLICY_URL"):
+            for url in ("", "http://tracker.example.com/terms", "https://user@tracker.example.com/terms",
+                        "https://127.0.0.1/terms", "https://tracker.local/terms"):
+                result = self.run_checker({**live, key: url}, "--require", "live")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Public policies: missing or invalid", result.stdout)
+                self.assertNotIn(live["STRIPE_SECRET_KEY"], result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

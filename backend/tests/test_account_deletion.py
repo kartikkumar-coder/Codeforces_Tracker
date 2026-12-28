@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 import time
 from contextlib import closing
 from pathlib import Path
@@ -123,7 +124,10 @@ async def exercise_abandoned_checkout(database: Database) -> None:
 
     # A provider response arriving after deletion must not redirect to an
     # untracked checkout. A later signed webhook cannot recreate the purchase.
-    await database.execute("INSERT INTO training_sync VALUES (?,?,?,?)", (owner.id, "tourist", 1, "{}"))
+    snapshot = {"version": 1, "training": {"version": 1, "minutes": 60, "cards": [], "dismissed": [],
+                "journal": [], "plan": None}, "target": None, "adaptive": False,
+                "goal": {"kind": "topic", "rating": None, "topicId": "graphs", "weeklyMinutes": 60, "updatedAt": 1}}
+    await database.execute("INSERT INTO training_sync VALUES (?,?,?,?)", (owner.id, "tourist", 1, json.dumps(snapshot)))
     service = billing.BillingService(database)
     config = BillingConfig("sk_test_example", "whsec_example", "https://tracker.example", 499, False)
     started, release = anyio.Event(), anyio.Event()
@@ -140,7 +144,7 @@ async def exercise_abandoned_checkout(database: Database) -> None:
 
     async def checkout() -> None:
         try:
-            await service.checkout(owner.id, config)
+            await service.checkout(owner.id, config, "tourist")
         except billing.BillingError as exc:
             errors.append(exc.status)
 

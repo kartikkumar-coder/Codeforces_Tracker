@@ -1,7 +1,9 @@
 """Review standalone topic pages and their Practice handoff using local fixtures."""
 
 import argparse
+import json
 import os
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,6 +38,7 @@ def main():
     thread.start()
     origin = f'http://127.0.0.1:{server.server_port}'
     api_calls, writes = [], []
+    problems_unavailable = False
 
     def route_request(route):
         request = route.request
@@ -50,7 +53,18 @@ def main():
             elif path == '/api/auth/me':
                 route.fulfill(status=401, json={'detail': 'Anonymous fixture'})
             elif path == '/api/general/problems':
-                route.fulfill(json={'success': True, 'data': {'problems': [], 'problemStatistics': []}})
+                if problems_unavailable:
+                    route.fulfill(status=503, json={'detail': 'Fixture unavailable'})
+                else:
+                    route.fulfill(json={'success': True, 'data': {'problems': [
+                        {'contestId': 1801, 'index': 'A', 'name': 'Fixture prefix problem', 'type': 'PROGRAMMING',
+                         'rating': 800, 'tags': ['prefix sums']}], 'problemStatistics': []}})
+            elif path == '/api/general/problems/1801/A/statement':
+                route.fulfill(json={'success': True, 'data': {
+                    'contest_id': 1801, 'index': 'A', 'name': 'Fixture prefix problem',
+                    'statement_html': '<p>Answer the prefix sum queries.</p>',
+                    'samples': [{'input': '1\n', 'output': '1\n'}],
+                    'source_url': 'https://codeforces.com/problemset/problem/1801/A'}})
             elif path == '/api/general/health':
                 route.fulfill(json={'success': True, 'data': {'status': 'healthy', 'version': 'fixture'}})
             else:
@@ -79,6 +93,7 @@ def main():
                 page.get_by_role('link', name='Prefix sums', exact=False).click()
                 expect(page.get_by_role('heading', name='Prefix sums', exact=True)).to_be_visible()
                 expect(page.get_by_role('heading', name='Worked example')).to_be_visible()
+                expect(page.get_by_text('Try this first.', exact=False)).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 if args.screenshots:
                     directory = Path(args.screenshots)
@@ -88,7 +103,8 @@ def main():
                 hint.focus()
                 page.keyboard.press('Enter')
                 expect(hint.locator('..')).to_have_attribute('open', '')
-                expect(page.get_by_role('link', name='Practice Prefix sums')).to_have_attribute('href', '/practice?topic=prefix-sums#practice-topic-problems')
+                expect(page.get_by_role('link', name='Practice Prefix sums')).to_have_attribute('href', '/practice?topic=prefix-sums&level=foundation#practice-topic-problems')
+                expect(page.get_by_role('link', name='Practice developing Prefix sums')).to_have_attribute('href', '/practice?topic=prefix-sums&level=developing#practice-topic-problems')
                 assert not api_calls, api_calls
                 page.get_by_role('link', name='All topics').first.click()
                 expect(page.get_by_role('heading', name='Competitive programming topics')).to_be_visible()
@@ -96,15 +112,33 @@ def main():
                 context.close()
             context = browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce', service_workers='block')
             context.route('**/*', route_request)
-            context.add_init_script("localStorage.setItem('cf-tracker-practice-targets-v1', JSON.stringify([['scope:guest:', 1700]]))")
+            learning = {'selectedTopic': 'prefix-sums', 'read': [], 'skipped': [], 'practiced': [
+                {'topicId': 'prefix-sums', 'contestId': i, 'index': 'A', 'name': 'Done', 'rating': 800}
+                for i in (1, 2, 3)]}
+            context.add_init_script("localStorage.setItem('cf-tracker-practice-targets-v1', JSON.stringify([['scope:guest:', 1700]]));"
+                                    "localStorage.setItem('cf-tracker-learning-v1:guest:', " + json.dumps(json.dumps(learning)) + ");")
             page = context.new_page()
             page.goto(origin + '/topics/prefix-sums/', wait_until='networkidle')
             page.get_by_role('link', name='Practice Prefix sums').click()
             expect(page.get_by_label('Choose a topic')).to_have_value('prefix-sums')
             expect(page.get_by_role('heading', name='Practice this topic')).to_be_focused()
+            expect(page.get_by_text(re.compile(r'Prefix sums · Foundation practice'))).to_be_visible()
             assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1700
+            problem = page.get_by_role('region', name='Practice this topic').get_by_role('link', name=re.compile('Fixture prefix problem')).first
+            expect(problem).to_have_attribute('href', '/solve/1801/A?topic=prefix-sums&level=foundation')
+            problem.focus()
+            page.keyboard.press('Enter')
+            expect(page.get_by_label('Technique to explore')).to_have_value('prefix-sums')
+            page.get_by_role('button', name='Back to Practice').click()
+            expect(page.get_by_role('heading', name='Practice this topic')).to_be_focused()
+            expect(page.get_by_text(re.compile(r'Prefix sums · Foundation practice'))).to_be_visible()
+            assert 'level=foundation' in page.url
+            assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1700
+            page.get_by_role('button', name=re.compile(r'^Developing.*Rating')).click()
+            assert 'level=developing' in page.url
             page.get_by_label('Choose a topic').select_option('binary-search')
             assert 'topic=binary-search' in page.url
+            assert 'level=' not in page.url
             api_calls.clear()
             page.goto(origin + '/topics/not-a-topic/', wait_until='networkidle')
             expect(page.get_by_role('heading', name='Topic not found')).to_be_visible()
@@ -113,6 +147,57 @@ def main():
             assert not writes, writes
             print('PASS Practice handoff, saved target, topic change, unknown route and no API writes')
             context.close()
+            for width, height in [(1280, 900), (390, 844)]:
+                context = browser.new_context(viewport={'width': width, 'height': height},
+                                              reduced_motion='reduce', service_workers='block')
+                context.route('**/*', route_request)
+                context.add_init_script("localStorage.setItem('cf-tracker-practice-targets-v1', JSON.stringify([['scope:guest:', 1700]]));")
+                page = context.new_page()
+                errors = []
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                problems_unavailable = True
+                page.goto(origin + '/topics/prefix-sums/', wait_until='networkidle')
+                page.get_by_role('link', name='Practice Prefix sums').click()
+                section = page.get_by_role('region', name='Practice this topic')
+                heading = section.get_by_role('heading', name='Practice this topic')
+                retry = section.get_by_role('button', name='Retry problems')
+                expect(heading).to_be_focused()
+                expect(section.get_by_role('alert')).to_contain_text('Practice problems could not be loaded', timeout=30000)
+                retry.focus()
+                problems_unavailable = False
+                page.keyboard.press('Enter')
+                expect(section.get_by_role('heading', name='Prefix sums problem bank')).to_be_visible(timeout=30000)
+                expect(heading).to_be_focused()
+                expect(section.get_by_text(re.compile(r'Prefix sums · Foundation practice'))).to_be_visible()
+                assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1700
+                # Expire only the in-memory query's freshness, then remount Practice through Solve.
+                page.evaluate('window.fixtureNow = Date.now(); Date.now = () => window.fixtureNow + 360000')
+                problems_unavailable = True
+                problem = section.get_by_role('link', name=re.compile('Fixture prefix problem')).first
+                problem.focus()
+                page.keyboard.press('Enter')
+                back = page.get_by_role('button', name='Back to Practice')
+                expect(back).to_be_visible()
+                back.focus()
+                page.keyboard.press('Enter')
+                warning = section.get_by_text('Showing a previously cached problem list. Recent problems may be missing.')
+                expect(warning).to_be_visible(timeout=30000)
+                expect(section.get_by_role('heading', name='Prefix sums problem bank')).to_be_visible()
+                expect(page.get_by_role('region', name='Today’s training plan').get_by_role('button', name='Start today’s plan')).to_be_enabled()
+                problems_unavailable = False
+                retry.focus()
+                page.keyboard.press('Enter')
+                expect(section.get_by_text('Practice problems refreshed.')).to_be_visible(timeout=30000)
+                expect(warning).to_have_count(0)
+                expect(heading).to_be_focused()
+                assert 'topic=prefix-sums' in page.url and 'level=foundation' in page.url
+                assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1700
+                assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == 'auto'
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                assert not errors, errors
+                context.close()
+                print(f'PASS {width}x{height}: linked problem failure, keyboard retry, cached refresh failure, recovery, target and reduced motion')
+            assert not writes, writes
             browser.close()
     finally:
         server.shutdown()

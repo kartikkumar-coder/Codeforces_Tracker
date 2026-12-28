@@ -8,19 +8,29 @@ verify awards or guarantee earnings.
 
 Open **Practice → Goals, insights and tools → Competition opportunities**.
 The weekly dashboard also links directly to the planner. Saved, unsubmitted
-opportunities dated today or later appear near the top of Practice in date order.
-Open the planner from that summary to update or submit a plan. The summary uses
-the browser’s local date and the current profile’s saved plans. Add an organizer link,
-an optional date, study focus and a name, then use the checklist to prepare and submit on
+opportunities appear near the top of Practice in deadline order. Open the planner
+from that summary to update or submit a plan. Add an organizer link, an optional
+date, study focus and a name, then use the checklist to prepare and submit on
 the organizer’s site. Record a prize only after receiving it. Amounts are
 self-reported, stored in the selected currency, and never converted or totaled
-across currencies. The date is a personal reminder and has no time zone or
-automatic notification. For a saved date, **Download deadline (.ics)** creates
-an all-day calendar file locally. Import it manually and configure any alerts
+across currencies.
+
+For an exact deadline, enter the organizer’s date, time to the minute and fixed
+UTC offset, such as `17:00` and `+05:30`. Both time and offset are required for
+an exact deadline. The summary sorts and expires exact deadlines by their UTC
+instant. The app does not infer a time zone or adjust for daylight saving time.
+Check the organizer’s offset for the date of the event, and update the plan if
+it changes. A date without a time and offset remains a personal all-day reminder
+through the browser’s local date. Date-only plans sort at local midnight when
+mixed with exact deadlines. Existing date-only plans and backups remain valid.
+
+For a saved date, **Download deadline (.ics)** creates a calendar file locally.
+An exact deadline is exported in UTC; a date-only deadline is exported as an
+all-day event. Import it manually and configure any alerts
 in your calendar app. It includes the opportunity title, organizer link and an
 opaque event identifier, with no account or handle field. Review the file before
-sharing it. The organizer’s exact deadline and time zone may differ from the
-personal date. Editing the plan does not update an imported event, and repeated
+sharing it. Verify the deadline against the organizer’s site. Editing the plan
+does not update an imported event, and repeated
 imports may create duplicates. A selected study
 focus opens the corresponding guided lesson at the learner’s current level.
 

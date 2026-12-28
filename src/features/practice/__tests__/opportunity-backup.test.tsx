@@ -28,6 +28,16 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('opportunity backups', () => {
+  it('round trips exact deadlines and distinguishes conflicting times from duplicates', () => {
+    const timed = { ...item('one'), deadlineTime: '00:15', deadlineUtcOffset: '+05:30' };
+    const source = parseOpportunityBackup(backup(plans(timed)), profile).value!;
+    expect(source.store.opportunities[0]).toEqual(timed);
+    expect(previewOpportunityBackup(plans(timed), source).value?.duplicates).toBe(1);
+    expect(previewOpportunityBackup(plans({ ...timed, deadlineUtcOffset: '+04:00' }), source).value?.conflicts).toBe(1);
+    expect(createOpportunityBackup(profile, plans({ ...timed, deadlineUtcOffset: '+15:00' }), 1000).error).toBeTruthy();
+    expect(parseOpportunityBackup(backup(plans(item('legacy'))), profile).value?.store.opportunities[0]).toEqual(item('legacy'));
+  });
+
   it('round trips private profile data and rejects mismatched profiles, invalid data and oversized files', () => {
     const saved = { ...item('one'), steps: ['submission'] as const, receipt: { currency: 'USD' as const, minorUnits: 1234 } };
     const text = backup(plans({ ...saved, steps: [...saved.steps] }));

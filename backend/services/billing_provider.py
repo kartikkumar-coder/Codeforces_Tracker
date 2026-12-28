@@ -62,8 +62,35 @@ def billing_config() -> BillingConfig | None:
 
 
 def checkout_enabled() -> bool:
-    """Allow new purchases only with an explicit flag and public support contact."""
-    return _setting("BILLING_CHECKOUT_ENABLED").strip().lower() == "true" and public_support_email() is not None
+    """Allow new purchases only with an explicit flag and public policies/contact."""
+    return (_setting("BILLING_CHECKOUT_ENABLED").strip().lower() == "true"
+            and public_support_email() is not None and billing_policy_urls() is not None)
+
+
+def _policy_url(value: str) -> str | None:
+    """Accept an owner-configured public HTTPS page without credentials."""
+    if not value or len(value) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname or ""
+        labels = host.split(".")
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.password is not None
+                or parsed.port not in (None, 443) or len(labels) < 2
+                or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+                or not re.fullmatch(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}", labels[-1])
+                or labels[-1] in ("localhost", "local", "internal", "invalid", "test", "example")):
+            return None
+    except ValueError:
+        return None
+    return value
+
+
+def billing_policy_urls() -> tuple[str, str] | None:
+    """Return both public policy links or fail closed."""
+    terms = _policy_url(_setting("BILLING_TERMS_URL"))
+    refunds = _policy_url(_setting("BILLING_REFUND_POLICY_URL"))
+    return (terms, refunds) if terms and refunds else None
 
 
 class ProviderError(Exception):

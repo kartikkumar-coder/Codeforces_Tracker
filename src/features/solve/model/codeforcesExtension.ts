@@ -21,6 +21,37 @@ interface ExtensionMessage {
 
 const EXTENSION_SOURCE = 'cf-tracker-companion';
 
+// Keep an uncertain submission locked when the editor is left and reopened.
+// Session storage contains only a request ID, never source code.
+const pendingSubmissions = new Map<string, string | null>();
+
+function submissionKey(handle: string, contestId: number, index: string): string {
+  return 'cf-tracker-pending-submission:' + JSON.stringify([handle.toLowerCase(), contestId, index]);
+}
+
+export function getPendingSubmission(handle: string, contestId: number, index: string): string | null {
+  if (!handle) return null;
+  const key = submissionKey(handle, contestId, index);
+  if (pendingSubmissions.has(key)) return pendingSubmissions.get(key) ?? null;
+  let requestId: string | null = null;
+  try { requestId = window.sessionStorage.getItem(key); } catch { /* Memory still protects this tab. */ }
+  pendingSubmissions.set(key, requestId);
+  return requestId;
+}
+
+export function rememberPendingSubmission(handle: string, contestId: number, index: string, requestId: string): void {
+  const key = submissionKey(handle, contestId, index);
+  pendingSubmissions.set(key, requestId);
+  try { window.sessionStorage.setItem(key, requestId); } catch { /* Memory still protects this tab. */ }
+}
+
+export function clearPendingSubmission(handle: string, contestId: number, index: string, requestId: string): void {
+  if (getPendingSubmission(handle, contestId, index) !== requestId) return;
+  const key = submissionKey(handle, contestId, index);
+  pendingSubmissions.set(key, null);
+  try { window.sessionStorage.removeItem(key); } catch { /* A stale lock is safer after reload. */ }
+}
+
 function post(message: Record<string, unknown>) {
   window.postMessage({ ...message, source: 'cf-tracker-web' }, window.location.origin);
 }

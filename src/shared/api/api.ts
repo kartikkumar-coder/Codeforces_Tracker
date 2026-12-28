@@ -3,7 +3,7 @@ import { ApiError, toApiError } from '@/shared/api/apiError';
 import type { AtmosphereId, MotionLevel, Theme } from '@/shared/theme/appearance';
 import type { ColorSchemeName } from '@/shared/theme/colorSchemes';
 import { isSameOriginRequest } from '@/shared/api/sameOrigin';
-import { notifyUnauthorized } from '@/shared/api/unauthorized';
+import { getSessionSnapshot, notifyUnauthorized, type SessionSnapshot } from '@/shared/api/unauthorized';
 import type { NotificationInbox, NotificationPreferences, NotificationSettings } from '@/shared/types/notificationTypes';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
 import type { AccountUser } from '@/shared/types/account';
@@ -166,9 +166,11 @@ class CFApi {
       },
     });
 
+    const requestSessions = new WeakMap<InternalAxiosRequestConfig, SessionSnapshot>();
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
         config.withCredentials = isSameOriginRequest(config);
+        requestSessions.set(config, getSessionSnapshot());
         return config;
       },
       (error) => Promise.reject(error)
@@ -186,7 +188,12 @@ class CFApi {
       (error: AxiosError) => {
         if (isCancellation(error)) throw error;
         if (error.response?.status === 401) {
-          notifyUnauthorized();
+          const config = error.config;
+          const snapshot = config ? requestSessions.get(config) : undefined;
+          const path = (config?.url ?? '').split(/[?#]/, 1)[0]?.replace(/\/$/, '') ?? '';
+          // Credential failures describe the submitted credentials, not the current session.
+          const publicAuth = /(?:^|\/)auth\/(?:login|register|forgot-password|reset-password)$/.test(path);
+          if (snapshot && !publicAuth && config && isSameOriginRequest(config)) notifyUnauthorized(snapshot);
         }
         throw toApiError(error);
       }

@@ -14,8 +14,28 @@ type UnauthorizedListener = () => void;
 
 const listeners = new Set<UnauthorizedListener>();
 
+export interface SessionSnapshot {
+  readonly generation: number;
+  readonly accountId: string | null;
+}
+
+let session: SessionSnapshot = { generation: 0, accountId: null };
+
+/** Advance even for a re-login to the same account, since the cookie changed. */
+export function advanceSession(accountId: string | null): void {
+  session = { generation: session.generation + 1, accountId };
+}
+
+export function getSessionSnapshot(): SessionSnapshot { return session; }
+
+export function isCurrentSession(snapshot: SessionSnapshot): boolean {
+  return snapshot.generation === session.generation && snapshot.accountId === session.accountId;
+}
+
 /** Notify every subscriber that the server answered with `401`. */
-export function notifyUnauthorized(): void {
+export function notifyUnauthorized(snapshot: SessionSnapshot = session): void {
+  // An old response must never sign out a newer session, even for the same account.
+  if (!isCurrentSession(snapshot)) return;
   for (const listener of [...listeners]) {
     try {
       listener();

@@ -68,6 +68,14 @@ def _evidence(document: TrainingDocument, now_ms: int) -> ReportEvidence:
                           document.goal.weeklyMinutes if document.goal else training.minutes)
 
 
+def report_preview(state: dict, now_ms: int) -> dict[str, int | bool | list[str]]:
+    """Describe the evidence a report can use without exposing journal text."""
+    evidence = _evidence(TrainingDocument.model_validate(state), now_ms)
+    return {"eligible": bool(evidence.topics), "topics": len(evidence.topics), "focusTopics": evidence.topics[:3],
+            "dueReviews": len(evidence.due), "recentReviews": len(evidence.reviews),
+            "unresolvedEntries": sum(evidence.open_errors.values())}
+
+
 def _weeks(topics: list[str], due: list[Card], budget: int) -> list[ReportWeek]:
     """Share the same time allocation and distinct review selection across exports."""
     study = max(5, (budget // 25) * 5)

@@ -10,7 +10,8 @@ from backend.services.billing_provider import (
     BillingConfig, ProviderError, checkout_url, stripe_request,
 )
 from backend.services.notifications import now_seconds
-from backend.services.training_sync import SCHEMA as TRAINING_SCHEMA
+from backend.services.practice_report import report_preview
+from backend.services.training_sync import SCHEMA as TRAINING_SCHEMA, TrainingSyncService
 from backend.storage import D1Database, Database, SqliteDatabase, Statement
 
 BILLING_SCHEMA = (
@@ -117,6 +118,24 @@ class BillingService:
         )
         return [str(row["handle_key"]) for row in rows]
 
+    async def preview(self, user_id: str, handle: str) -> dict[str, int | bool | list[str]]:
+        """Check a selected synced profile and return only report evidence counts."""
+        try:
+            snapshot = await TrainingSyncService(self.database).get(user_id, handle)
+            if snapshot.state is None:
+                raise BillingError(404, "No synced Practice profile found.")
+            return report_preview(snapshot.state, int(now_seconds() * 1000))
+        except (ValueError, OverflowError) as exc:
+            raise BillingError(409, "The synced profile could not be read. Sync it again.") from exc
+
+    async def _require_ready(self, user_id: str, handle: str) -> None:
+        try:
+            preview = await self.preview(user_id, handle)
+        except BillingError as exc:
+            raise BillingError(409, "The selected synced profile is unavailable. Preview it again.") from exc
+        if not preview["eligible"]:
+            raise BillingError(409, "Add a topic goal, due review, recent review or unresolved journal entry before checkout.")
+
     async def _pending(self, user_id: str, live: bool) -> dict | None:
         row = await self.database.fetch_one(
             """SELECT token, created_at, expires_at, amount, live, session_id, checkout_url
@@ -127,12 +146,11 @@ class BillingService:
         return {key: row[key] for key in
                 ("token", "created_at", "expires_at", "amount", "live", "session_id", "checkout_url")}
 
-    async def checkout(self, user_id: str, config: BillingConfig) -> str:
+    async def checkout(self, user_id: str, config: BillingConfig, handle: str) -> str:
         await self.init_db()
         if await self.purchase_exists(user_id, config.live):
             raise BillingError(409, "A previous payment already exists. Check report access or contact the operator.")
-        if not await self.profiles(user_id):
-            raise BillingError(409, "Sync a Practice profile before buying reports.")
+        await self._require_ready(user_id, handle)
         for _ in range(2):
             now = int(now_seconds())
             token = secrets.token_hex(24)
@@ -160,6 +178,7 @@ class BillingService:
                     raise BillingError(409, "A previous payment already exists. Refresh report access.")
                 if not await self.has_pending(user_id, config.live):
                     continue
+                await self._require_ready(user_id, handle)
                 return saved_url
             if session_id and int(pending["expires_at"]) <= now:
                 await self.confirm(user_id, config)
@@ -195,6 +214,7 @@ class BillingService:
                 "line_items[0][price_data][product_data][description]":
                     "One-time unlock for downloadable reports from your synced Practice profiles.",
             }
+            await self._require_ready(user_id, handle)
             session = await stripe_request(config, "POST", "/v1/checkout/sessions", fields, "cf-report-" + token)
             session_id = _identifier(session.get("id"), "cs")
             url = checkout_url(session.get("url"))
@@ -209,6 +229,7 @@ class BillingService:
                 # The account or checkout may have changed while the provider
                 # request was in flight. Never redirect to an untracked session.
                 raise BillingError(409, "Checkout changed. Refresh report access before continuing.")
+            await self._require_ready(user_id, handle)
             return url
         raise BillingError(503, "Checkout is temporarily unavailable. Try again.")
 
@@ -293,10 +314,18 @@ class BillingService:
             if not intent:
                 return
             payment = await stripe_request(config, "GET", "/v1/payment_intents/" + intent)
-            metadata = payment.get("metadata")
-            if (payment.get("id") != intent or payment.get("livemode") is not live
-                    or not isinstance(metadata, dict) or metadata.get("cf_tracker_report") != "v1"):
+            if payment.get("id") != intent or payment.get("livemode") is not live:
                 return
+            metadata = payment.get("metadata")
+            if not isinstance(metadata, dict) or metadata.get("cf_tracker_report") != "v1":
+                # Provider metadata can be edited after fulfillment. A recorded
+                # purchase still establishes ownership if that metadata changed.
+                purchase = await self.database.fetch_one(
+                    "SELECT payment_intent FROM billing_purchases WHERE payment_intent=? AND live=?",
+                    (intent, int(live)),
+                )
+                if purchase is None:
+                    return
         if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
             await self.apply_checkout(obj, live)
         elif kind in ("checkout.session.expired", "checkout.session.async_payment_failed"):

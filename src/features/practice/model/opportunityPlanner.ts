@@ -11,6 +11,8 @@ export interface Opportunity {
   title: string;
   url: string;
   deadline: string;
+  deadlineTime?: string;
+  deadlineUtcOffset?: string;
   topicId?: string | null;
   steps: OpportunityStep[];
   receipt: { currency: PrizeCurrency; minorUnits: number } | null;
@@ -41,6 +43,39 @@ export function validDeadline(value: string): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** Exact times require a date and an explicit fixed offset, such as +05:30. */
+export function validDeadlineDetails(date: string, time = '', offset = ''): boolean {
+  if (!validDeadline(date)) return false;
+  if (!time && !offset) return true;
+  if (!date || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+    || !/^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset)
+    || (offset.slice(1, 3) === '14' && offset.slice(4) !== '00') || offset === '-00:00') return false;
+  const instant = new Date(`${date}T${time}:00${offset}`);
+  return Number.isFinite(instant.getTime()) && /^\d{4}-/.test(instant.toISOString());
+}
+
+type Deadline = Pick<Opportunity, 'deadline' | 'deadlineTime' | 'deadlineUtcOffset'>;
+
+export function deadlineInstant(item: Deadline): number | null {
+  if (!item.deadlineTime || !item.deadlineUtcOffset
+    || !validDeadlineDetails(item.deadline, item.deadlineTime, item.deadlineUtcOffset)) return null;
+  return Date.parse(`${item.deadline}T${item.deadlineTime}:00${item.deadlineUtcOffset}`);
+}
+
+export function deadlineSortValue(item: Deadline): number {
+  return deadlineInstant(item) ?? new Date(`${item.deadline}T00:00:00`).getTime();
+}
+
+export function isDeadlineUpcoming(item: Deadline, now: number, localToday: string): boolean {
+  const instant = deadlineInstant(item);
+  return !!item.deadline && (instant === null ? item.deadline >= localToday : instant >= now);
+}
+
+export function deadlineDescription(item: Deadline): string {
+  return item.deadlineTime && item.deadlineUtcOffset
+    ? `${item.deadline} ${item.deadlineTime} UTC${item.deadlineUtcOffset}` : item.deadline;
+}
+
 /** Store two-decimal currencies as integer minor units. Reject exponents and rounding. */
 export function parsePrizeAmount(value: string): number | null {
   if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(value)) return null;
@@ -67,6 +102,10 @@ export function parseOpportunityStore(value: unknown): OpportunityStore | null {
       || !integer(item.revision, 0, Number.MAX_SAFE_INTEGER) || typeof item.title !== 'string'
       || !item.title.trim() || item.title.length > 120 || typeof item.url !== 'string' || opportunityUrl(item.url) !== item.url || urls.has(item.url)
       || typeof item.deadline !== 'string' || !validDeadline(item.deadline)
+      || !(item.deadlineTime === undefined && item.deadlineUtcOffset === undefined
+        || typeof item.deadlineTime === 'string' && typeof item.deadlineUtcOffset === 'string'
+          && !!item.deadlineTime && !!item.deadlineUtcOffset
+          && validDeadlineDetails(item.deadline, item.deadlineTime, item.deadlineUtcOffset))
       || !(item.topicId === undefined || item.topicId === null || PRACTICE_TOPICS.some(topic => topic.id === item.topicId))
       || !Array.isArray(item.steps)
       || new Set(item.steps).size !== item.steps.length || item.steps.some(step => !OPPORTUNITY_STEPS.some(s => s === step))) return null;
@@ -81,8 +120,11 @@ export function parseOpportunityStore(value: unknown): OpportunityStore | null {
   return value as unknown as OpportunityStore;
 }
 
-export function createOpportunity(id: string, title: string, url: string, deadline: string, topicId: string | null = null): Opportunity | null {
+export function createOpportunity(id: string, title: string, url: string, deadline: string, topicId: string | null = null,
+  deadlineTime = '', deadlineUtcOffset = ''): Opportunity | null {
+  if (!validDeadlineDetails(deadline, deadlineTime, deadlineUtcOffset)) return null;
   const normalized = opportunityUrl(url.trim());
-  const item: Opportunity = { id, revision: 0, title: title.trim(), url: normalized ?? '', deadline, topicId, steps: [], receipt: null };
+  const item: Opportunity = { id, revision: 0, title: title.trim(), url: normalized ?? '', deadline, topicId, steps: [], receipt: null,
+    ...(deadlineTime && deadlineUtcOffset ? { deadlineTime, deadlineUtcOffset } : {}) };
   return normalized && parseOpportunityStore({ version: 1, opportunities: [item] }) ? item : null;
 }

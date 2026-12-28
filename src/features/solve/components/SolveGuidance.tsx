@@ -15,7 +15,7 @@ interface Props {
 
 /** Hints are chosen by the learner and revealed one at a time. */
 export function SolveGuidance({ target, name, accountId, handle, onBack }: Props) {
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(() => PRACTICE_TOPICS.some(item => item.id === target.topicId) ? target.topicId! : '');
   const [revealed, setRevealed] = useState(0);
   const [problemRevealed, setProblemRevealed] = useState(0);
   const [note, setNote] = useState('');
@@ -24,7 +24,8 @@ export function SolveGuidance({ target, name, accountId, handle, onBack }: Props
   const prompts = problemGuidance(target);
 
   const openJournal = () => {
-    if (!saveReflectionHandoff(accountId, handle, { topicId: topic, problem: { ...target, name: name.slice(0, 200) }, note })) {
+    if (!saveReflectionHandoff(accountId, handle, { topicId: topic,
+      problem: { contestId: target.contestId, index: target.index, name: name.slice(0, 200) }, note })) {
       setError('Reflection could not be handed off. Check browser storage or finish the pending reflection in Practice first.');
       return;
     }
@@ -34,6 +35,7 @@ export function SolveGuidance({ target, name, accountId, handle, onBack }: Props
   return <section aria-label="Guided solving" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5">
     <h2 className="text-lg font-semibold text-[rgb(var(--foreground))]">Guided solving</h2>
     <p className="text-sm text-[rgb(var(--muted-foreground))]">Try the problem first. Choose a technique to explore its prompts if it seems relevant.</p>
+    {target.topicId === topic && topic && <p className="text-sm">Technique selected from your Practice lesson. You can change it below.</p>}
     {prompts.length > 0 && <div className="space-y-2">
       <p className="text-sm font-medium">Problem prompts</p>
       {problemRevealed > 0 && <ol className="ml-5 list-decimal space-y-2 text-sm" aria-label="Revealed problem prompts">

@@ -63,14 +63,19 @@ def main():
     titles, descriptions = set(), set()
     for path in ['/topics/', *topic_paths]:
         page = Page()
-        page.feed((dist / path.strip('/') / 'index.html').read_text(encoding='utf8'))
+        html = (dist / path.strip('/') / 'index.html').read_text(encoding='utf8')
+        page.feed(html)
         assert page.canonical == origin + path, (path, page.canonical)
         assert page.title and page.description and len(page.headings) == 1 and page.scripts == 0, path
         assert page.title not in titles and page.description not in descriptions, path
         titles.add(page.title)
         descriptions.add(page.description)
         if path != '/topics/':
-            assert page.details >= 1 and any(link.startswith('/practice?topic=') for link in page.links), path
+            assert 'Try this first.' in html, path
+            topic_id = path.strip('/').split('/')[1]
+            for level in ('foundation', 'developing'):
+                assert f'/practice?topic={topic_id}&level={level}#practice-topic-problems' in page.links, (path, level)
+            assert page.details >= 1, path
         else:
             assert all(topic in page.links for topic in topic_paths), 'Index is missing a topic link'
     robots = (dist / 'robots.txt').read_text(encoding='utf8')

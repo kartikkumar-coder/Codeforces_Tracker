@@ -15,6 +15,15 @@ beforeEach(() => {
 });
 
 describe('guided solving', () => {
+  it('starts with the explicit Practice topic and leaves direct or unknown links unselected', () => {
+    const view = render(<SolveGuidance target={{ ...target, topicId: 'binary-search' }} name="Example" accountId={null} handle="" onBack={vi.fn()} />);
+    expect(screen.getByLabelText('Technique to explore')).toHaveValue('binary-search');
+    expect(screen.getByText('Technique selected from your Practice lesson. You can change it below.')).toBeInTheDocument();
+    view.unmount();
+    render(<SolveGuidance target={{ ...target, topicId: 'unknown' }} name="Example" accountId={null} handle="" onBack={vi.fn()} />);
+    expect(screen.getByLabelText('Technique to explore')).toHaveValue('');
+  });
+
   it('reveals curated problem prompts individually without inventing hints for other problems', () => {
     const problem = { contestId: 279, index: 'B' };
     expect(problemGuidance(target)).toEqual([]);

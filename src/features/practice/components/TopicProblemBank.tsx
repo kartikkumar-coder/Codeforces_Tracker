@@ -66,7 +66,7 @@ export function TopicProblemBank({
   const open = (event: MouseEvent<HTMLAnchorElement>, id: number, index: string) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestSolveNavigation(id, index);
+    requestSolveNavigation(id, index, topic.id, undefined, level);
   };
 
   return (
@@ -118,7 +118,7 @@ export function TopicProblemBank({
         {filtered.slice(start, start + PAGE_SIZE).map(({ problem, status: state, reason }) => (
           <li key={problem.contestId + '/' + problem.index} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0">
-              <a href={solvePath(problem.contestId, problem.index)} target="_blank" rel="noreferrer"
+              <a href={solvePath(problem.contestId, problem.index, topic.id, undefined, level)} target="_blank" rel="noreferrer"
                 onClick={event => open(event, problem.contestId, problem.index)}
                 className="break-words font-medium text-[rgb(var(--foreground))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
                 {problem.contestId}{problem.index}. {problem.name}

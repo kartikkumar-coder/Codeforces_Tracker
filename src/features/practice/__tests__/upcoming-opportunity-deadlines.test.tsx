@@ -21,6 +21,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); window.history.replaceState({}, '', '/'); });
 
 describe('upcoming opportunity deadlines', () => {
+  it('sorts and expires exact deadlines by instant across offset and date boundaries', () => {
+    const earlier = { ...plan('Earlier', '2028-03-01'), deadlineTime: '00:15', deadlineUtcOffset: '+05:30' };
+    const later = { ...plan('Later', '2028-02-29'), deadlineTime: '23:30', deadlineUtcOffset: '-08:00' };
+    save(key, [later, earlier]);
+    const view = render(<UpcomingOpportunityDeadlines accountId="account-a" handle="Learner" now={Date.UTC(2028, 1, 29, 18)} />);
+    const list = screen.getByRole('list', { name: 'Upcoming competition deadlines' });
+    expect(within(list).getAllByRole('listitem').map(row => row.querySelector('span')?.textContent)).toEqual(['Earlier', 'Later']);
+    expect(list.querySelector('time')).toHaveAttribute('datetime', '2028-02-29T18:45:00.000Z');
+    view.rerender(<UpcomingOpportunityDeadlines accountId="account-a" handle="Learner" now={Date.UTC(2028, 1, 29, 19)} />);
+    expect(screen.queryByText('Earlier')).not.toBeInTheDocument();
+    expect(screen.getByText('Later')).toBeVisible();
+  });
+
   it('sorts today and future dates and excludes submitted, past and undated plans', () => {
     save(key, [plan('Later', '2028-03-10'), plan('Past', '2028-02-28'), plan('Today', '2028-02-29'),
       { ...plan('Submitted', '2028-03-01'), steps: ['submission'] }, plan('Undated', ''), plan('Soon', '2028-03-01')]);
