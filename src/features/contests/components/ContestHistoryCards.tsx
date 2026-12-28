@@ -32,7 +32,8 @@ export function ContestHistoryCards({ contests }: { contests: readonly CFRatingC
                 <span className="font-mono tabular-nums">{contest.oldRating} → {contest.newRating}</span>
                 <DeltaChip value={delta} tone={delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral'} />
               </div>
-              <a href={url + '/standings'} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded text-sm underline underline-offset-4">
+              <a href={url + '/standings'} target="_blank" rel="noreferrer" aria-label={`View standings for ${contest.contestName}`}
+                className="inline-flex min-h-11 items-center rounded text-sm underline underline-offset-4">
                 Standings
               </a>
             </div>

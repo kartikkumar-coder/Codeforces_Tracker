@@ -247,6 +247,28 @@ def test_quota_exhaustion_serves_stale_data_and_issues_no_upstream_call(
     assert request_count == 0
 
 
+def test_quota_exhaustion_without_a_cached_row_is_a_retryable_error(
+    monkeypatch: pytest.MonkeyPatch,
+    cache_service: CacheService,
+) -> None:
+    """An exhausted budget without a fallback becomes a mapped service error."""
+    service = _service(monkeypatch, cache_service, pacer=ExhaustedPacer())
+
+    async def exercise() -> None:
+        service.client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: pytest.fail("No upstream request should be made")
+        ))
+        try:
+            await service.get_user_info(HANDLE)
+        finally:
+            await service.close()
+
+    with pytest.raises(cf_api_module.CodeforcesAPIError) as error:
+        anyio.run(exercise)
+    assert error.value.status_code == 503
+    assert error.value.upstream_refusal is True
+
+
 def test_fresh_response_carries_no_stale_marker_and_a_cache_miss_marker(
     monkeypatch: pytest.MonkeyPatch,
     cache_service: CacheService,

@@ -2,6 +2,10 @@
 
 Use the [README](../README.md#run-locally) to install dependencies and start the app. The [deployment runbook](deployment.md) covers the production Worker and D1. Account email setup is documented under [password recovery](password-recovery.md) and [notifications](notifications.md).
 
+Use Node 24.15 or newer in the Node 24 release line for local development and
+CI. Node 22.22.2 or newer in the Node 22 line and Node 26 or newer are also
+supported by the test dependencies. Run `node --version` before installing.
+
 ## Project layout
 
 | Path | Purpose |
@@ -56,11 +60,18 @@ npm run check:architecture
 npm run typecheck
 npm run test:run
 npm run test:study-references
+npm run test:language-examples
+npm run test:runners
+npm run test:operations
 python -m pytest backend/ -q
 npm run build
 ```
 
 Install Python test tools with `python -m pip install pytest pytest-asyncio httpx`. The study reference checks require a GNU C++17 compiler and use `g++` by default. Set `CXX` to use another compatible compiler.
+
+The runner helper tests require Python and a JDK 17 or newer. The language
+examples also require Java, Python and a C++17 compiler. See
+[code runner isolation](runner-isolation.md) for browser checks and regeneration.
 
 The CI workflow also runs Ruff and MyPy. To run those locally, install them and use the same commands as CI.
 

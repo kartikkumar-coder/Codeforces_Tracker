@@ -70,7 +70,12 @@ int main() {
     assert(brute::bestSubset({-4,3}, -2) == -4);
     assert(sorting::countInversions({2,2}) == 0);
     assert(prefix::batchAdd({1,2,3,4}, {{1,3,5},{2,4,-2}}) == vector<long long>({1,7,6,2}));
+    assert(prefix::batchAdd({LLONG_MIN, LLONG_MAX}, {}) == vector<long long>({LLONG_MIN, LLONG_MAX}));
     assert(pointers::longestWindow({0,0,0}, 0) == 3);
+    assert(pointers::longestWindow({LLONG_MAX, LLONG_MAX}, LLONG_MAX) == 1);
+    segment::RangeAddSum emptyTree({});
+    emptyTree.add(0, 0, 7);
+    assert(emptyTree.query(0, 0) == 0);
     assert(binary::minCapacity({3,2,2}, 2) == 4);
     assert(greedy::maxMeetings({{0,1},{1,2}}) == 2);
     assert(structures::windowMin({3,3,3}, 2) == vector<long long>({3,3}));
@@ -80,6 +85,16 @@ int main() {
     assert(combinatorics::countDivisible(10, {2,2,3}) == 7);
     assert(dp::minMergeCost({2,1,3}) == 9);
     assert(bits::subsetZeta({1,2,3,4}, 2) == vector<long long>({1,3,4,10}));
+    // Exercise the published bounds as well as the small randomized oracle cases.
+    assert(divide::closestSquared({{-1000000000LL,-1000000000LL},{1000000000LL,1000000000LL}})
+           == 8000000000000000000LL);
+    assert(binary::minCapacity({1000000000LL,1000000000LL,1000000000LL}, 1) == 3000000000LL);
+    assert(prefix::batchAdd({1000000000LL,-1000000000LL}, {{0,2,1000000000LL}})
+           == vector<long long>({2000000000LL,0}));
+    segment::RangeAddSum wideTree(vector<long long>(200000, 10000));
+    for (int i = 0; i < 200000; ++i) wideTree.add(0, 200000, 10000);
+    assert(wideTree.query(0, 200000) == 400002000000000LL);
+    assert(combinatorics::countDivisible(1000000000000LL, {1,2,3,1000000000000LL}) == 1000000000000LL);
 
     for (int trial = 0; trial < 250; ++trial) {
         int n = rnd(1, 8);

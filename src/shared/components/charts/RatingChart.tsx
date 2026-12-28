@@ -44,7 +44,7 @@ function RatingAxisTick({ x, y, payload, labels, lastIndex }: {
   const anchor = index === 0 ? 'start' : index === lastIndex ? 'end' : 'middle';
   return (
     <text x={x} y={y + 15} textAnchor={anchor} fill="rgb(var(--muted-foreground))"
-      fontFamily="JetBrains Mono, monospace" fontSize={12}>
+      fontFamily="JetBrains Mono Variable, monospace" fontSize={12}>
       {labels.get(payload.value) ?? payload.value}
     </text>
   );
@@ -142,7 +142,7 @@ export function RatingChart({
                 tick={{
                   fontSize: 12,
                   fill: 'rgb(var(--muted-foreground))',
-                  fontFamily: 'JetBrains Mono',
+                  fontFamily: 'JetBrains Mono Variable',
                 }}
                 domain={[domain.min, domain.max]}
                 ticks={domain.ticks}
@@ -223,7 +223,7 @@ export function RatingChart({
                             value: delta.text,
                             fill: delta.color,
                             fontSize: 10,
-                            fontFamily: 'JetBrains Mono',
+                            fontFamily: 'JetBrains Mono Variable',
                             fontWeight: 600,
                           }
                         : undefined

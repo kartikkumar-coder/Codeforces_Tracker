@@ -43,6 +43,46 @@ beforeEach(() => {
 });
 
 describe('the sign-in and sign-up view', () => {
+  it('contains keyboard focus, supports arrow-key tabs, and restores the opener on Escape', () => {
+    render(<><button type="button" onClick={openAuthDialog}>Open account</button><AuthDialog /></>);
+    const opener = screen.getByRole('button', { name: 'Open account' });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    const close = screen.getByRole('button', { name: 'Close account dialog' });
+    const forgot = screen.getByRole('button', { name: 'Forgot password?' });
+    forgot.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(forgot).toHaveFocus();
+    const signIn = screen.getByRole('tab', { name: 'Sign in' });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'typed password' } });
+    signIn.focus();
+    fireEvent.keyDown(signIn, { key: 'Home' });
+    fireEvent.click(signIn);
+    expect(screen.getByLabelText(/Password/)).toHaveValue('typed password');
+    fireEvent.keyDown(signIn, { key: 'ArrowRight' });
+    const signUp = screen.getByRole('tab', { name: 'Sign up' });
+    expect(signUp).toHaveFocus();
+    expect(signUp).toHaveAttribute('aria-selected', 'true');
+    expect(signIn).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: 'Sign up' })).toBeVisible();
+    fireEvent.keyDown(signUp, { key: 'Home' });
+    expect(signIn).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('moves focus to the email field when entering and leaving recovery', () => {
+    openDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+  });
+
   it('opens sign-in from the recovery return link and removes the flag', async () => {
     window.history.replaceState(null, '', '/?signin=1');
     render(<AuthDialog />);
@@ -109,6 +149,20 @@ describe('the sign-in and sign-up view', () => {
     const login = mock().state.requests.find((request) => request.url === '/auth/login');
     expect(login?.method).toBe('post');
     expect(login?.body).toEqual({ email: 'tracked@example.com', password: 'correct horse' });
+  });
+
+  it('explains the sign-in wait and keeps password recovery available', async () => {
+    mock().state.handle = () => ({
+      status: 429, data: { detail: 'Too many sign-in attempts.' }, headers: { 'retry-after': '420' },
+    });
+    openDialog();
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'tracked@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'wrong password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Try again in 7 minutes/);
+    expect(screen.getByLabelText(/Email/)).toHaveValue('tracked@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
   });
 
   it('signs up with the email and password', async () => {

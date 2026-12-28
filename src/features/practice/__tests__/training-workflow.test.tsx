@@ -27,11 +27,78 @@ beforeEach(() => {
   vi.mocked(localStorage.removeItem).mockImplementation(k => { storage.delete(k); });
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems, problemStatistics: [] });
-  vi.spyOn(cfApi, 'getContests').mockResolvedValue([]);
+  vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false });
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('marks a daily task once without changing mastery or undoing a newer tab’s completion', async () => {
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const home = screen.getByRole('region', { name: 'Start today’s session' });
+    fireEvent.click(within(home).getByRole('button', { name: 'Start today’s plan' }));
+    const mark = screen.getByRole('button', { name: 'Mark study task done' });
+    const snapshot = read();
+    const task = snapshot.plan!.tasks[0];
+    storage.set(key, JSON.stringify({ ...snapshot, plan: { ...snapshot.plan, done: [task.id] } }));
+    fireEvent.click(mark);
+    expect(read().plan?.done).toEqual([task.id]);
+    expect(read().plan?.target).toBe(1700);
+    expect(changeTarget).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be confirmed');
+  });
+
+  it('opens an explicitly linked topic without changing the saved difficulty', async () => {
+    const targetChange = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=prefix-sums&source=lesson');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={targetChange} />);
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('prefix-sums');
+      await waitFor(() => expect(screen.getByRole('heading', { level: 3, name: 'Prefix sums' })).toHaveFocus());
+      fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'binary-search' } });
+      expect(window.location.search).toBe('?topic=binary-search&source=lesson');
+      expect(targetChange).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('runs a voluntary return session without replacing a started plan or manual target', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me', rating: 1200 }, 'implementation', 'manual', NOW - 10 * DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
+    const started = read().plan!;
+    const panel = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Start a short session' }));
+    fireEvent.change(within(panel).getByLabelText('Review priority for this session'), { target: { value: 'topic' } });
+    expect(read().cards[0].dueAt).toBe(card.dueAt);
+    expect(read().plan).toEqual(started);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Good' }));
+    expect(read().cards[0].revision).toBe(1);
+    expect(read().plan).toMatchObject({ target: 1700, createdAt: started.createdAt, tasks: started.tasks });
+    expect(read().reviewHistory?.events).toHaveLength(1);
+    expect(changeTarget).not.toHaveBeenCalled();
+  });
+
+  it('does not grade a review whose due cycle changed in another tab', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - 10 * DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const panel = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Start a short session' }));
+    const changed = { ...card, dueAt: card.dueAt + DAY };
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [changed] }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Good' }));
+    expect(read().cards[0]).toEqual(changed);
+    expect(read().reviewHistory).toBeUndefined();
+    expect(within(panel).getByRole('alert')).toHaveTextContent('could not be confirmed');
+  });
+
   it('persists pause, resume and rescheduling without recording a grade', async () => {
     const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
     storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
@@ -158,6 +225,25 @@ describe('training workflow', () => {
     expect(screen.getByLabelText('Session length')).toHaveValue('60');
     rerender(<Practice {...props} handle="alpha" submissions={[]} />);
     expect(screen.getByLabelText('Session length')).toHaveValue('90');
+  });
+
+  it('offers an explicit lesson-only fallback and upgrades only after confirmation', async () => {
+    vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
+    render(<Practice {...props} />);
+    const retry = await screen.findByRole('button', { name: 'Retry problems' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start lesson-only session' }));
+    expect(read().plan?.tasks.map(task => task.kind)).toEqual(['study']);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark study task done' }));
+    const original = read().plan!;
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: 'Review plan options' });
+    expect(read().plan).toEqual(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Review plan options' }));
+    expect(screen.getByRole('heading', { name: 'Today’s training plan' })).toHaveFocus();
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Rebuild today’s plan' }));
+    expect(read().plan).toEqual(original);
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Confirm rebuild' }));
+    expect(read().plan?.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch')).toBe(true);
   });
 
   it('recovers from a failed problem set without starting an incomplete plan', async () => {

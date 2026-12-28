@@ -23,7 +23,7 @@ function PracticeHarness(props: Omit<ComponentProps<typeof Practice>, 'selectedT
     })} />;
 }
 
-beforeEach(() => { vi.spyOn(cfApi, 'getContests').mockResolvedValue([]); });
+beforeEach(() => { vi.spyOn(cfApi, 'getContestCatalog').mockResolvedValue({ contests: [], stale: false }); });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -31,6 +31,17 @@ afterEach(() => {
 });
 
 describe('Practice page', () => {
+  it('explains a stale problem list and retries until a fresh list arrives', async () => {
+    const getProblems = vi.spyOn(cfApi, 'getProblems')
+      .mockResolvedValueOnce({ problems: PROBLEMS, problemStatistics: [], stale: true })
+      .mockResolvedValue({ problems: PROBLEMS, problemStatistics: [] });
+    render(<PracticeHarness accountId={null} handle="" rating={800} submissions={null} canLoadOlder={false} />);
+    expect(await screen.findByText(/Showing a previously cached problem list/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry problems' }));
+    await waitFor(() => expect(screen.queryByText(/Showing a previously cached problem list/)).not.toBeInTheDocument());
+    expect(getProblems).toHaveBeenCalledTimes(2);
+  });
+
   it('separates study and problems by mastery level and remembers study marks per topic', async () => {
     const storage = new Map<string, string>();
     vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
@@ -111,6 +122,8 @@ describe('Practice page', () => {
     expect(target).toHaveValue('auto');
     fireEvent.change(target, { target: { value: '1700' } });
     expect(target).toHaveValue('1700');
+    expect(within(screen.getByRole('region', { name: 'Learning profile' }))
+      .getByText(`Selected difficulty ${(1700).toLocaleString()} · progress saved in this browser`)).toBeInTheDocument();
 
     rerender(<PracticeHarness {...props} handle="beta" rating={3408} />);
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));

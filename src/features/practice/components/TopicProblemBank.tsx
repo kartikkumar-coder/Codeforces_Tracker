@@ -11,7 +11,7 @@ import type { CFProblem, CFSubmission } from '@/shared/types';
 const PAGE_SIZE = 20;
 const statusLabels: Record<TopicProblemStatus, string> = {
   solved: 'Accepted on Codeforces', practiced: 'Practiced in browser', saved: 'In your queue',
-  attempted: 'Attempted', unmarked: 'Unmarked',
+  'practiced-elsewhere': 'Practiced in another topic', attempted: 'Attempted', unmarked: 'Unmarked',
 };
 
 interface TopicProblemBankProps {
@@ -21,6 +21,7 @@ interface TopicProblemBankProps {
   problems: readonly CFProblem[];
   submissions: readonly CFSubmission[] | null;
   historyIncomplete?: boolean;
+  practiceFeedback?: string;
   queued: readonly Pick<CFProblem, 'contestId' | 'index'>[];
   records: readonly PracticeRecord[];
   canSave: boolean;
@@ -33,7 +34,7 @@ interface TopicProblemBankProps {
 }
 
 export function TopicProblemBank({
-  topic, level, target, problems, submissions, historyIncomplete = false, queued, records, canSave, saving, onSave, onRecord, reviewKeys, onReview, onLog,
+  topic, level, target, problems, submissions, historyIncomplete = false, practiceFeedback = '', queued, records, canSave, saving, onSave, onRecord, reviewKeys, onReview, onLog,
 }: TopicProblemBankProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('remaining');
@@ -112,6 +113,7 @@ export function TopicProblemBank({
         {filtered.length ? 'Showing ' + (start + 1) + '–' + Math.min(start + PAGE_SIZE, filtered.length) + ' of ' + filtered.length.toLocaleString()
           : 'No matching problems'}
       </p>
+      <p role="status" aria-live="polite" className="text-sm">{practiceFeedback}</p>
       {filtered.length > 0 && <ul className="divide-y divide-[rgb(var(--card-border))] border-y border-[rgb(var(--card-border))]">
         {filtered.slice(start, start + PAGE_SIZE).map(({ problem, status: state, reason }) => (
           <li key={problem.contestId + '/' + problem.index} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -130,7 +132,10 @@ export function TopicProblemBank({
               {canSave && <Button type="button" variant="outline" size="sm" disabled={state === 'saved' || saving || state === 'solved'}
                 aria-label={'Save ' + problem.contestId + problem.index + ' to practice'}
                 onClick={() => onSave(problem)}>{state === 'saved' ? 'In your queue' : 'Save'}</Button>}
-              {state !== 'solved' && state !== 'practiced' && <button type="button" onClick={() => onRecord(problem)}
+              {state !== 'solved' && state !== 'practiced' && <button type="button" onClick={() => {
+                onRecord(problem);
+                heading.current?.focus();
+              }}
                 className="min-h-11 rounded-lg px-2 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
                 Mark practiced in this browser
               </button>}

@@ -1,4 +1,5 @@
 import type { SolutionLanguage } from '@/features/solve/model/solutionLanguage';
+import { SandboxWorker } from '@/features/solve/model/sandboxWorker';
 
 export interface LocalTestCase {
   id: string;
@@ -16,7 +17,7 @@ export interface LocalTestResult extends LocalTestCase {
 }
 
 interface WorkerRunMessage {
-  type: 'status' | 'case' | 'complete' | 'error';
+  type: 'status' | 'ready' | 'case' | 'complete' | 'error';
   message?: string;
   result?: Omit<LocalTestResult, 'label' | 'verdict'>;
 }
@@ -48,14 +49,16 @@ export function runLocalTests(
   signal?: AbortSignal,
 ): Promise<LocalTestResult[]> {
   if (!cases.length) return Promise.reject(new Error('Add a sample or custom test before running.'));
+  if (new Set(cases.map(testCase => testCase.id)).size !== cases.length) {
+    return Promise.reject(new Error('Test identifiers must be unique. Remove and recreate the duplicate test.'));
+  }
 
   return new Promise((resolve, reject) => {
-    const worker = language === 'java17'
-      ? new Worker('/java-runner.worker.js')
-      : new Worker(new URL('../workers/solutionRunner.worker.ts', import.meta.url), { type: 'module' });
-    const results: LocalTestResult[] = [];
+    const worker = new SandboxWorker(language === 'java17' ? '/java-runner.worker.js' : '/solution-runner.worker.js');
+    const results = new Map<string, LocalTestResult>();
     const runId = crypto.randomUUID();
-    const timeout = window.setTimeout(() => finish(new Error('The run took too long. Stop it and try a smaller test.')), 90_000);
+    let timeout = window.setTimeout(() => finish(new Error('Runtime download or compilation took too long. Check your connection and retry.')), 240_000);
+    let finished = false;
 
     const cleanup = () => {
       window.clearTimeout(timeout);
@@ -63,9 +66,12 @@ export function runLocalTests(
       signal?.removeEventListener('abort', abort);
     };
     const finish = (error?: Error) => {
+      if (finished) return;
+      finished = true;
       cleanup();
       if (error) reject(error);
-      else resolve(results);
+      else if (results.size !== cases.length) reject(new Error('The browser runtime did not return all test results. Retry the run.'));
+      else resolve(cases.map(testCase => results.get(testCase.id)!));
     };
     const abort = () => finish(new DOMException('Run cancelled.', 'AbortError'));
 
@@ -75,24 +81,33 @@ export function runLocalTests(
     }
     signal?.addEventListener('abort', abort, { once: true });
 
-    worker.addEventListener('message', (event: MessageEvent<WorkerRunMessage>) => {
-      const message = event.data;
+    worker.onmessage = event => {
+      if (finished) return;
+      const message = event.data as WorkerRunMessage;
+      if (!message || typeof message !== 'object') return;
       if (message.type === 'status' && message.message) onProgress(message.message);
+      if (message.type === 'ready') {
+        window.clearTimeout(timeout);
+        timeout = window.setTimeout(() => finish(new Error('The run took too long. Stop it and try a smaller test.')), 90_000);
+      }
       if (message.type === 'error') finish(new Error(message.message || 'The browser runtime could not run this solution.'));
       if (message.type === 'case' && message.result) {
         const caseInfo = cases.find((testCase) => testCase.id === message.result?.id);
-        if (!caseInfo) return;
+        if (!caseInfo || results.has(caseInfo.id)) {
+          finish(new Error('The browser runtime returned an unexpected test result. Retry the run.'));
+          return;
+        }
         const hasRuntimeError = message.result.exitCode !== 0;
         const expectedOutputProvided = caseInfo.expected.trim().length > 0;
         const verdict = hasRuntimeError
           ? 'error'
           : !expectedOutputProvided ? 'ran'
             : compareProgramOutput(message.result.actual, caseInfo.expected) ? 'passed' : 'failed';
-        results.push({ ...message.result, input: caseInfo.input, expected: caseInfo.expected, label: caseInfo.label, verdict });
+        results.set(caseInfo.id, { ...message.result, input: caseInfo.input, expected: caseInfo.expected, label: caseInfo.label, verdict });
       }
       if (message.type === 'complete') finish();
-    });
-    worker.addEventListener('error', (event) => finish(new Error(event.message || 'The browser runtime failed.')));
+    };
+    worker.onerror = event => finish(new Error(event.message || 'The browser runtime failed.'));
     worker.postMessage({ type: 'run', runId, language, source, cases });
   });
 }

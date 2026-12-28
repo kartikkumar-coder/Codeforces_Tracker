@@ -76,6 +76,25 @@ describe('in-site problem solver', () => {
     expect(screen.getAllByPlaceholderText('Optional expected output')[1]).toHaveValue('3\n');
   });
 
+  it('guides a boundary test without replacing existing tests or running code', async () => {
+    const run = vi.spyOn(runner, 'runLocalTests');
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    const original = screen.getByPlaceholderText('Paste custom input');
+    fireEvent.change(original, { target: { value: 'existing' } });
+    fireEvent.click(screen.getByText('Design a custom test'));
+    expect(screen.queryByRole('button', { name: 'Add blank custom test' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Test goal'), { target: { value: 'boundary' } });
+    expect(screen.getByRole('status')).toHaveTextContent('stated limit');
+    fireEvent.click(screen.getByRole('button', { name: 'Add blank custom test' }));
+    const inputs = screen.getAllByPlaceholderText('Paste custom input');
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]).toHaveValue('existing');
+    expect(inputs[1]).toHaveValue('');
+    expect(inputs[1]).toHaveFocus();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('keeps the active draft when comparing another language reference', async () => {
     renderSolve();
     await screen.findByRole('heading', { name: 'First Problem' });
@@ -137,6 +156,72 @@ describe('in-site problem solver', () => {
     const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) ?? '{}') as Record<string, string>;
     expect(drafts[JSON.stringify(['1801-A', 'cpp17'])]).toBe('int answer = 42;');
     expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(42)');
+  });
+
+  it('ignores delayed test results and progress after the solution changes', async () => {
+    let finish!: (value: runner.LocalTestResult[]) => void;
+    let progress!: (message: string) => void;
+    let signal: AbortSignal | undefined;
+    const run = vi.spyOn(runner, 'runLocalTests').mockImplementation((_language, _source, _cases, onProgress, runSignal) => {
+      progress = onProgress;
+      signal = runSignal;
+      return new Promise(resolve => { finish = resolve; });
+    });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    expect(screen.getByRole('button', { name: 'Stop run' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'python3' } });
+    expect(signal?.aborted).toBe(true);
+    expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
+    await act(async () => {
+      progress('old progress');
+      finish([{ id: 'sample-1', label: 'Old result', input: '1', expected: '2', actual: '2',
+        stderr: '', exitCode: 0, durationMs: 1, verdict: 'passed' }]);
+    });
+    expect(screen.queryByText('Old result')).not.toBeInTheDocument();
+    expect(screen.queryByText('old progress')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'cpp17' } });
+    expect(screen.queryByText('Old result')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
+    expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a run immediately and ignores its late failure', async () => {
+    let fail!: (reason: Error) => void;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(runner, 'runLocalTests').mockImplementation((_language, _source, _cases, _progress, runSignal) => {
+      signal = runSignal;
+      return new Promise((_resolve, reject) => { fail = reject; });
+    });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop run' }));
+    expect(signal?.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
+    await act(async () => { fail(new Error('old failure')); });
+    expect(screen.queryByText(/old failure/)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Run stopped');
+  });
+
+  it.each(['source', 'custom input'] as const)('cancels a run when %s changes', async (field) => {
+    let finish!: (value: runner.LocalTestResult[]) => void;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(runner, 'runLocalTests').mockImplementation((_language, _source, _cases, _progress, runSignal) => {
+      signal = runSignal;
+      return new Promise(resolve => { finish = resolve; });
+    });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    const fieldElement = field === 'source' ? screen.getByLabelText('Solution code') : screen.getAllByPlaceholderText('Paste custom input')[0]!;
+    fireEvent.change(fieldElement, { target: { value: 'changed' } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish([]); });
+    expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
+    expect(screen.getByRole('button', { name: 'Run tests' })).toBeEnabled();
   });
 
   it('passes public sample cases to the in-browser runner', async () => {

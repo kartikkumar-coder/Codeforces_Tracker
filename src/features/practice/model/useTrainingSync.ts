@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '@/shared/api/apiError';
-import { emptyTrainingState, parseTrainingState, type TrainingState } from '@/features/practice/model/trainingStore';
+import { emptyTrainingState, parseTrainingState, trainingStorageKey, type TrainingState } from '@/features/practice/model/trainingStore';
 import { trainingSyncApi, type TrainingRemote } from '@/features/practice/model/trainingSyncApi';
 import { parseGoalSettings, type GoalSettings } from '@/features/practice/model/learningGoal';
+import { syncApplyStorageReady } from '@/features/practice/model/practiceSyncApply';
 
 export interface TrainingSyncSnapshot {
   version: 1;
@@ -24,7 +25,8 @@ interface Options {
   adaptive: boolean;
   goal?: GoalSettings | null;
   paused?: boolean;
-  onApply: (snapshot: TrainingSyncSnapshot) => boolean;
+  onApply: (snapshot: TrainingSyncSnapshot, previous: TrainingSyncSnapshot) => boolean;
+  isLocalCurrent?: (snapshot: TrainingSyncSnapshot) => boolean;
 }
 
 const OFF: View = { enabled: false, status: 'off', message: null };
@@ -54,6 +56,13 @@ function readMeta(key: string): Metadata {
     || !('fingerprint' in data) || !(data.fingerprint === null || (typeof data.fingerprint === 'string'
       && /^[a-f0-9]{64}$/.test(data.fingerprint)))) throw new Error('Sync settings are unreadable.');
   return { enabled: data.enabled, revision: data.revision, fingerprint: data.fingerprint };
+}
+
+/** Restore must remain local. Unknown or unreadable sync settings fail closed. */
+export function isTrainingSyncOff(accountId: string | null, handle: string): boolean {
+  if (!accountId || !handle.trim()) return true;
+  try { return !readMeta(metaKey(accountId, handle.trim().toLowerCase())).enabled; }
+  catch { return false; }
 }
 
 // Keep only a digest in sync metadata. Journal text stays in the training store.
@@ -112,6 +121,12 @@ class SyncController {
     return !this.disposed && this.isCurrent() && generation === this.generation;
   }
 
+  private storageReady() {
+    if (syncApplyStorageReady(trainingStorageKey(this.account, this.handle))) return true;
+    this.show('error', 'Sync is paused until browser storage recovery is complete.');
+    return false;
+  }
+
   private invalidate() {
     this.generation++;
     this.abort?.abort();
@@ -141,9 +156,15 @@ class SyncController {
     return JSON.stringify(this.local()) === JSON.stringify(snapshot);
   }
 
-  private conflict(revision: number) {
+  private persistedLocalCurrent(snapshot: TrainingSyncSnapshot) {
+    if (this.current().isLocalCurrent?.(snapshot) !== false) return true;
+    this.show('error', 'Local training changed or could not be read. Reload the saved copy before syncing.');
+    return false;
+  }
+
+  private conflict(revision: number, message = 'Local and server training differ. Choose which copy to keep.') {
     this.conflictRevision = revision;
-    this.show('conflict', 'Local and server training differ. Choose which copy to keep.');
+    this.show('conflict', message);
   }
 
   enable = () => {
@@ -229,6 +250,7 @@ class SyncController {
 
   private reconcile(choice?: Choice) {
     if (!this.meta.enabled || !this.isCurrent() || this.disposed) return;
+    if (!this.storageReady()) return;
     if (this.current().paused) {
       this.show('error', 'Sync is paused until local training can be saved.');
       return;
@@ -238,12 +260,17 @@ class SyncController {
       if (!choice) this.pending = true;
       return;
     }
+    let choiceLocal: string | null = null;
+    if (choice) {
+      try { choiceLocal = JSON.stringify(this.local()); }
+      catch { this.show('error', 'Local training could not be read. Resolve browser storage before syncing.'); return; }
+    }
     const generation = this.generation;
     const controller = new AbortController();
     this.abort = controller;
     this.busy = true;
     this.show('loading');
-    void this.run(generation, controller.signal, choice).catch((error: unknown) => {
+    void this.run(generation, controller.signal, choice, choiceLocal).catch((error: unknown) => {
       if (!this.valid(generation)) return;
       if (isConflict(error)) {
         // A write lost its CAS. Fetch again before offering a choice.
@@ -268,7 +295,7 @@ class SyncController {
     });
   }
 
-  private async run(generation: number, signal: AbortSignal, choice?: Choice) {
+  private async run(generation: number, signal: AbortSignal, choice?: Choice, choiceLocal: string | null = null) {
     const remote = await trainingSyncApi.get(this.account, this.handle, signal);
     if (!this.valid(generation)) return;
     const remoteSnapshot = remote.state === null ? null : parseTrainingSyncSnapshot(remote.state);
@@ -277,16 +304,23 @@ class SyncController {
     const localHash = await fingerprint(local);
     const remoteHash = remoteSnapshot ? await fingerprint(remoteSnapshot) : null;
     if (!this.valid(generation)) return;
+    if (!this.storageReady()) return;
     if (this.current().paused) {
       this.show('error', 'Sync is paused until local training can be saved.');
       return;
     }
     if (!this.sameLocal(local)) { this.pending = true; return; }
+    if (!this.persistedLocalCurrent(local)) return;
     // A second tab may have changed opt-in or the last acknowledged revision.
     if (JSON.stringify(readMeta(this.key)) !== JSON.stringify(this.meta)) { this.storageChanged(); return; }
 
     if (choice) {
       if (remote.revision !== this.conflictRevision) { this.conflict(remote.revision); return; }
+      if (JSON.stringify(local) !== choiceLocal) {
+        this.pending = false;
+        this.conflict(remote.revision, 'Local training changed while checking the server. Choose again.');
+        return;
+      }
       if (choice === 'remote') {
         const replacement = remoteSnapshot ?? { version: 1 as const, training: emptyTrainingState(), target: null, adaptive: false, goal: null };
         const replacementHash = remoteHash ?? await fingerprint(replacement);
@@ -321,7 +355,7 @@ class SyncController {
     this.awaitingApply = {
       expected: JSON.stringify(snapshot), previous: JSON.stringify(previous), revision, fingerprint: hash,
     };
-    if (!this.current().onApply(snapshot)) {
+    if (!this.current().onApply(snapshot, previous)) {
       this.awaitingApply = null;
       throw new Error('Local training could not be saved.');
     }
@@ -332,9 +366,11 @@ class SyncController {
   }
 
   private async upload(local: TrainingSyncSnapshot, hash: string, revision: number, generation: number, signal: AbortSignal) {
+    if (!this.storageReady() || !this.persistedLocalCurrent(local)) return;
     this.show('saving');
     const result: TrainingRemote = await trainingSyncApi.put(this.account, this.handle, local, revision, signal);
     if (!this.valid(generation)) return;
+    if (!this.storageReady()) return;
     const saved = parseTrainingSyncSnapshot(result.state);
     if (!saved || result.revision <= revision) throw new Error('Invalid save response.');
     const savedHash = await fingerprint(saved);
@@ -363,6 +399,7 @@ class SyncController {
 
   deleteRemote = () => {
     if (!this.isCurrent()) return;
+    if (!this.storageReady()) return;
     this.invalidate();
     const generation = this.generation;
     const controller = new AbortController();

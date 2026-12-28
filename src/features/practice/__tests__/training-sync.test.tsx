@@ -45,7 +45,7 @@ describe('training sync', () => {
     act(() => result.current.enable());
     await waitFor(() => expect(result.current.status).toBe('conflict'));
     act(() => result.current.keepLocal());
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith(saved));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(saved, { ...snapshot, training: local }));
   });
   it('requires opt-in, retries offline without losing local data, and keeps the server on disable', async () => {
     vi.mocked(trainingSyncApi.get)
@@ -87,7 +87,7 @@ describe('training sync', () => {
     await waitFor(() => expect(result.current.status).toBe('conflict'));
     expect(trainingSyncApi.put).not.toHaveBeenCalled();
     act(() => result.current.useRemote());
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith(remote));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(remote, snapshot));
     expect(trainingSyncApi.put).not.toHaveBeenCalled();
   });
 
@@ -115,7 +115,7 @@ describe('training sync', () => {
     act(() => result.current.enable());
     await waitFor(() => expect(result.current.status).toBe('conflict'));
     act(() => result.current.keepLocal());
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith(preserved));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(preserved, snapshot));
     expect(trainingSyncApi.put).toHaveBeenCalledWith('account-a', 'tourist', snapshot, 2, expect.any(AbortSignal));
   });
 
@@ -155,6 +155,59 @@ describe('training sync', () => {
     await waitFor(() => expect(result.current.status).toBe('synced'));
     expect(trainingSyncApi.put).toHaveBeenCalledTimes(1);
     expect(trainingSyncApi.put).toHaveBeenCalledWith('account-a', 'tourist', newer, 0, expect.any(AbortSignal));
+  });
+
+  it('preserves edits made during a delayed upload and saves them against the new revision', async () => {
+    let finish!: (value: { state: TrainingSyncSnapshot; revision: number }) => void;
+    const newer = { ...snapshot, target: 1900 };
+    vi.mocked(trainingSyncApi.get).mockResolvedValueOnce({ state: null, revision: 0 })
+      .mockResolvedValue({ state: snapshot, revision: 1 });
+    vi.mocked(trainingSyncApi.put)
+      .mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockResolvedValue({ state: newer, revision: 2 });
+    const { result, rerender } = renderHook(props => useTrainingSync(props), { initialProps: initial });
+    act(() => result.current.enable());
+    await waitFor(() => expect(trainingSyncApi.put).toHaveBeenCalledTimes(1));
+    rerender({ ...initial, target: 1900 });
+    await act(async () => { finish({ state: snapshot, revision: 1 }); });
+    await waitFor(() => expect(result.current.status).toBe('synced'));
+    expect(trainingSyncApi.put).toHaveBeenCalledTimes(2);
+    expect(trainingSyncApi.put).toHaveBeenLastCalledWith('account-a', 'tourist', newer, 1, expect.any(AbortSignal));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed upload after switching profiles', async () => {
+    let finish!: (value: { state: TrainingSyncSnapshot; revision: number }) => void;
+    vi.mocked(trainingSyncApi.get).mockResolvedValue({ state: null, revision: 0 });
+    vi.mocked(trainingSyncApi.put).mockReturnValueOnce(new Promise(done => { finish = done; }));
+    const { result, rerender } = renderHook(props => useTrainingSync(props), { initialProps: initial });
+    act(() => result.current.enable());
+    await waitFor(() => expect(trainingSyncApi.put).toHaveBeenCalledTimes(1));
+    const signal = vi.mocked(trainingSyncApi.put).mock.calls[0][4];
+    rerender({ ...initial, handle: 'other' });
+    expect(signal.aborted).toBe(true);
+    await act(async () => { finish({ state: snapshot, revision: 1 }); });
+    expect(result.current.status).toBe('off');
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it.each(['useRemote', 'keepLocal'] as const)('requires a new choice if local data changes during %s', async choice => {
+    let finish!: (value: { state: TrainingSyncSnapshot; revision: number }) => void;
+    const remote = { ...snapshot, target: 2300 };
+    vi.mocked(trainingSyncApi.get).mockResolvedValueOnce({ state: remote, revision: 4 })
+      .mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockResolvedValue({ state: remote, revision: 4 });
+    const { result, rerender } = renderHook(props => useTrainingSync(props), { initialProps: initial });
+    act(() => result.current.enable());
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    act(() => result.current[choice]());
+    await waitFor(() => expect(trainingSyncApi.get).toHaveBeenCalledTimes(2));
+    rerender({ ...initial, target: 1900 });
+    await act(async () => { finish({ state: remote, revision: 4 }); });
+    await waitFor(() => expect(result.current.status).toBe('conflict'));
+    expect(result.current.message).toMatch(/Choose again/);
+    expect(onApply).not.toHaveBeenCalled();
+    expect(trainingSyncApi.put).not.toHaveBeenCalled();
   });
 
   it('deletes only after a fresh revision and retains local data', async () => {

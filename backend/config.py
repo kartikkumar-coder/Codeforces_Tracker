@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     debug: bool = False
     environment: str = "development"  # development, staging, production
 
+    # Optional address explicitly intended for public display.
+    support_public_email: str = ""
+
     # Server
     host: str = "0.0.0.0"
     port: int = 8000

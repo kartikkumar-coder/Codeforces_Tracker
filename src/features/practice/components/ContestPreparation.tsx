@@ -42,13 +42,14 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
   const heading = useRef<HTMLHeadingElement>(null);
   const active = store.sessions.find(session => session.status !== 'finished');
   const session = store.sessions.find(item => item.id === selectedId) ?? active ?? store.sessions[0];
-  const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContests(), enabled: setup });
+  const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContestCatalog(),
+    staleTime: query => query.state.data?.stale ? 0 : 5 * 60 * 1000, enabled: setup });
   const contestIds = useMemo(() => new Set(problems.filter(p => p.type === 'PROGRAMMING' && p.contestId !== undefined)
     .map(p => p.contestId!)), [problems]);
-  const options = useMemo(() => (contests.data ?? []).filter(c => c.phase === 'FINISHED' && contestIds.has(c.id)
+  const options = useMemo(() => (contests.data?.contests ?? []).filter(c => c.phase === 'FINISHED' && contestIds.has(c.id)
     && (c.name.toLowerCase().includes(search.trim().toLowerCase()) || String(c.id).includes(search.trim())))
     .sort((a, b) => b.startTimeSeconds - a.startTimeSeconds).slice(0, 80), [contests.data, contestIds, search]);
-  const chosen = (contests.data ?? []).find(c => c.id === contestId);
+  const chosen = (contests.data?.contests ?? []).find(c => c.id === contestId);
   const choices = useMemo(() => contestId === null ? [] : contestProblems(problems, contestId), [problems, contestId]);
   const accepted = useMemo(() => {
     const earliest = new Map<string, number>();
@@ -175,6 +176,8 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
       {(contests.isError || problemsFailed) && <div role="alert">Contest problems could not be loaded.{' '}
         {contests.isError && <button className={button} type="button" onClick={() => void contests.refetch()}>Retry contests</button>}
         {problemsFailed && <span>Use Retry problems above.</span>}</div>}
+      {contests.data?.stale && <p role="status">The contest list may be out of date.{' '}
+        <button className={button} type="button" onClick={() => void contests.refetch()}>Retry contests</button></p>}
       {!contests.isPending && !contests.isError && !problemsLoading && !problemsFailed && <>
         <label className="block">Past contest<select className={control + ' block w-full'} value={contestId ?? ''} onChange={e => setContestId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">Choose a contest</option>{options.map(c => <option key={c.id} value={c.id}>{c.name} · {c.id}</option>)}

@@ -92,7 +92,7 @@ export function RatingDistributionChart({
               tick={{
                 fontSize: 12,
                 fill: 'rgb(var(--muted-foreground))',
-                fontFamily: 'JetBrains Mono',
+                fontFamily: 'JetBrains Mono Variable',
               }}
               tickFormatter={formatAxisNumber}
               minTickGap={12}
@@ -104,7 +104,7 @@ export function RatingDistributionChart({
               tick={{
                 fontSize: 12,
                 fill: 'rgb(var(--muted-foreground))',
-                fontFamily: 'JetBrains Mono',
+                fontFamily: 'JetBrains Mono Variable',
               }}
               domain={[domain.min, domain.max]}
               ticks={domain.ticks}

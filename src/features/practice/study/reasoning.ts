@@ -103,7 +103,7 @@ export const STUDY_REASONING: Readonly<Record<string, StudyReasoning>> = {
       'After choosing an interval, compare the next start with its end.', 'Choose [0,2) and [2,4). They touch without overlapping and give two intervals.'),
     check('With coins {1,3,4}, does taking the largest coin first minimize the number of coins for 6?',
       'Compare 4+1+1 with two equal coins.', 'No. Largest-first uses three coins, while 3+3 uses two. The coin system needs a proof before using this rule.'),
-    check('For jobs with deadlines and rewards, why keep a min-heap of selected rewards while scanning by deadline?',
+    check('For optional unit-time jobs with nonnegative rewards and positive integer deadlines, why keep a min-heap of selected rewards while scanning by deadline?',
       'At most d unit-time jobs can finish by deadline d.', 'If the chosen set exceeds d jobs, remove its smallest reward. Keeping the larger rewards preserves feasibility and maximizes the reward among the processed jobs.'),
     check('Why can an earliest-finishing interval replace the first interval of an optimal schedule?',
       'Compare the two finishing times and the remaining intervals.', 'The earliest finish is no later than the optimal first finish. Replacing that first interval leaves all later intervals feasible. Repeat on the remaining intervals.'),

@@ -19,8 +19,21 @@ function send(type: string, payload: Record<string, unknown>) {
   self.postMessage({ type, ...payload });
 }
 
-function decodeOutput(buffer: Uint8Array): string {
-  return new TextDecoder().decode(buffer);
+// Bound browser memory and preserve UTF-8 characters split across WASI writes.
+class BoundedOutput {
+  private readonly decoder = new TextDecoder();
+  private readonly parts: string[] = [];
+  private remaining = 262144;
+  truncated = false;
+
+  write(data: Uint8Array): void {
+    const accepted = data.subarray(0, this.remaining);
+    this.remaining -= accepted.length;
+    if (accepted.length < data.length) this.truncated = true;
+    if (accepted.length) this.parts.push(this.decoder.decode(accepted, { stream: true }));
+  }
+
+  text(): string { return this.parts.join('') + this.decoder.decode(); }
 }
 
 async function runCpp(source: string, cases: RunCase[]) {
@@ -88,7 +101,7 @@ async function runCpp(source: string, cases: RunCase[]) {
   const { module, compileOutput } = await compiler.compile({
     source,
     fileName: 'main.cpp',
-    flags: ['-std=c++17', '-O2'],
+    flags: ['-std=c++17', '-O2', '-fno-exceptions'],
     extraFiles: { '/include/c++/v1/bits/stdc++.h': compatibilityHeader },
   });
   if (!module) throw new Error(compileOutput || 'The C++17 compiler could not build this solution.');
@@ -100,16 +113,18 @@ async function runCpp(source: string, cases: RunCase[]) {
     ConsoleStdout: new (write: (data: Uint8Array) => void) => unknown;
   };
 
+  send('ready', {});
   for (let index = 0; index < cases.length; index += 1) {
     const testCase = cases[index];
     const started = performance.now();
     const encodedInput = new TextEncoder().encode(testCase.input);
-    let stdout = '';
-    let stderr = '';
+    const stdout = new BoundedOutput();
+    const stderr = new BoundedOutput();
+    let runtimeError = '';
     const fds = [
       new wasiShim.OpenFile(new wasiShim.File(encodedInput)),
-      new wasiShim.ConsoleStdout((data) => { stdout += decodeOutput(data); }),
-      new wasiShim.ConsoleStdout((data) => { stderr += decodeOutput(data); }),
+      new wasiShim.ConsoleStdout((data) => stdout.write(data)),
+      new wasiShim.ConsoleStdout((data) => stderr.write(data)),
     ];
     const wasi = new wasiShim.WASI([], [], fds);
     const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
@@ -119,11 +134,15 @@ async function runCpp(source: string, cases: RunCase[]) {
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       if (typeof code === 'number') exitCode = code;
-      else stderr += error instanceof Error ? error.message : String(error);
+      else runtimeError = error instanceof Error ? error.message : String(error);
+    }
+    if (stdout.truncated || stderr.truncated) {
+      exitCode = 1;
+      runtimeError += '\nOutput exceeded the browser runner limit.';
     }
     send('case', {
       index: index + 1,
-      result: { id: testCase.id, input: testCase.input, expected: testCase.expected, actual: stdout, stderr, exitCode, durationMs: Math.round(performance.now() - started) },
+      result: { id: testCase.id, input: testCase.input, expected: testCase.expected, actual: stdout.text(), stderr: stderr.text() + runtimeError, exitCode, durationMs: Math.round(performance.now() - started) },
     });
   }
 }
@@ -136,6 +155,7 @@ async function runPython(source: string, cases: RunCase[]) {
   };
   const pyodide = await pyodideModule.loadPyodide({ indexURL: PYODIDE_BASE });
   pyodide.globals.set('_cf_source', source);
+  send('ready', {});
 
   for (let index = 0; index < cases.length; index += 1) {
     const testCase = cases[index];
@@ -143,26 +163,40 @@ async function runPython(source: string, cases: RunCase[]) {
     const started = performance.now();
     const output = await pyodide.runPythonAsync(`
 import io, sys, traceback
-_cf_old_stdin, _cf_old_stdout = sys.stdin, sys.stdout
+class _CfBuffer(io.BytesIO):
+    truncated = False
+    def write(self, data):
+        remaining = max(0, 262144 - self.tell())
+        if len(data) > remaining:
+            self.truncated = True
+        super().write(data[:remaining])
+        return len(data)
+_cf_old_stdin, _cf_old_stdout, _cf_old_stderr = sys.stdin, sys.stdout, sys.stderr
 _cf_input_stream = io.TextIOWrapper(io.BytesIO(_cf_input.encode("utf-8")), encoding="utf-8")
-_cf_stdout_bytes = io.BytesIO()
-_cf_stdout = io.TextIOWrapper(_cf_stdout_bytes, encoding="utf-8")
+_cf_stdout_bytes, _cf_stderr_bytes = _CfBuffer(), _CfBuffer()
+_cf_stdout = io.TextIOWrapper(_cf_stdout_bytes, encoding="utf-8", newline="")
+_cf_stderr = io.TextIOWrapper(_cf_stderr_bytes, encoding="utf-8", newline="")
 _cf_error = ""
-sys.stdin, sys.stdout = _cf_input_stream, _cf_stdout
+sys.stdin, sys.stdout, sys.stderr = _cf_input_stream, _cf_stdout, _cf_stderr
 try:
     exec(compile(_cf_source, "main.py", "exec"), {"__name__": "__main__"})
 except BaseException:
     _cf_error = traceback.format_exc()
 finally:
     _cf_stdout.flush()
-    sys.stdin, sys.stdout = _cf_old_stdin, _cf_old_stdout
-(_cf_stdout_bytes.getvalue().decode("utf-8", errors="replace"), _cf_error)
+    _cf_stderr.flush()
+    sys.stdin, sys.stdout, sys.stderr = _cf_old_stdin, _cf_old_stdout, _cf_old_stderr
+_cf_truncated = _cf_stdout_bytes.truncated or _cf_stderr_bytes.truncated
+if _cf_truncated:
+    _cf_error += "\\nOutput exceeded the browser runner limit."
+(_cf_stdout_bytes.getvalue().decode("utf-8", errors="replace"),
+ _cf_stderr_bytes.getvalue().decode("utf-8", errors="replace") + _cf_error, int(bool(_cf_error)))
 `);
-    const [actual, stderr] = output.toJs() as [string, string];
+    const [actual, stderr, exitCode] = output.toJs() as [string, string, number];
     output.destroy();
     send('case', {
       index: index + 1,
-      result: { id: testCase.id, input: testCase.input, expected: testCase.expected, actual, stderr, exitCode: stderr ? 1 : 0, durationMs: Math.round(performance.now() - started) },
+      result: { id: testCase.id, input: testCase.input, expected: testCase.expected, actual, stderr, exitCode, durationMs: Math.round(performance.now() - started) },
     });
   }
 }

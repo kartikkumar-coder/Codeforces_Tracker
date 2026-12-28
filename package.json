@@ -3,9 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/generate-solution-runner.mjs --check && node scripts/generate-java-runner.mjs --check && tsc -b && vite build && node scripts/generate-public-topics.mjs",
+    "generate:solution-runner": "node scripts/generate-solution-runner.mjs",
+    "generate:java-runner": "node scripts/generate-java-runner.mjs",
     "build:worker": "npm --prefix shared-types ci && npm --prefix shared-types run build && npm run build && node scripts/build-worker.mjs",
     "lint": "oxlint",
     "check:architecture": "node --test scripts/check-architecture.test.mjs && node scripts/check-architecture.mjs",
@@ -14,7 +19,12 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "test:study-references": "node scripts/test-study-references.mjs",
+    "test:study-labs": "node scripts/test-study-labs.mjs",
     "test:language-examples": "node scripts/test-language-examples.mjs",
+    "economics": "node scripts/unit-economics.mjs",
+    "test:public-topics": "node --test scripts/public-topics-config.test.mjs && python scripts/check-public-topics.py",
+    "test:operations": "node --test scripts/unit-economics.test.mjs scripts/evaluate-experiment.test.mjs",
+    "test:runners": "node --test scripts/java-runner.test.mjs scripts/solution-runner-output.test.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
   },
   "dependencies": {
@@ -23,8 +33,10 @@
     "@codemirror/lang-java": "^6.0.3",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/theme-one-dark": "^6.1.3",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@tanstack/react-query": "^5.107.1",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",
     "framer-motion": "^14.14.0",
@@ -44,19 +56,19 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-v8": "^4.1.12",
     "autoprefixer": "^10.6.2",
     "axe-core": "^4.14.1",
     "eslint": "^9.0.0",
     "eslint-plugin-react-hooks": "^5.0.0",
     "eslint-plugin-react-refresh": "^0.4.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^31.3.0",
     "oxlint": "^1.90.0",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.2",
     "vite": "^8.3.6",
-    "vitest": "^2.0.0",
+    "vitest": "^4.1.12",
     "wrangler": "4.171.0"
   }
 }

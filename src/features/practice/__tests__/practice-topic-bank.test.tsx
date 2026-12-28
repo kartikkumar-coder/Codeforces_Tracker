@@ -24,6 +24,19 @@ function accepted(p: CFProblem): CFSubmission {
 }
 
 describe('topic problem bank', () => {
+  it('labels practice in another topic and still permits credit for this topic', () => {
+    const shared = problem(19001, 1300);
+    const record = vi.fn();
+    render(<TopicProblemBank topic={dp} level="foundation" target={1300} problems={[shared]} submissions={[]}
+      queued={[]} records={[{ topicId: 'graphs', contestId: 19001, index: 'A', name: shared.name, rating: 1300 }]}
+      canSave={false} saving={false} onSave={vi.fn()} onRecord={record} reviewKeys={new Set()} onReview={vi.fn()} onLog={vi.fn()} />);
+    expect(screen.getByText(/^Rating .*Practiced in another topic$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark practiced in this browser' }));
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ contestId: 19001, index: 'A' }));
+    fireEvent.change(screen.getByLabelText('Progress'), { target: { value: 'complete' } });
+    expect(screen.getByText('No matching problems')).toBeInTheDocument();
+  });
+
   it('includes curated techniques without official tags in recommendations and progress', () => {
     const p = { ...problem(1398, 1600, []), index: 'C' };
     const s = { ...problem(339, 1700, []), index: 'D' };

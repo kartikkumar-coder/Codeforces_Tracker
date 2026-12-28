@@ -1,0 +1,169 @@
+"""Review public entry and pricing against a local build with no external requests."""
+
+import argparse
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        target = Path(self.translate_path(self.path))
+        if not target.is_file() and not (target.is_dir() and (target / "index.html").is_file()):
+            self.path = "/index.html"
+        super().do_GET()
+
+    def log_message(self, _format, *_args):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", default="dist")
+    parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
+    parser.add_argument("--screenshots", help="Optional directory for desktop and mobile screenshots")
+    args = parser.parse_args()
+    dist = Path(args.dist).resolve()
+    if not (dist / "index.html").is_file():
+        parser.error("Build the frontend first.")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=str(dist)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    writes = []
+
+    def route_request(route):
+        request = route.request
+        if not request.url.startswith(origin + "/"):
+            route.abort()
+        elif urlparse(request.url).path.startswith("/api/"):
+            if request.method != "GET":
+                writes.append(request.method + " " + urlparse(request.url).path)
+                route.abort()
+            elif urlparse(request.url).path == "/api/auth/me":
+                route.fulfill(status=401, json={"detail": "Anonymous fixture"})
+            elif urlparse(request.url).path == "/api/general/health":
+                route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
+            elif urlparse(request.url).path == "/api/general/problems":
+                route.fulfill(json={"success": True, "data": {"problems": [], "problemStatistics": []}})
+            else:
+                route.fulfill(json={"success": True, "data": []})
+        else:
+            route.continue_()
+
+    try:
+        with sync_playwright() as playwright:
+            chrome = args.chrome
+            if not chrome and os.name == "nt":
+                candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+                chrome = str(candidate) if candidate.exists() else None
+            browser = playwright.chromium.launch(headless=True, executable_path=chrome)
+            for width, height in [(1280, 900), (390, 844)]:
+                context = browser.new_context(viewport={"width": width, "height": height},
+                                              reduced_motion="reduce", service_workers="block")
+                context.route("**/*", route_request)
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(origin, wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Build a better practice routine.")).to_be_visible()
+                expect(page.get_by_role("region", name="Example learning session")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
+                first = page.get_by_role("link", name="Read the first lesson")
+                first.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", name="Worked example")).to_be_visible()
+                expect(page.get_by_text("Check your reasoning")).to_be_visible()
+                page.get_by_role("link", name="Practice Implementation").click()
+                expect(page.get_by_label("Choose a topic")).to_have_value("implementation")
+                assert page.url.endswith("/practice?topic=implementation")
+                page.goto(origin, wait_until="networkidle")
+                starter = page.get_by_role("link", name="New to competitive programming? Start here")
+                starter.focus()
+                page.keyboard.press("Enter")
+                starter_region = page.get_by_role("region", name="Start here if you’re new")
+                expect(starter_region).to_be_visible()
+                assert page.url.endswith("/topics/#start-here")
+                expect(starter_region.get_by_role("link")).to_have_count(3)
+                first_lesson = starter_region.get_by_role("link", name="Implementation")
+                first_lesson.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_visible()
+                expect(page.get_by_role("link", name="Practice Implementation")).to_have_attribute("href", "/practice?topic=implementation")
+                page.go_back(wait_until="networkidle")
+                starter_region.get_by_role("link", name="Brute force").click()
+                page.get_by_role("link", name="Practice Brute force").click()
+                expect(page.get_by_label("Choose a topic")).to_have_value("brute-force")
+                assert page.url.endswith("/practice?topic=brute-force")
+                page.goto(origin, wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Build a better practice routine.")).to_be_visible()
+                if args.screenshots:
+                    directory = Path(args.screenshots)
+                    directory.mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=str(directory / f"home-{width}.png"), full_page=True)
+                pricing = page.get_by_role("link", name="View pricing")
+                pricing.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Simple pricing")).to_be_focused()
+                assert page.url.endswith("/pricing")
+                assert page.title() == "Pricing | CF Tracker"
+                example = page.get_by_role("link", name="View example report")
+                example.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Practice report for ExampleLearner")).to_be_visible()
+                expect(page.get_by_role("listitem").filter(has_text="Recall the approach for 4A")
+                       .get_by_role("link", name="4A", exact=True)).to_have_attribute(
+                    "href", "https://codeforces.com/contest/4/problem/A")
+                page.get_by_role("link", name="Back to pricing").click()
+                expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()
+                if args.screenshots:
+                    page.screenshot(path=str(directory / f"pricing-{width}.png"), full_page=True)
+                page.get_by_role("region", name="When you need an account").get_by_role("button", name="Sign in to your account").click()
+                dialog = page.get_by_role("dialog", name="Sign in")
+                expect(dialog.get_by_label("Email")).to_be_focused()
+                dialog.get_by_role("button", name="Forgot password?").click()
+                expect(page.get_by_role("dialog", name="Reset your password")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(dialog).not_to_be_visible()
+                page.reload(wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()
+                page.get_by_role("link", name="Open free Practice").click()
+                assert page.url.endswith("/practice")
+                expect(page.get_by_role("heading", name="Practice", exact=True)).to_be_visible()
+                page.go_back(wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()
+                page.get_by_role("link", name="Back to home").click()
+                page.get_by_role("link", name="Look up a Codeforces profile").click()
+                expect(page.get_by_label("Codeforces handle")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                assert not errors, errors
+                print(f"PASS {width}x{height}: public entry, beginner path, topic handoff, keyboard pricing, recovery access, reload, Practice, history, lookup, reduced motion")
+                context.close()
+            static_context = browser.new_context(java_script_enabled=False, service_workers="block")
+            static_context.route("**/*", route_request)
+            static_page = static_context.new_page()
+            static_page.goto(origin + "/topics/#start-here", wait_until="networkidle")
+            static_page.get_by_role("region", name="Start here if you’re new").get_by_role("link", name="Implementation").click()
+            expect(static_page.get_by_role("heading", name="Worked example")).to_be_visible()
+            expect(static_page.get_by_role("link", name="Practice Implementation")).to_have_attribute("href", "/practice?topic=implementation")
+            static_context.close()
+            print("PASS generated beginner path and lesson without JavaScript")
+            browser.close()
+        assert not writes, writes
+        print("PASS no API writes; external requests blocked")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+if __name__ == "__main__":
+    main()

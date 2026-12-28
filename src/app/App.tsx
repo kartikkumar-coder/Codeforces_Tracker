@@ -1,11 +1,12 @@
 import { Suspense, lazy, useState, useCallback, useEffect, useRef } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { SciFiHeader } from '@/app/components/SciFiHeader';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { useMotionVisibility } from '@/shared/hooks/useMotionPolicy';
 import { cfApi } from '@/shared/api/api';
-import { claimLegacyTarget, practiceTargetScope, readPracticeTargets, writePracticeTargets } from '@/features/practice/model/targets';
+import { practiceTargetScope } from '@/features/practice/model/targets';
+import { usePracticeTargets } from '@/features/practice/model/usePracticeTargets';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
@@ -27,6 +28,10 @@ import { CommandPalette } from '@/app/components/CommandPalette';
 import { GlobalShortcuts } from '@/app/components/GlobalShortcuts';
 import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
 import { SearchPage } from '@/features/search/Search';
+import { PricingPage } from '@/features/public/PricingPage';
+import { DataPrivacyPage } from '@/features/public/DataPrivacyPage';
+import { SupportPage } from '@/features/public/SupportPage';
+import { PublicLink } from '@/features/public/PublicLink';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { useCacheStore } from '@/shared/state/cacheStore';
@@ -43,6 +48,8 @@ const Friends = lazy(() => import('@/features/account/Friends').then(({ Friends:
 const Settings = lazy(() => import('@/features/settings/Settings').then(({ Settings: page }) => ({ default: page })));
 const Practice = lazy(() => import('@/features/practice/Practice').then(({ Practice: page }) => ({ default: page })));
 const Solve = lazy(() => import('@/features/solve/Solve').then(({ Solve: page }) => ({ default: page })));
+const ReportOffer = lazy(() => import('@/features/billing/ReportOffer').then(({ ReportOffer: component }) => ({ default: component })));
+const PublicTopicClient = lazy(() => import('@/features/public/topics/PublicTopicClient'));
 
 
 const AUTHENTICATED_PAGES: ReadonlySet<Page> = new Set(['overview', 'solving', 'consistency', 'problems', 'contests', 'heatmap', 'friends']);
@@ -62,6 +69,9 @@ const PAGE_TITLES: Readonly<Record<Page, { readonly title: string; readonly desc
   friends: { title: 'Friends', description: 'Manage the friend list saved to your account.' },
   settings: { title: 'Settings', description: 'Account, appearance and cached data.' },
   search: { title: '', description: '' },
+  pricing: { title: '', description: '' },
+  privacy: { title: '', description: '' },
+  support: { title: '', description: '' },
 };
 
 const queryClient = new QueryClient({
@@ -80,6 +90,7 @@ function AppContent() {
   const { atmosphere, effectiveMotion } = useTheme();
   const bootstrapAccount = useAccountStore((state) => state.bootstrapAccount);
   const accountId = useAccountStore((state) => state.account?.id ?? null);
+  const accountAvailable = accountId !== null;
   const signOutAccount = useAccountStore((state) => state.signOut);
   const [currentUser, setCurrentUser] = useState<CFUser | null>(null);
   const [submissions, setSubmissions] = useState<CFSubmission[]>([]);
@@ -93,8 +104,14 @@ function AppContent() {
   const [ratingHistory, setRatingHistory] = useState<CFRatingChange[]>([]);
   const [ratingStatus, setRatingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [submissionError, setSubmissionError] = useState(false);
-  const [practiceTargets, setPracticeTargets] = useState<ReadonlyMap<string, number>>(readPracticeTargets);
-  const [contests, setContests] = useState<CFContest[]>([]);
+  const { targets: practiceTargets, error: targetStorageError, setTarget, claim: claimTarget, retry: retryTargetStorage } = usePracticeTargets();
+  const contestCatalog = useQuery({
+    queryKey: ['contest-preparation-contests'],
+    queryFn: () => cfApi.getContestCatalog(),
+    enabled: !!currentUser,
+    staleTime: query => query.state.data?.stale ? 0 : 5 * 60 * 1000,
+  });
+  const contests: CFContest[] = contestCatalog.data?.contests ?? [];
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
@@ -108,12 +125,9 @@ function AppContent() {
   const retryInFlightRef = useRef(false);
   const [friendProfileContext, setFriendProfileContext] = useState<{ ownerHandle: string; friendHandle: string } | null>(null);
 
-  useEffect(() => { writePracticeTargets(practiceTargets); }, [practiceTargets]);
   useEffect(() => {
-    if (accountId && currentUser) {
-      setPracticeTargets(current => claimLegacyTarget(current, accountId, currentUser.handle));
-    }
-  }, [accountId, currentUser]);
+    if (accountId && currentUser) claimTarget(accountId, currentUser.handle);
+  }, [accountId, currentUser, claimTarget]);
 
   const navigate = useCallback((page: Page, replace = false) => {
     setCurrentPage(page);
@@ -140,7 +154,12 @@ function AppContent() {
   }, []);
 
   const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
-  const pageTitle = activePage === 'search' ? null : PAGE_TITLES[activePage];
+  const pageTitle = activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' || activePage === 'support' ? null : PAGE_TITLES[activePage];
+
+  useEffect(() => {
+    document.title = activePage === 'support' ? 'Help and support | CF Tracker' : activePage === 'pricing' ? 'Pricing | CF Tracker' : activePage === 'privacy'
+      ? 'Data and privacy | CF Tracker' : 'CF Tracker | Codeforces Practice and Analytics';
+  }, [activePage]);
 
   const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null, knownUser?: CFUser): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
@@ -406,6 +425,30 @@ function AppContent() {
     if (isPage(page)) navigate(page);
   }, [navigate]);
 
+  const clearWorkspace = useCallback(() => {
+    loadGenerationRef.current += 1;
+    pendingRef.current = null;
+    setIsLoading(false);
+    setFriendProfileContext(null);
+    setIsSubmissionHistoryLoading(false);
+    setNextSubmissionOffset(null);
+    olderRequestRef.current = null;
+    setIsLoadingOlder(false);
+    setOlderHistoryError(null);
+    setProfileDataStale(false);
+    setCurrentUser(null);
+    setSubmissions([]);
+    setRatingHistory([]);
+    setSubmissionsAvailable(false);
+    setStats(null);
+    try {
+      localStorage.removeItem('cf-last-handle');
+      localStorage.removeItem('cf-recent-searches');
+    } catch { /* Browser storage may be unavailable. */ }
+    useCacheStore.getState().clear();
+    cfApi.clearCache();
+  }, []);
+
   const handleLogout = useCallback(() => {
     loadGenerationRef.current += 1;
     pendingRef.current = null;
@@ -416,28 +459,10 @@ function AppContent() {
       } catch (error) {
         console.warn('Sign-out request failed', error);
       }
-      loadGenerationRef.current += 1;
-      pendingRef.current = null;
-      setIsLoading(false);
-      setFriendProfileContext(null);
-      setIsSubmissionHistoryLoading(false);
-      setNextSubmissionOffset(null);
-      olderRequestRef.current = null;
-      setIsLoadingOlder(false);
-      setOlderHistoryError(null);
-      setProfileDataStale(false);
-      setCurrentUser(null);
-      setSubmissions([]);
-      setRatingHistory([]);
-      setSubmissionsAvailable(false);
-      setStats(null);
-      localStorage.removeItem('cf-last-handle');
-      localStorage.removeItem('cf-recent-searches');
-      useCacheStore.getState().clear();
-      cfApi.clearCache();
+      clearWorkspace();
       navigate('search', true);
     })();
-  }, [navigate, signOutAccount]);
+  }, [clearWorkspace, navigate, signOutAccount]);
 
   const handleClearCache = useCallback(() => {
     cfApi.clearCache();
@@ -546,19 +571,18 @@ function AppContent() {
     }
   }, [currentUser, friendProfileContext]);
 
-  // Load contests once at startup
-  useEffect(() => {
-    cfApi.getContests()
-      .then(setContests)
-      .catch(() => {});
-  }, []);
-
   // Handle logout event from keyboard shortcuts
   useEffect(() => {
     const handleLogoutEvent = () => handleLogout();
     window.addEventListener('cf-tracker:logout', handleLogoutEvent);
     return () => window.removeEventListener('cf-tracker:logout', handleLogoutEvent);
   }, [handleLogout]);
+
+  useEffect(() => {
+    const handleDeletion = () => clearWorkspace();
+    window.addEventListener('cf-tracker:account-deleted', handleDeletion);
+    return () => window.removeEventListener('cf-tracker:account-deleted', handleDeletion);
+  }, [clearWorkspace]);
 
   // Handle refresh event from keyboard shortcuts
   useEffect(() => {
@@ -619,7 +643,11 @@ function AppContent() {
         if (isDataLoading || stats === null) return familyLoadingState;
         return <Consistency stats={stats} submissions={submissions} ratingHistory={ratingHistory} />;
       case 'practice':
-        return (
+        return (<>
+          {targetStorageError && <div role="alert" className="mb-4 space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+            <p>{targetStorageError}</p>
+            <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryTargetStorage}>Retry difficulty storage</button>
+          </div>}
           <Suspense fallback={<div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Opening Practice…</div>}>
             <Practice
               key={currentUser?.handle ?? 'guest'}
@@ -628,15 +656,7 @@ function AppContent() {
               rating={currentUser?.rating ?? 0}
               selectedTarget={practiceTargets.get(practiceTargetScope(accountId, currentUser?.handle ?? ''))
                 ?? (currentUser ? practiceTargets.get(currentUser.handle) : undefined) ?? null}
-              onTargetChange={(target) => setPracticeTargets((current) => {
-                const next = new Map(current);
-                const handle = currentUser?.handle ?? '';
-                const key = practiceTargetScope(accountId, handle);
-                next.delete(handle);
-                if (target === null) next.delete(key);
-                else next.set(key, target);
-                return next;
-              })}
+              onTargetChange={target => setTarget(accountId, currentUser?.handle ?? '', target)}
               submissions={currentUser && submissionsAvailable ? submissions : null}
               submissionsLoading={isSubmissionHistoryLoading}
               onRetryHistory={() => void retrySubmissionHistory()}
@@ -645,7 +665,7 @@ function AppContent() {
               canLoadOlder={nextSubmissionOffset !== null}
             />
           </Suspense>
-        );
+        </>);
       case 'problems':
         if (!currentUser) return searchPage;
         if (submissionError) return submissionFailureState;
@@ -667,7 +687,13 @@ function AppContent() {
       case 'contests':
         if (!currentUser) return searchPage;
         if (ratingStatus === 'error') return <div role="alert">Rating history could not be loaded. <button className="underline" onClick={() => void retryRatingHistory()}>Retry</button></div>;
-        return <Contests ratingHistory={isProfileLoading || ratingStatus === 'loading' ? null : ratingHistory} contests={isProfileLoading ? null : contests} />;
+        return <>
+          {contestCatalog.isError || contestCatalog.data?.stale ? <p role="status" className="mb-4 text-sm">
+            {contestCatalog.isError ? 'Contest details could not be loaded.' : 'Contest details may be out of date.'}{' '}
+            <button type="button" className="underline" onClick={() => void contestCatalog.refetch()}>Retry contest details</button>
+          </p> : null}
+          <Contests ratingHistory={isProfileLoading || ratingStatus === 'loading' ? null : ratingHistory} contests={isProfileLoading ? null : contests} />
+        </>;
       case 'heatmap':
         if (!currentUser) return searchPage;
         if (submissionError) return submissionFailureState;
@@ -677,6 +703,13 @@ function AppContent() {
         return <Friends ownerHandle={friendProfileContext?.ownerHandle ?? currentUser.handle} onOpenProfile={handleOpenFriendProfile} />;
       case 'settings':
         return <Settings user={currentUser} onLogout={handleLogout} onClearCache={handleClearCache} />;
+      case 'pricing':
+        return <PricingPage onNavigate={handleNavigate} accountAvailable={accountAvailable} workspaceAvailable={Boolean(currentUser)}
+          offer={<Suspense fallback={null}><ReportOffer /></Suspense>} />;
+      case 'support':
+        return <SupportPage onNavigate={handleNavigate} />;
+      case 'privacy':
+        return <DataPrivacyPage onNavigate={handleNavigate} signedIn={accountAvailable} />;
       case 'search':
       default:
         return searchPage;
@@ -698,7 +731,7 @@ function AppContent() {
 
         {notice && <AppNotice tone={notice.tone} message={notice.message} onRetry={handleRetry} />}
 
-        <main className={activePage === 'search' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>
+        <main className={activePage === 'search' || activePage === 'pricing' ? 'workspace-content' : 'workspace-content workspace-content--inside'}>
           {pageTitle && activePage !== 'solve' && activePage !== 'overview' ? (
             <div className="workspace-page-heading">
               <h1 className="font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
@@ -769,18 +802,21 @@ function AppContent() {
           </ErrorBoundary>
         </main>
 
-        {!currentUser && activePage === 'search' && (
-          <footer className="border-t border-[rgb(var(--card-border))]/50 py-8 px-4 relative">
+          <footer className="border-t border-[rgb(var(--card-border))]/50 py-6 px-4 relative">
             <div className="relative mx-auto max-w-7xl text-center text-[rgb(var(--muted-foreground))]">
-              <p className="text-sm">
-                Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] hover:underline">Codeforces API</a>
-              </p>
-              <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]">
+              {!currentUser && activePage === 'search' && <p className="text-sm">
+                Data provided by <a href="https://codeforces.com/api" target="_blank" rel="noopener noreferrer" className="text-[rgb(var(--primary))] underline underline-offset-2">Codeforces API</a>
+              </p>}
+              <nav aria-label="Information" className="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-2">
+                <PublicLink href="/pricing" destination="pricing" onNavigate={handleNavigate} className="public-back-link">Pricing</PublicLink>
+                <PublicLink href="/privacy" destination="privacy" onNavigate={handleNavigate} className="public-back-link">Data and privacy</PublicLink>
+                <PublicLink href="/support" destination="support" onNavigate={handleNavigate} className="public-back-link">Help and support</PublicLink>
+              </nav>
+              {!currentUser && activePage === 'search' && <p className="text-xs mt-4 text-[rgb(var(--muted-foreground))]">
                 Press <kbd className="px-2 py-1 bg-[rgb(var(--secondary))] rounded text-[rgb(var(--foreground))] font-mono">Ctrl/⌘ + K</kbd> to focus search
-              </p>
+              </p>}
             </div>
           </footer>
-        )}
       </div>
 
       {/* Global keyboard shortcuts */}
@@ -795,6 +831,9 @@ function AppContent() {
 
 export default function App() {
   if (window.location.pathname.replace(/\/+$/, '') === '/reset-password') return <ResetPassword />;
+  if (window.location.pathname === '/topics' || window.location.pathname.startsWith('/topics/')) {
+    return <Suspense fallback={<p role="status">Opening topics…</p>}><PublicTopicClient pathname={window.location.pathname} /></Suspense>;
+  }
   return (
     <QueryClientProvider client={queryClient}>
       <KeyboardShortcutsProvider>

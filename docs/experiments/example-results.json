@@ -1,0 +1,8 @@
+{
+  "experimentId": "lesson-entry",
+  "startsAt": "2027-01-01T00:00:00Z",
+  "endsAt": "2027-01-15T00:00:00Z",
+  "asOf": "2027-01-15T00:00:00Z",
+  "control": { "assigned": 10000, "completed": 3000, "guardrailEvents": 100 },
+  "variant": { "assigned": 10000, "completed": 3500, "guardrailEvents": 100 }
+}

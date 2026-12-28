@@ -4,6 +4,7 @@ Requires Python Playwright and a Chromium executable. Run after npm run build.
 """
 
 import argparse
+import json
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +38,9 @@ def main():
     thread.start()
     origin = f"http://127.0.0.1:{server.server_port}"
     writes = []
+    problems_unavailable = False
+    study_arm = None
+    study_calls = []
     problems = [
         {"contestId": 2100 + i, "index": "A", "name": f"Exercise {rating}",
          "type": "PROGRAMMING", "rating": rating, "tags": ["implementation"]}
@@ -49,6 +53,17 @@ def main():
         if not request.url.startswith(origin + "/"):
             route.abort()
         elif url.path.startswith("/api/"):
+            if study_arm and url.path == "/api/general/practice-experiment":
+                if request.method == "GET":
+                    route.fulfill(json={"available": True, "processing": True})
+                elif request.method == "POST":
+                    payload = request.post_data_json
+                    assert set(payload) == {"token", "action", "consent"} and payload["consent"] is True
+                    study_calls.append(payload["action"])
+                    route.fulfill(status=200, json={"arm": study_arm}) if payload["action"] == "assign" else route.fulfill(status=204)
+                else:
+                    route.abort()
+                return
             if request.method != "GET":
                 writes.append(request.method + " " + url.path)
                 route.abort()
@@ -56,7 +71,10 @@ def main():
             if url.path == "/api/auth/me":
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
             elif url.path == "/api/general/problems":
-                route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
+                if problems_unavailable:
+                    route.fulfill(status=503, json={"detail": "Fixture unavailable"})
+                else:
+                    route.fulfill(json={"success": True, "data": {"problems": problems, "problemStatistics": []}})
             elif url.path == "/api/general/contests":
                 route.fulfill(json={"success": True, "data": [{"id": 2100, "name": "Fixture Round", "type": "CF",
                     "phase": "FINISHED", "frozen": False, "duration_seconds": 7200, "start_time_seconds": 1000,
@@ -85,13 +103,23 @@ def main():
                     version: 1, minutes: 60, dismissed: [], journal: [], plan: null,
                     cards: [{problem: {contestId: 2000, index: 'A', name: 'Review fixture', rating: 1200},
                       topicId: 'implementation', source: 'manual', stage: 0,
-                      dueAt: Date.now() - 1000, lastReviewedAt: null, revision: 0}]
+                      dueAt: Date.now() - 2 * 86400000, lastReviewedAt: Date.now() - 10 * 86400000, revision: 1}]
                   }));
                 })();""")
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin + "/practice", wait_until="networkidle")
+                short = page.get_by_role("region", name="Return to practice")
+                launch = short.get_by_role("button", name="Start a short session")
+                launch.focus()
+                page.keyboard.press("Enter")
+                expect(short.get_by_role("heading", name="Return to practice")).to_be_focused()
+                short.get_by_label("Review priority for this session").select_option("topic")
+                expect(short.get_by_role("link", name="2000A. Review fixture")).to_be_visible()
+                short.get_by_role("button", name="Finish short session").focus()
+                page.keyboard.press("Enter")
+                expect(launch).to_be_focused()
                 weekly = page.get_by_role("region", name="Weekly dashboard")
                 expect(weekly.get_by_text("No weekly goal set.")).to_be_visible()
                 weekly.get_by_role("link", name="Manage learning goal").focus()
@@ -192,11 +220,179 @@ def main():
                 journal.get_by_label("What will you change next time?").fill("Review the sample boundaries.")
                 journal.get_by_role("button", name="Save entry").click()
                 expect(journal.get_by_text("Review the sample boundaries.")).to_be_visible()
+                page.get_by_label("Choose a topic", exact=True).select_option("implementation")
+                page.get_by_role("button", name="Jump to recall checkpoint").focus()
+                page.keyboard.press("Enter")
+                checkpoint = page.get_by_role("region", name="Topic recall checkpoint")
+                checkpoint.get_by_role("button", name="Start checkpoint").focus()
+                page.keyboard.press("Enter")
+                for index, answer in enumerate(["n − 1", "2", "n − 1"]):
+                    expect(checkpoint.get_by_role("heading", name=f"Question {index + 1} of 3")).to_be_focused()
+                    checkpoint.get_by_role("radio", name=answer, exact=True).check()
+                    checkpoint.get_by_role("button", name="Check answer").focus()
+                    page.keyboard.press("Enter")
+                    expect(checkpoint.get_by_text("Correct.", exact=False)).to_be_visible()
+                    checkpoint.get_by_role("button", name="Finish checkpoint" if index == 2 else "Next question").click()
+                expect(checkpoint.get_by_role("heading", name="Checkpoint result · 3 of 3 correct")).to_be_focused()
+                checkpoint.get_by_role("button", name="Try again").click()
+                for index, answer in enumerate(["n", "2", "n − 1"]):
+                    checkpoint.get_by_role("radio", name=answer, exact=True).check()
+                    checkpoint.get_by_role("button", name="Check answer").click()
+                    checkpoint.get_by_role("button", name="Finish checkpoint" if index == 2 else "Next question").click()
+                expect(checkpoint.get_by_role("heading", name="Checkpoint result · 2 of 3 correct")).to_be_visible()
+                revisit = page.get_by_role("region", name="Recall to revisit")
+                expect(revisit.get_by_text("Implementation · Review missed ideas")).to_be_visible()
+                page.reload(wait_until="networkidle")
+                expect(revisit.get_by_text("Implementation · Review missed ideas")).to_be_visible()
+                # Simulate an existing v1 browser record and verify a due repeat uses the alternate form.
+                page.evaluate("""() => {
+                  const key = Object.keys(localStorage).find(k => k.endsWith(':checkpoint-v2:implementation'));
+                  if (!key) throw new Error('Missing checkpoint fixture');
+                  const oldKey = key.replace(':checkpoint-v2:', ':checkpoint-v1:');
+                  const at = Date.now() - 86400001;
+                  localStorage.removeItem(key);
+                  localStorage.setItem(oldKey, JSON.stringify({version: 1, lastAttemptAt: at,
+                    lastCorrect: 3, firstPassAt: at, lastRecallAt: null}));
+                }""")
+                page.reload(wait_until="networkidle")
+                expect(revisit.get_by_text("Implementation · Repeat check due")).to_be_visible()
+                revisit.get_by_role("button", name="Open Implementation").click()
+                page.get_by_role("button", name="Jump to recall checkpoint").click()
+                checkpoint.get_by_role("button", name="Take checkpoint again").click()
+                expect(checkpoint.get_by_text("Spaced retrieval · alternate question set")).to_be_visible()
+                for index, answer in enumerate(["7", "0", "Remove, then insert"]):
+                    checkpoint.get_by_role("radio", name=answer, exact=True).check()
+                    checkpoint.get_by_role("button", name="Check answer").click()
+                    checkpoint.get_by_role("button", name="Finish checkpoint" if index == 2 else "Next question").click()
+                expect(checkpoint.get_by_role("heading", name="Checkpoint result · 3 of 3 correct")).to_be_visible()
+                assert page.evaluate("""() => {
+                  const key = Object.keys(localStorage).find(k => k.endsWith(':checkpoint-v2:implementation'));
+                  const data = JSON.parse(localStorage.getItem(key));
+                  return data.anchorVariant === 'B' && data.lastRecallAt !== null && data.legacy &&
+                    !!localStorage.getItem(key.replace(':checkpoint-v2:', ':checkpoint-v1:'));
+                }""")
+                page.get_by_text("Goals, insights and tools").click()
+                backup = page.get_by_role("region", name="Local training backup")
+                fixture = {
+                    "format": "cf-tracker-practice-training", "version": 1, "exportedAt": 1700000000000,
+                    "profile": {"accountId": None, "handle": ""},
+                    "training": {"cards": [], "plan": None, "journal": [{
+                        "id": "backup-fixture", "topicId": "implementation", "category": "Edge case",
+                        "note": "Verify backup fixture", "resolved": False,
+                        "createdAt": 1700000000000, "updatedAt": 1700000000000,
+                    }]},
+                }
+                file_input = backup.get_by_label("Choose a training backup to preview")
+                file_input.focus()
+                file_input.set_input_files({"name": "backup.json", "mimeType": "application/json",
+                                            "buffer": json.dumps(fixture).encode()})
+                expect(backup.get_by_role("heading", name="Backup preview")).to_be_focused()
+                expect(backup.get_by_text("Journal entries to add · 1")).to_be_visible()
+                expect(journal.get_by_text("Verify backup fixture")).not_to_be_visible()
+                backup.get_by_role("button", name="Confirm local merge").focus()
+                page.keyboard.press("Enter")
+                expect(backup.get_by_role("status")).to_contain_text("merged locally")
+                page.reload(wait_until="networkidle")
+                page.get_by_text("Goals, insights and tools").click()
+                expect(journal.get_by_text("Verify backup fixture")).to_be_visible()
+                opportunities = page.get_by_role("region", name="Competition opportunities")
+                opportunities.get_by_text("Back up or restore opportunity plans").click()
+                opportunity_fixture = {
+                    "format": "cf-tracker-opportunities", "version": 1, "exportedAt": 1700000000000,
+                    "profile": {"accountId": None, "handle": ""}, "store": {"version": 1, "opportunities": [{
+                        "id": "fixture-event", "revision": 0, "title": "Fixture hackathon",
+                        "url": "https://devpost.com/hackathons/fixture", "deadline": "2028-02-29",
+                        "topicId": "implementation", "steps": ["submission"],
+                        "receipt": {"currency": "USD", "minorUnits": 1234},
+                    }]},
+                }
+                opportunities.get_by_label("Choose an opportunity backup to preview").set_input_files({
+                    "name": "opportunities.json", "mimeType": "application/json",
+                    "buffer": json.dumps(opportunity_fixture).encode(),
+                })
+                expect(opportunities.get_by_role("heading", name="Opportunity backup preview")).to_be_focused()
+                expect(opportunities.get_by_text("Plans to add · 1")).to_be_visible()
+                opportunities.get_by_role("button", name="Confirm local merge").focus()
+                page.keyboard.press("Enter")
+                expect(opportunities.get_by_text("USD 12.34", exact=False)).to_be_visible()
+                page.reload(wait_until="networkidle")
+                page.get_by_text("Goals, insights and tools").click()
+                expect(opportunities.get_by_role("heading", name="Fixture hackathon")).to_be_visible()
+                page.get_by_label("Choose a topic", exact=True).select_option("implementation")
+                mark = page.get_by_role("button", name="Mark practiced in this browser").first
+                mark.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_role("heading", name="Practice this topic")).to_be_focused()
+                expect(page.get_by_text("marked practiced in this browser.", exact=False)).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, reload, focus, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, practiced focus, reload, reduced motion, width")
                 context.close()
+            problems_unavailable = True
+            context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce", service_workers="block")
+            context.route("**/*", route_request)
+            page = context.new_page()
+            page.goto(origin + "/practice", wait_until="domcontentloaded")
+            retry = page.get_by_role("button", name="Retry problems")
+            expect(retry).to_be_visible(timeout=30000)
+            page.get_by_role("button", name="Start lesson-only session").focus()
+            page.keyboard.press("Enter")
+            page.get_by_role("button", name="Mark study task done").click()
+            problems_unavailable = False
+            retry.click()
+            review = page.get_by_role("button", name="Review plan options")
+            expect(review).to_be_visible(timeout=30000)
+            review.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("heading", name="Today’s training plan")).to_be_focused()
+            plan = page.get_by_role("region", name="Today’s training plan")
+            plan.get_by_role("button", name="Rebuild today’s plan").click()
+            plan.get_by_role("button", name="Cancel").click()
+            expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
+            plan.get_by_role("button", name="Rebuild today’s plan").click()
+            plan.get_by_role("button", name="Confirm rebuild").click()
+            expect(plan.get_by_role("link", name="2101A. Exercise 900")).to_be_visible()
+            page.get_by_role("button", name="Mark study task done").click()
+            expect(page.get_by_role("link", name="Continue solving")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            context.close()
+            print("PASS offline lesson, retry, explicit rebuild and keyboard focus")
+            for study_arm in ("control", "variant"):
+                study_calls.clear()
+                context = browser.new_context(viewport={"width": 390, "height": 844},
+                                              reduced_motion="reduce", service_workers="block")
+                context.route("**/*", route_request)
+                page = context.new_page()
+                page.goto(origin + "/practice", wait_until="networkidle")
+                join = page.get_by_role("button", name="Agree and join the study")
+                expect(join).to_be_visible(timeout=30000)
+                assert not study_calls
+                join.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_text("Study joined.")).to_be_visible()
+                steps = page.get_by_role("list", name="Session steps")
+                if study_arm == "variant":
+                    expect(steps).to_be_visible()
+                else:
+                    expect(steps).to_have_count(0)
+                page.get_by_role("button", name="Report confusing guidance").click()
+                expect(page.get_by_role("button", name="Confusing guidance reported")).to_be_disabled()
+                home = page.get_by_role("region", name="Start today’s session")
+                home.get_by_role("button", name="Start today’s plan").click()
+                page.get_by_role("button", name="Mark study task done").click()
+                for _ in range(5):
+                    if page.get_by_role("heading", name="Today’s session is complete").is_visible():
+                        break
+                    page.get_by_role("button", name="Mark practice task done").click()
+                expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
+                page.get_by_role("button", name="Withdraw from study").click()
+                expect(page.get_by_role("region", name="Optional Practice study")).to_have_count(0)
+                assert study_calls == ["assign", "confusing", "completed", "revoke"], study_calls
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                context.close()
+                print(f"PASS {study_arm} study consent, keyboard, completion, withdrawal and reduced motion")
+            study_arm = None
             browser.close()
         assert not writes, writes
         print("PASS no API writes")

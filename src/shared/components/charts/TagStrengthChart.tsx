@@ -24,12 +24,12 @@ const MUTED_COLOR = 'rgb(var(--muted-foreground))';
 const AXIS_LABEL = {
   fill: 'rgb(var(--muted-foreground))',
   fontSize: 11,
-  fontFamily: 'JetBrains Mono',
+  fontFamily: 'JetBrains Mono Variable',
 } as const;
 const REFERENCE_LABEL = {
   fill: 'rgb(var(--muted-foreground))',
   fontSize: 10,
-  fontFamily: 'JetBrains Mono',
+  fontFamily: 'JetBrains Mono Variable',
 } as const;
 
 export interface TagStrengthPoint {
@@ -135,7 +135,7 @@ export function TagStrengthChart({
                 tick={{
                   fontSize: 11,
                   fill: 'rgb(var(--muted-foreground))',
-                  fontFamily: 'JetBrains Mono',
+                  fontFamily: 'JetBrains Mono Variable',
                 }}
                 label={{ value: 'Solve rate', position: 'insideBottom', offset: -16, ...AXIS_LABEL }}
               />
@@ -147,7 +147,7 @@ export function TagStrengthChart({
                 tick={{
                   fontSize: 11,
                   fill: 'rgb(var(--muted-foreground))',
-                  fontFamily: 'JetBrains Mono',
+                  fontFamily: 'JetBrains Mono Variable',
                 }}
                 tickFormatter={formatAxisNumber}
                 width={48}

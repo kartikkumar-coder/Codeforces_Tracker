@@ -8,15 +8,22 @@ function warnBeforeDiscardingUnsaved(event: BeforeUnloadEvent): void {
   event.returnValue = '';
 }
 
-export function readLocalRecord(key: string): Record<string, unknown> {
+export function readLocalRecordStatus(key: string): { value: Record<string, unknown>; readable: boolean } {
   const unsaved = pending.get(key);
-  if (unsaved) return { ...unsaved };
+  if (unsaved) return { value: { ...unsaved }, readable: true };
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? '{}');
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return { value: value as Record<string, unknown>, readable: true };
+    }
   } catch {
-    return {};
+    // A failed read must remain distinguishable from a missing record.
   }
+  return { value: {}, readable: false };
+}
+
+export function readLocalRecord(key: string): Record<string, unknown> {
+  return readLocalRecordStatus(key).value;
 }
 
 export function writeLocalRecord(key: string, value: Record<string, unknown>): void {

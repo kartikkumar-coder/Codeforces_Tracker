@@ -7,6 +7,7 @@ import { useDebounce } from '@/shared/hooks/useDebounce';
 import { cfApi } from '@/shared/api/api';
 import { toApiError } from '@/shared/api/apiError';
 import type { CFUser } from '@/shared/types';
+import { PublicLanding } from '@/features/public/PublicLanding';
 
 type SearchOutcome =
   | { status: 'found'; user: CFUser }
@@ -127,7 +128,9 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
   };
 
   return (
-    <div className="profile-discovery">
+    <>
+    <PublicLanding onNavigate={onNavigate} />
+    <div id="profile-discovery" tabIndex={-1} className="profile-discovery public-discovery">
       <div className="grid gap-6">
         <section aria-labelledby="profile-search-title" className="profile-hero min-w-0 rounded-3xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-8 lg:p-10">
           <div className="profile-hero-art" aria-hidden="true">
@@ -150,9 +153,9 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
               <circle cx="321" cy="61" r="8" fill="#8069e8" stroke="#ddd5ff" strokeWidth="3" />
             </svg>
           </div>
-          <h1 id="profile-search-title" className="profile-hero-title font-display max-w-[19ch] text-balance text-4xl font-semibold leading-[1.05] tracking-tight text-[rgb(var(--foreground))] sm:text-5xl">
+          <h2 id="profile-search-title" className="profile-hero-title font-display max-w-[19ch] text-balance text-4xl font-semibold leading-[1.05] tracking-tight text-[rgb(var(--foreground))] sm:text-5xl">
             Track a Codeforces profile
-          </h1>
+          </h2>
           <p className="mt-4 max-w-md text-pretty text-base leading-relaxed text-[rgb(var(--muted-foreground))]">
             Look up rating history, contest results, and problem-solving activity by handle.
           </p>
@@ -300,5 +303,6 @@ export function SearchPage({ onUserFound, onNavigate, onBackendUnavailable }: Se
         </aside>
       </div>
     </div>
+    </>
   );
 }

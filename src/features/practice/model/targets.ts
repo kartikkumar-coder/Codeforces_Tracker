@@ -34,3 +34,31 @@ export function writePracticeTargets(targets: ReadonlyMap<string, number>): void
     // The selected target remains available for this session.
   }
 }
+
+/** Read without silently replacing an unreadable or malformed saved map. */
+export function readTargetStorage(): ReadonlyMap<string, number> | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const targets = new Map<string, number>();
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || entry[0].length > 100
+        || typeof entry[1] !== 'number' || !Number.isSafeInteger(entry[1]) || entry[1] < 800 || entry[1] > 10000
+        || targets.has(entry[0])) return null;
+      targets.set(entry[0], entry[1]);
+    }
+    return targets;
+  } catch { return null; }
+}
+
+export const PRACTICE_TARGET_STORAGE_KEY = STORAGE_KEY;
+
+/** Write only after a successful read and report any storage failure. */
+export function saveTargetStorage(targets: ReadonlyMap<string, number>): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...targets]));
+    return true;
+  } catch { return false; }
+}

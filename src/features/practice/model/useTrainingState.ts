@@ -23,9 +23,13 @@ export function useTrainingState(key: string) {
     setSnapshot(next);
   }, []);
 
-  const update = useCallback((change: Change) => {
+  const update = useCallback((change: Change, requireClean = false) => {
     const previous = current.current;
     const latest = previous.dirty ? previous : load(key);
+    if (requireClean && (previous.dirty || previous.error || latest.error)) {
+      if (latest.error && !previous.dirty) publish({ ...previous, error: latest.error });
+      return false;
+    }
     const base = latest.error ? previous.state : latest.state;
     const state = change(base);
     if (state === base) {
@@ -42,6 +46,10 @@ export function useTrainingState(key: string) {
       publish({ state, error: null, dirty: false, baseline: JSON.stringify(state) });
       return true;
     } catch {
+      if (requireClean) {
+        publish({ ...latest, error: 'The local merge could not be saved. No training changes were applied.' });
+        return false;
+      }
       publish({ ...latest, state, dirty: true, error: 'Changes could not be saved to this browser. They remain in this session.' });
       return false;
     }

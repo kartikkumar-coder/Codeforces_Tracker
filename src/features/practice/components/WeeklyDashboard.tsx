@@ -47,7 +47,8 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
   const { store, error } = useContestStore(contestStorageKey(accountId, handle));
   const [now, setNow] = useState(Date.now);
   const heading = useRef<HTMLHeadingElement>(null);
-  const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContests() });
+  const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContestCatalog(),
+    staleTime: query => query.state.data?.stale ? 0 : 5 * 60 * 1000 });
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     const onVisible = () => { if (!document.hidden) setNow(Date.now()); };
@@ -61,7 +62,7 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
       window.removeEventListener('hashchange', focus);
     };
   }, []);
-  const view = weeklyDashboard({ now, training, sessions: store.sessions, submissions: submissions ?? [], contests: contests.data ?? [] });
+  const view = weeklyDashboard({ now, training, sessions: store.sessions, submissions: submissions ?? [], contests: contests.data?.contests ?? [] });
   const goalLabel = goal?.kind === 'rating' ? `${goal.rating} rating` : goal?.kind === 'topic'
     ? PRACTICE_TOPICS.find(t => t.id === goal.topicId)?.title ?? 'Topic goal' : null;
   const partial = historyQuality !== 'complete';
@@ -110,12 +111,15 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
         {error ? <p>Saved contest plans could not be read.</p> : view.plans.length ? <ul>
           {view.plans.map(s => <li key={s.id}>{s.name} · {s.status}</li>)}
         </ul> : <p>No active local contest session.</p>}
+        {contests.data?.stale && <p role="status">The contest schedule may be out of date.{' '}
+          <button type="button" className={link} onClick={() => void contests.refetch()}>Retry schedule</button></p>}
         {contests.isPending ? <p>Loading upcoming contests…</p> : contests.isError ? <p role="status">Upcoming contests unavailable.{' '}
           <button type="button" className={link} onClick={() => void contests.refetch()}>Retry</button></p> :
           view.upcoming.length ? <ul className="space-y-1 text-sm" aria-label="Upcoming contests this week">
             {view.upcoming.slice(0, 5).map(c => <li key={c.id}>{c.name} · {dateTime(c.startTimeSeconds * 1000)}</li>)}
-          </ul> : <p>No listed upcoming contests this week.</p>}
+          </ul> : <p>{contests.data?.stale ? 'No upcoming contests in the cached schedule.' : 'No listed upcoming contests this week.'}</p>}
         <a className={link} href="#contest-preparation-title" onClick={event => revealSection(event, 'contest-preparation-title')}>Open contest preparation</a>
+        <a className={link + ' block'} href="#opportunity-planner-title" onClick={event => revealSection(event, 'opportunity-planner-title')}>Plan a competition opportunity</a>
       </div>
     </div>
     {accountId && <p><a className={link} href="/settings">Configure optional weekly practice reminders in notification settings</a></p>}

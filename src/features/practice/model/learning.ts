@@ -41,44 +41,64 @@ export function learningStorageKey(accountId: string | null, handle: string): st
   return 'cf-tracker-learning-v1:' + encodeURIComponent(accountId ?? 'guest') + ':' + encodeURIComponent(handle.toLowerCase());
 }
 
+function parseLearningPreferences(value: unknown): LearningPreferences | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const data = value as Record<string, unknown>;
+  const known = new Set(PRACTICE_TOPICS.map(topic => topic.id));
+  const ids = (items: unknown): string[] => Array.isArray(items)
+    ? [...new Set(items.filter((id): id is string => typeof id === 'string' && known.has(id)))] : [];
+  const practiced = Array.isArray(data.practiced) ? data.practiced.flatMap((item: unknown): PracticeRecord[] => {
+    if (typeof item !== 'object' || item === null) return [];
+    const record = item as Record<string, unknown>;
+    if (typeof record.topicId !== 'string' || !known.has(record.topicId)
+      || typeof record.contestId !== 'number' || !Number.isSafeInteger(record.contestId) || record.contestId <= 0
+      || typeof record.index !== 'string' || !/^[A-Z][0-9]{0,2}$/.test(record.index)
+      || typeof record.name !== 'string' || typeof record.rating !== 'number' || !Number.isFinite(record.rating)) return [];
+    return [{ topicId: record.topicId, contestId: record.contestId, index: record.index, name: record.name, rating: record.rating }];
+  }) : [];
+  return {
+    selectedTopic: typeof data.selectedTopic === 'string' && known.has(data.selectedTopic) ? data.selectedTopic : null,
+    read: ids(data.read),
+    skipped: ids(data.skipped),
+    practiced,
+    studied: Array.isArray(data.studied) ? [...new Set(data.studied.filter((key): key is string =>
+      typeof key === 'string' && [...known].some(id => MASTERY_LEVELS.some(level => key === studyKey(id, level.id))))) ] : [],
+  };
+}
+
 export function readLearningPreferences(key: string): LearningPreferences {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return EMPTY_LEARNING_PREFERENCES;
-    const value: unknown = JSON.parse(raw);
-    if (typeof value !== 'object' || value === null) return EMPTY_LEARNING_PREFERENCES;
-    const data = value as Record<string, unknown>;
-    const known = new Set(PRACTICE_TOPICS.map(topic => topic.id));
-    const ids = (items: unknown): string[] => Array.isArray(items)
-      ? [...new Set(items.filter((id): id is string => typeof id === 'string' && known.has(id)))] : [];
-    const practiced = Array.isArray(data.practiced) ? data.practiced.flatMap((item: unknown): PracticeRecord[] => {
-      if (typeof item !== 'object' || item === null) return [];
-      const record = item as Record<string, unknown>;
-      if (typeof record.topicId !== 'string' || !known.has(record.topicId)
-        || typeof record.contestId !== 'number' || !Number.isSafeInteger(record.contestId) || record.contestId <= 0
-        || typeof record.index !== 'string' || !/^[A-Z][0-9]{0,2}$/.test(record.index)
-        || typeof record.name !== 'string' || typeof record.rating !== 'number' || !Number.isFinite(record.rating)) return [];
-      return [{ topicId: record.topicId, contestId: record.contestId, index: record.index, name: record.name, rating: record.rating }];
-    }) : [];
-    return {
-      selectedTopic: typeof data.selectedTopic === 'string' && known.has(data.selectedTopic) ? data.selectedTopic : null,
-      read: ids(data.read),
-      skipped: ids(data.skipped),
-      practiced,
-      studied: Array.isArray(data.studied) ? [...new Set(data.studied.filter((key): key is string =>
-        typeof key === 'string' && [...known].some(id => MASTERY_LEVELS.some(level => key === studyKey(id, level.id))))) ] : [],
-    };
-  } catch {
-    return EMPTY_LEARNING_PREFERENCES;
-  }
+    return raw ? parseLearningPreferences(JSON.parse(raw) as unknown) ?? EMPTY_LEARNING_PREFERENCES : EMPTY_LEARNING_PREFERENCES;
+  } catch { return EMPTY_LEARNING_PREFERENCES; }
 }
 
-export function writeLearningPreferences(key: string, value: LearningPreferences): void {
+/** Fail closed before modifying a saved record that cannot be safely decoded. */
+export function readLearningPreferencesForUpdate(key: string): LearningPreferences | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return { ...EMPTY_LEARNING_PREFERENCES };
+    const data: unknown = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const record = data as Record<string, unknown>;
+    if (Object.keys(record).some(key => !['selectedTopic', 'read', 'skipped', 'practiced', 'studied'].includes(key))) return null;
+    const parsed = parseLearningPreferences(data);
+    if (!parsed || record.selectedTopic !== parsed.selectedTopic
+      || !Array.isArray(record.read) || record.read.length !== parsed.read.length
+      || !Array.isArray(record.skipped) || record.skipped.length !== parsed.skipped.length
+      || !Array.isArray(record.practiced) || record.practiced.length !== parsed.practiced.length
+      || (record.studied !== undefined && (!Array.isArray(record.studied) || record.studied.length !== parsed.studied?.length))
+      || record.practiced.some(item => Object.keys(item as object).some(key =>
+        !['topicId', 'contestId', 'index', 'name', 'rating'].includes(key)))) return null;
+    return parsed;
+  } catch { return null; }
+}
+
+export function writeLearningPreferences(key: string, value: LearningPreferences): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // The path remains usable in memory if browser storage is unavailable.
-  }
+    return true;
+  } catch { return false; }
 }
 
 /** Copy guest records into a profile without discarding either set of records. */
@@ -189,17 +209,19 @@ export function getLearningProblems(
   customTarget = false,
   fullBand = false,
 ): LearningProblem[] {
-  const solved = new Set<string>();
+  const completed = new Set<string>();
   const attempted = new Set<string>();
   for (const submission of submissions) {
     const key = identity(submission.contestId ?? submission.problem.contestId, submission.problem.index);
     if (!key) continue;
     attempted.add(key);
-    if (submission.verdict === 'OK') solved.add(key);
+    if (submission.verdict === 'OK') completed.add(key);
   }
   const saved = new Set(queued.map(problem => identity(problem.contestId, problem.index)));
+  // A problem practiced in any topic is already familiar. Keep mastery credit
+  // topic-specific, but avoid recommending it again as fresh practice.
   for (const record of records) {
-    if (record.topicId === topic.id) solved.add(identity(record.contestId, record.index));
+    if (Number.isFinite(record.rating)) completed.add(identity(record.contestId, record.index));
   }
   const candidates = new Map<string, LearningProblem['problem']>();
   const center = topicTarget(topic, target, customTarget);
@@ -209,7 +231,7 @@ export function getLearningProblems(
       || problem.rating < floor || (!fullBand && problem.rating > center + 300)
       || !matchesTopic(problem, topic)) continue;
     const key = identity(problem.contestId, problem.index);
-    if (key && !solved.has(key)) candidates.set(key, { ...problem, contestId: problem.contestId, rating: problem.rating });
+    if (key && !completed.has(key)) candidates.set(key, { ...problem, contestId: problem.contestId, rating: problem.rating });
   }
   const result: LearningProblem[] = [];
   const used = new Set<string>();
@@ -243,7 +265,7 @@ export function getLearningProblems(
   return result;
 }
 
-export type TopicProblemStatus = 'solved' | 'practiced' | 'saved' | 'attempted' | 'unmarked';
+export type TopicProblemStatus = 'solved' | 'practiced' | 'practiced-elsewhere' | 'saved' | 'attempted' | 'unmarked';
 
 export interface TopicBankProblem {
   problem: LearningProblem['problem'];
@@ -271,9 +293,12 @@ export function getTopicProblemBank(
     if (key && statuses.get(key) !== 'solved') statuses.set(key, 'saved');
   }
   for (const record of records) {
-    if (record.topicId !== topic.id) continue;
     const key = identity(record.contestId, record.index);
-    if (key && statuses.get(key) !== 'solved') statuses.set(key, 'practiced');
+    if (!key || !Number.isFinite(record.rating)) continue;
+    const status = statuses.get(key);
+    if (status === 'solved' || status === 'practiced') continue;
+    if (record.topicId === topic.id) statuses.set(key, 'practiced');
+    else if (status === undefined || status === 'attempted') statuses.set(key, 'practiced-elsewhere');
   }
   const unique = new Map<string, TopicBankProblem>();
   for (const problem of problems) {

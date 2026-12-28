@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
 import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
+import { OpportunityPlanner } from '@/features/practice/components/OpportunityPlanner';
 import { ProgressInsightsPanel } from '@/features/practice/components/ProgressInsights';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
@@ -7,6 +9,11 @@ import { TopicProblemBank } from '@/features/practice/components/TopicProblemBan
 import { TopicMasteryPanel } from '@/features/practice/components/TopicMasteryPanel';
 import { TrainingDashboard } from '@/features/practice/components/TrainingDashboard';
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
+import { ReturnPracticePanel } from '@/features/practice/components/ReturnPracticePanel';
+import { FirstSessionMeasurement } from '@/features/practice/components/FirstSessionMeasurement';
+import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSessionMeasurement';
+import { PracticeExperiment } from '@/features/practice/components/PracticeExperiment';
+import { usePracticeExperiment } from '@/features/practice/model/usePracticeExperiment';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
@@ -14,27 +21,36 @@ import { createReview, gradeReview, reviewKey, updateReviewSchedule, type Review
 import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
+import { useLearningPreferences } from '@/features/practice/model/useLearningPreferences';
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
-import { useTrainingSync } from '@/features/practice/model/useTrainingSync';
+import { isTrainingSyncOff, useTrainingSync } from '@/features/practice/model/useTrainingSync';
 import { TrainingSyncPanel } from '@/features/practice/components/TrainingSyncPanel';
+import { TrainingBackupPanel } from '@/features/practice/components/TrainingBackupPanel';
+import { normalizeBackupProfile, parseTrainingBackup, previewTrainingBackup, type TrainingBackup } from '@/features/practice/model/trainingBackup';
 import { GoalPathPanel } from '@/features/practice/components/GoalPathPanel';
 import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoal';
 import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
 import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
+import {
+  applyPracticeSync, hasSyncApplyJournal, isPracticeSyncLocalCurrent, onSyncApplyRecovery, recoverSyncApply, syncApplyJournalKey,
+} from '@/features/practice/model/practiceSyncApply';
+import { notifyPracticeTargetsChanged } from '@/features/practice/model/usePracticeTargets';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { clearReflectionHandoff, readReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
+import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
   chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, matchesTopic, mergeLearningPreferences,
-  readLearningPreferences, topicTarget, writeLearningPreferences,
-  type LearningPreferences, type TopicProgress,
+  readLearningPreferences, topicTarget,
+  type TopicProgress,
 } from '@/features/practice/model/learning';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeLearningPathProps {
+  initialTopic?: string | null;
   accountId: string | null;
   handle: string;
   hasProfile: boolean;
@@ -56,6 +72,7 @@ interface PracticeLearningPathProps {
 }
 
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
+const CheckpointReviewQueue = lazy(() => import('@/features/practice/components/CheckpointReviewQueue'));
 
 function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
   topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
@@ -113,19 +130,44 @@ function journalId(): string {
 
 export function PracticeLearningPath(props: PracticeLearningPathProps) {
   const key = learningStorageKey(props.accountId, props.handle);
-  return <LearningPath key={key} storageKey={key} {...props} />;
+  return <SyncRecoveryBoundary key={key} storageKey={key} {...props} />;
+}
+
+function SyncRecoveryBoundary(props: PracticeLearningPathProps & { storageKey: string }) {
+  const trainingKey = trainingStorageKey(props.accountId, props.handle);
+  const [blocked, setBlocked] = useState(() => hasSyncApplyJournal(trainingKey));
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  useEffect(() => {
+    const check = () => setBlocked(hasSyncApplyJournal(trainingKey));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === syncApplyJournalKey(trainingKey)) check();
+    };
+    const unsubscribe = onSyncApplyRecovery(check);
+    window.addEventListener('storage', onStorage);
+    return () => { unsubscribe(); window.removeEventListener('storage', onStorage); };
+  }, [trainingKey]);
+  if (blocked) return <section role="alert" className="space-y-3 rounded-xl border p-4">
+    <h2 className="font-semibold">Practice storage recovery required</h2>
+    <p>A previous sync stopped while applying data to this browser. Recover the previous local copy before syncing again.</p>
+    <button type="button" className="underline" onClick={() => {
+      if (recoverSyncApply(trainingKey)) { setBlocked(false); setRecoveryFailed(false); }
+      else setRecoveryFailed(true);
+    }}>Recover local copy</button>
+    {recoveryFailed && <p>Recovery could not finish safely. Close other Practice tabs and retry after 30 seconds. If it persists, contact support.</p>}
+    <a className="underline" href="/support">Get help with storage recovery</a>
+  </section>;
+  return <LearningPath {...props} />;
 }
 
 function LearningPath({
-  storageKey, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
+  storageKey, initialTopic = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
-  const [preferences, setPreferences] = useState<LearningPreferences>(() => readLearningPreferences(storageKey));
+  const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
   const trainingKey = trainingStorageKey(accountId, handle);
   const training = useTrainingState(trainingKey);
-  const goals = useLearningGoal(trainingKey + ':goals-v1');
-  const setGoal = goals.setGoal;
   const updateTraining = training.update;
+  const goals = useLearningGoal(trainingKey + ':goals-v1');
   const [now, setNow] = useState(() => Date.now());
   const [initialDraft] = useState(() => readJournalDraft(trainingKey));
   const [draft, setDraft] = useState<MistakeEntry | null>(initialDraft?.entry ?? null);
@@ -134,19 +176,44 @@ function LearningPath({
   const adaptivePreference = useAdaptivePreference(trainingKey + ':adaptive-v1');
   const updateAdaptivePreference = adaptivePreference.update;
   const adaptive = adaptivePreference.preference.enabled && !customTarget;
-  const applySync = useCallback((snapshot: TrainingSyncSnapshot) => {
-    if (draft || training.dirty || training.error || goals.error) return false;
-    if (!updateTraining(() => snapshot.training)) return false;
-    if (!setGoal(snapshot.goal ?? null)) return false;
-    if (!updateAdaptivePreference({ enabled: snapshot.adaptive, manualTarget: snapshot.adaptive ? snapshot.target : null })) return false;
-    onTargetChange(snapshot.adaptive ? null : snapshot.target);
+  const applySync = useCallback((snapshot: TrainingSyncSnapshot, previous: TrainingSyncSnapshot) => {
+    if (!accountId || draft || training.dirty || training.error || goals.error || adaptivePreference.error) return false;
+    if (!applyPracticeSync(accountId, handle, snapshot, previous)) return false;
+    training.reload();
+    goals.reload();
+    adaptivePreference.reload();
+    notifyPracticeTargetsChanged();
     return true;
-  }, [draft, training.dirty, training.error, goals.error, setGoal, updateTraining, updateAdaptivePreference, onTargetChange]);
+  }, [accountId, handle, draft, training, goals, adaptivePreference]);
   const sync = useTrainingSync({
     accountId, handle, state: training.state,
     target: customTarget ? target : adaptive ? adaptivePreference.preference.manualTarget : null,
-    adaptive, goal: goals.goal, onApply: applySync, paused: training.dirty || !!training.error || !!goals.error,
+    adaptive, goal: goals.goal, onApply: applySync,
+    isLocalCurrent: snapshot => !!accountId && isPracticeSyncLocalCurrent(accountId, handle, snapshot),
+    paused: training.dirty || !!training.error || !!goals.error || !!adaptivePreference.error,
   });
+  const restoreTraining = (backup: TrainingBackup, baseline: string): { ok: boolean; message: string } => {
+    if (draft || training.dirty || training.error) return { ok: false, message: 'Finish the journal draft and resolve browser storage before merging.' };
+    if (sync.enabled || sync.status === 'loading' || sync.status === 'saving' || !isTrainingSyncOff(accountId, handle)) {
+      return { ok: false, message: 'Disable training sync before merging a local backup.' };
+    }
+    const profile = normalizeBackupProfile({ accountId, handle });
+    const validated = parseTrainingBackup(JSON.stringify(backup), { accountId, handle });
+    if (!profile || validated.error !== null) return { ok: false, message: validated.error ?? 'The current profile could not be identified safely.' };
+    let failure: string | null = null;
+    let changed = false;
+    const saved = training.update(current => {
+      if (JSON.stringify(current) !== baseline) { failure = 'Training changed. Review the updated preview before merging.'; return current; }
+      const preview = previewTrainingBackup(current, validated.value);
+      if (preview.error !== null) { failure = preview.error; return current; }
+      const summary = preview.value.summary;
+      changed = summary.cardsAdded + summary.journalAdded + summary.reviewsAdded > 0;
+      return changed ? preview.value.merged : current;
+    }, true);
+    if (failure) return { ok: false, message: failure };
+    if (!saved) return { ok: false, message: 'The merge could not be saved. Resolve browser storage and review the preview again.' };
+    return { ok: true, message: changed ? 'Training records merged locally. Your plan and settings were kept.' : 'No new records were added.' };
+  };
   const changeDifficulty = (mode: 'auto' | 'adaptive' | number) => {
     if (mode === 'adaptive') {
       if (!adaptivePreference.update({ enabled: true, manualTarget: customTarget ? target : adaptivePreference.preference.manualTarget })) return;
@@ -159,8 +226,9 @@ function LearningPath({
   const draftBaseline = useRef<MistakeEntry | null>(initialDraft?.baseline ?? null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [trainingFeedback, setTrainingFeedback] = useState('');
+  const [practiceFeedback, setPracticeFeedback] = useState<{ source: 'recommendation' | 'bank'; message: string } | null>(null);
   const [trainingImported, setTrainingImported] = useState(false);
-  const focusLesson = useRef(false);
+  const focusLesson = useRef(Boolean(initialTopic));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
@@ -228,6 +296,14 @@ function LearningPath({
         && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
   }).map(task => task.id) : [];
   const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
+  const measurementEligible = accountId === null && !handle && !hasProfile;
+  const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
+    !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
+  const experiment = usePracticeExperiment(measurementEligible, activePlan?.createdAt ?? null,
+    !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
+  const canStartFull = !problemsLoading && !problemsFailed && !submissionsLoading && dailySuggestions.length > 0;
+  const lessonOnlyAvailable = !activePlan && !problemsLoading && !submissionsLoading && (problemsFailed || !dailySuggestions.length);
+  const canUpgrade = !!activePlan && canStartFull && !activePlan.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
   const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0
@@ -258,29 +334,28 @@ function LearningPath({
   const skipped = preferences.skipped.includes(topic.id);
   const reviewKeys = useMemo(() => new Set(training.state.cards.map(card => reviewKey(card.problem))), [training.state.cards]);
 
-  useEffect(() => { writeLearningPreferences(storageKey, preferences); }, [storageKey, preferences]);
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === storageKey) setPreferences(readLearningPreferences(storageKey));
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [storageKey]);
-
   const selectTopic = (id: string | null) => {
+    setPracticeFeedback(null);
+    updateTopicRequest(id);
     setLevelChoice(null);
     setPreferences(current => ({ ...current, selectedTopic: id }));
   };
   const studyMark = studyKey(topic.id, level);
-  const toggleStudied = () => setPreferences(current => {
-    const studied = current.studied ?? [];
-    return { ...current, studied: studied.includes(studyMark) ? studied.filter(key => key !== studyMark) : [...studied, studyMark] };
-  });
-  const toggleSkipped = () => setPreferences(current => ({
-    ...current,
-    selectedTopic: null,
-    skipped: current.skipped.includes(topic.id) ? current.skipped.filter(id => id !== topic.id) : [...current.skipped, topic.id],
-  }));
+  const toggleStudied = () => {
+    const wasStudied = (preferences.studied ?? []).includes(studyMark);
+    return setPreferences(current => {
+      const studied = (current.studied ?? []).filter(key => key !== studyMark);
+      return { ...current, studied: wasStudied ? studied : [...studied, studyMark] };
+    });
+  };
+  const toggleSkipped = () => {
+    updateTopicRequest(null);
+    setPreferences(current => ({
+      ...current,
+      selectedTopic: null,
+      skipped: skipped ? current.skipped.filter(id => id !== topic.id) : [...new Set([...current.skipped, topic.id])],
+    }));
+  };
   const recordPractice = (problem: CFProblem & { contestId: number; rating: number }) => setPreferences(current => ({
     ...current,
     selectedTopic: topic.id,
@@ -310,13 +385,19 @@ function LearningPath({
         cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topicId, source, Date.now())] };
     });
   };
-  const markPracticed = (problem: CFProblem & { contestId: number; rating: number }) => {
-    recordPractice(problem);
+  const markPracticed = (problem: CFProblem & { contestId: number; rating: number }, source: 'recommendation' | 'bank') => {
+    const practiceSaved = recordPractice(problem);
     const key = reviewKey(problem);
-    training.update(current => {
+    const reviewSaved = training.update(current => {
       if (!key || current.dismissed.includes(key) || current.cards.some(card => reviewKey(card.problem) === key)) return current;
       return { ...current, cards: [...current.cards, createReview({ ...problem, name: problem.name.slice(0, 200) || key }, topic.id, 'self-reported', Date.now())] };
     });
+    const label = `${problem.contestId}${problem.index}`;
+    setPracticeFeedback({ source, message: !practiceSaved
+      ? `${label} could not be saved to browser practice. Retry learning storage.`
+      : !reviewSaved ? `${label} was marked practiced, but review storage needs a retry.`
+        : `${label} marked practiced in this browser.` });
+    if (source === 'recommendation') practiceHeading.current?.focus();
   };
   const beginJournal = (problem?: ReviewProblem, topicId = topic.id) => {
     if (draft) {
@@ -350,18 +431,21 @@ function LearningPath({
     setReflection(null);
     setReflectionError(null);
   };
-  const grade = (key: string, value: ReviewGrade, revision: number) => {
+  const grade = (key: string, value: ReviewGrade, revision: number, expectedDueAt?: number) => {
     const time = Date.now();
     setNow(time);
-    training.update(current => {
+    let applied = false;
+    const saved = training.update(current => {
       const card = current.cards.find(item => reviewKey(item.problem) === key);
-      if (!card || card.revision !== revision || card.pausedAt != null) return current;
+      if (!card || card.revision !== revision || card.pausedAt != null || (expectedDueAt !== undefined && card.dueAt !== expectedDueAt)) return current;
+      applied = true;
       const plan = current.plan;
       const task = plan?.tasks.find(item => item.kind === 'review' && item.problem && reviewKey(item.problem) === key);
       return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, time, revision) : item),
         reviewHistory: recordReview(current.reviewHistory, card, value, time),
         plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
     });
+    return applied && saved;
   };
   const scheduleReview = (key: string, action: ReviewScheduleAction, revision: number) => {
     const time = Date.now();
@@ -371,18 +455,43 @@ function LearningPath({
   };
   const removeReview = (key: string) => training.update(current => ({ ...current,
     cards: current.cards.filter(card => reviewKey(card.problem) !== key), dismissed: [...new Set([...current.dismissed, key])] }));
-  const startPlan = () => {
+  const startPlan = (lessonOnly: boolean) => {
     const time = Date.now();
     setNow(time);
-    training.update(current => ({ ...current, plan: buildDailyPlan({ topicId: topic.id, level, target: planTarget,
-      minutes: current.minutes, now: time, suggestions: dailySuggestions, cards: current.cards }) }));
+    let hasPractice = false;
+    const saved = training.update(current => {
+      const currentPlan = current.plan?.date === localDay(time) ? current.plan : null;
+      if ((currentPlan?.createdAt ?? null) !== (activePlan?.createdAt ?? null)) return current;
+      const next = buildDailyPlan({ topicId: topic.id, level, target: planTarget,
+        minutes: current.minutes, now: time, suggestions: lessonOnly ? [] : dailySuggestions, cards: lessonOnly ? [] : current.cards });
+      hasPractice = next.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
+      return { ...current, plan: next };
+    });
+    if (saved && !activePlan) {
+      measurement.start(time, hasPractice);
+      experiment.start(time, hasPractice);
+    }
   };
   const toggleTask = (id: string) => training.update(current => {
     if (!current.plan || !activePlan || current.plan.createdAt !== activePlan.createdAt || !current.plan.tasks.some(task => task.id === id)) return current;
     return { ...current, plan: { ...current.plan, done: current.plan.done.includes(id)
       ? current.plan.done.filter(item => item !== id) : [...current.plan.done, id] } };
   });
+  const completeTask = (id: string) => {
+    let applied = false;
+    const saved = training.update(current => {
+      const currentPlan = current.plan;
+      const task = currentPlan?.tasks.find(item => item.id === id);
+      if (!currentPlan || !activePlan || currentPlan.createdAt !== activePlan.createdAt || currentPlan.date !== activePlan.date
+        || !task || task.kind === 'review' || currentPlan.done.includes(id)) return current;
+      applied = true;
+      return { ...current, plan: { ...currentPlan, done: [...currentPlan.done, id] } };
+    }, true);
+    return applied && saved;
+  };
   const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
+    setPracticeFeedback(null);
+    updateTopicRequest(topicId);
     setPreferences(current => ({ ...current, selectedTopic: topicId }));
     setLevelChoice({ topicId, level: nextLevel });
     focusLesson.current = true;
@@ -409,12 +518,33 @@ function LearningPath({
           </div>
         </div>
       </div>
+      {preferenceError && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+        <p>{preferenceError}</p>
+        <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryPreferences}>Retry learning storage</button>
+      </div>}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} onStart={startPlan} onLesson={openLesson} />
-      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged} minutes={training.state.minutes}
-        canStart={!problemsLoading && !problemsFailed && !submissionsLoading} cards={training.state.cards} now={now}
+        experimentGuidance={experiment.processing && !experiment.paused && !experiment.expired
+          && !experiment.session?.revoking && experiment.session?.arm === 'variant'}
+        canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}
+        lessonOnlyAvailable={lessonOnlyAvailable} canUpgrade={canUpgrade} onStartLessonOnly={() => startPlan(true)}
+        blockedReason={lessonOnlyAvailable ? problemsFailed
+          ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
+          : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
+      <PracticeExperiment experiment={experiment} started={!!activePlan} />
+      {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
+      <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
+        now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
+        onLesson={openLesson} onGrade={grade} />
+      <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>
+        <Suspense fallback={null}>
+          <CheckpointReviewQueue key={storageKey} learningKey={storageKey} skippedTopicIds={preferences.skipped}
+            onOpen={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
+        </Suspense>
+      </AsyncErrorBoundary>
+      <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged || canUpgrade} minutes={training.state.minutes}
+        canStart={canStartFull} cards={training.state.cards} now={now}
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
-        onStart={startPlan} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
+        onStart={() => startPlan(false)} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
         problems={problems} submissions={submissions} onSchedule={scheduleReview} />
       <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
         submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
@@ -423,6 +553,10 @@ function LearningPath({
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
+      <TrainingBackupPanel key={trainingKey} profile={{ accountId, handle }} state={training.state} storageKey={trainingKey}
+        blockedReason={draft ? 'Finish or cancel the journal draft before backing up or restoring.'
+          : training.dirty || training.error ? 'Resolve browser training storage before backing up or restoring.' : null}
+        syncBlocked={sync.enabled || sync.status === 'loading' || sync.status === 'saving'} onMerge={restoreTraining} />
       <ProgressInsightsPanel storageKey={trainingKey + ':insights-v1'} now={now} submissions={submissions}
         quality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
         records={preferences.practiced} training={training.state} topic={topic} level={level} baseline={levelTarget}
@@ -441,6 +575,7 @@ function LearningPath({
         onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
         onReview={(problem, topicId) => { if (addReview(problem, 'manual', topicId)) setTrainingFeedback('Problem added to the review schedule.'); }}
         onLog={(problem, topicId) => beginJournal(problem, topicId)} />
+      <OpportunityPlanner accountId={accountId} handle={handle} onOpenTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
       <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
         availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
       </details>
@@ -537,7 +672,7 @@ function LearningPath({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm text-[rgb(var(--muted-foreground))]">{topic.stage}</p>
-            <h3 ref={lessonHeading} tabIndex={-1} className="mt-1 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
+            <h3 ref={lessonHeading} tabIndex={-1} className="mt-1 scroll-mt-24 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[rgb(var(--foreground))]">{topic.goal}</p>
           </div>
           <div className="min-w-48">
@@ -566,9 +701,9 @@ function LearningPath({
           className="mt-2 text-sm text-[rgb(var(--primary))] underline">Return to recommended topic</button>}
 
         <div className="mt-6">
-          <TopicMasteryPanel topic={topic} mastery={mastery} level={level}
+          <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
-            onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
+            onLevel={next => { setPracticeFeedback(null); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
             <Button type="button" onClick={goToPractice}>
@@ -595,6 +730,7 @@ function LearningPath({
         <ProblemDifficulty topic={topic} level={level} target={target} levelTarget={levelTarget}
           customTarget={customTarget} adaptive={adaptive} recommendation={adaptiveRecommendation}
           savedTarget={adaptivePreference.preference.manualTarget} onModeChange={changeDifficulty} />
+        <p role="status" aria-live="polite" className="text-sm">{practiceFeedback?.source === 'recommendation' ? practiceFeedback.message : ''}</p>
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
@@ -625,7 +761,7 @@ function LearningPath({
               </ol>
             </details>
             <div className="mt-3 flex flex-wrap gap-3">
-              <button type="button" onClick={() => markPracticed(problem)}
+              <button type="button" onClick={() => markPracticed(problem, 'recommendation')}
                 className="min-h-11 text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">Mark practiced in this browser</button>
               <button type="button" disabled={inReview} onClick={() => addReview(problem, 'manual')}
                 aria-label={'Add ' + problem.contestId + problem.index + ' to review'} className="min-h-11 text-sm text-[rgb(var(--primary))] underline disabled:opacity-60">{inReview ? 'In review' : 'Add to review'}</button>
@@ -648,7 +784,8 @@ function LearningPath({
           canSave={accountId !== null}
           saving={saving}
           onSave={onSave}
-          onRecord={markPracticed}
+          onRecord={problem => markPracticed(problem, 'bank')}
+          practiceFeedback={practiceFeedback?.source === 'bank' ? practiceFeedback.message : ''}
           reviewKeys={reviewKeys}
           onReview={addReview}
           onLog={beginJournal}

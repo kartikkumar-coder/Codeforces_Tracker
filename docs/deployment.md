@@ -584,3 +584,64 @@ and the export and restore drill in section 9 used the live database as its
 source. The version ids recorded in section 7 are present in the live
 deployment history. The drill database was deleted after the drill, as recorded
 in section 9.
+
+## 19. Release on 2026-12-28
+
+The local source commit `dacd35a` was deployed directly to the existing Worker.
+Version `b4ebd173-874d-42c0-ba3a-d09bde4bab44` received 100% of traffic.
+The previous version was `2db34ae6-9736-4847-bd18-a411cf732210`.
+The release used `wrangler deploy --keep-vars` to preserve existing variables
+and secret bindings. The email provider, sender and API key bindings remained
+present, along with D1 and the global pacer.
+
+Migrations 0010 through 0015 were applied to the remote database. The migration
+list reported no pending migrations. A protected local SQL export, checksum and
+Time Travel bookmark were recorded before the migration. Keep that backup in
+protected storage. A code rollback can redeploy the previous version without
+restoring data. Review database recovery separately before any restore.
+
+Read-only checks passed for the home page, Practice, pricing, a standalone
+lesson, password reset, health, experiment availability, billing availability
+and anonymous session rejection. Fresh browser contexts at desktop and mobile
+opened the guest lab and competition planner. A desktop guest also loaded the
+live problemset, started a plan and completed its study task locally. The
+checks sent no account write requests. Password email delivery and authenticated
+account operations were not tested against real accounts.
+
+Checkout and the optional experiment remain disabled. No provider sandbox or
+live purchase was performed. The release was deployed from the local feature
+branch without pushing or merging it. A future deployment from `main` can
+replace this version until the release source is reconciled through the
+authorized repository process.
+
+## 20. Production release safeguards and recovery
+
+The production workflow serializes deployment jobs and skips a queued revision
+when it is no longer the head of `main`. It deploys with `--keep-vars` to retain
+dashboard-managed variables. Secrets remain managed separately. A new push can
+arrive after the head check, in which case its deployment waits for the active
+job to finish. GitHub retains at most one pending job in a concurrency group.
+If a newer pending job was replaced and the remaining job reports that it was
+superseded, rerun the workflow for the current `main` revision.
+
+Before a release with database migrations, an authorized operator
+should record the current Worker version and the D1 Time Travel bookmark in
+protected operational storage. The following read-only command retrieves the
+bookmark. Keep its output out of public logs, commits and issue comments.
+
+```powershell
+npx.cmd wrangler d1 time-travel info cf-tracker --json
+```
+
+The workflow does not persist a recovery bookmark or database export. For a
+release with data changes, arrange a protected backup and confirm the recovery
+window before the migration runs. A bookmark expires according to the D1 plan.
+Use the export and restore procedure in section 9 for longer retention, and
+store exports securely because they may contain account data.
+
+If deployment fails after migrations, first assess whether the previous Worker
+is compatible with the migrated schema. A Worker rollback does not undo D1
+changes. Any database restore requires separate authorization and can lose
+subsequent writes. Check the affected time range and preserve current data
+before attempting recovery. Verify the resulting Worker and schema with
+read-only checks.

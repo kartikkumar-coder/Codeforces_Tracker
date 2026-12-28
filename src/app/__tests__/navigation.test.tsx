@@ -12,7 +12,7 @@ vi.mock('@/shared/api/api', () => ({
     clearCache: vi.fn(),
     clearProfileFreshness: vi.fn(),
     hasStaleProfileData: vi.fn(() => false),
-    getContests: vi.fn(),
+    getContestCatalog: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),
     getUserRatingHistory: vi.fn(),
@@ -214,7 +214,7 @@ beforeEach(() => {
   setNavigatorPlatform('Win32');
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   vi.mocked(cfApi.clearCache).mockImplementation(() => undefined);
-  vi.mocked(cfApi.getContests).mockResolvedValue([]);
+  vi.mocked(cfApi.getContestCatalog).mockResolvedValue({ contests: [], stale: false });
   vi.mocked(cfApi.getHealth).mockResolvedValue({ status: 'healthy', version: '1.0.0', timestamp: 0, uptime_seconds: 0 });
   vi.mocked(cfApi.getUserInfo).mockResolvedValue(TEST_USER);
   vi.mocked(cfApi.getUserRatingHistory).mockResolvedValue([]);
@@ -222,6 +222,28 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it('opens public pricing without a profile and returns to the home search', async () => {
+    window.history.replaceState({}, '', '/pricing');
+    renderApp();
+    expect(await screen.findByRole('heading', { name: 'Simple pricing' })).toBeVisible();
+    expect(window.location.pathname).toBe('/pricing');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
+  it('opens public support directly and returns home without a profile', async () => {
+    window.history.replaceState({}, '', '/support');
+    renderApp();
+    expect(await screen.findByRole('heading', { name: 'Help and support' })).toBeVisible();
+    expect(document.title).toBe('Help and support | CF Tracker');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
   it('opens Practice and the local solver without a tracked profile', async () => {
     window.history.replaceState({}, '', '/practice');
     renderApp();

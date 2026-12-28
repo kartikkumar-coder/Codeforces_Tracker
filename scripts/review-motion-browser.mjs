@@ -154,25 +154,30 @@ try {
 
   await evaluate('localStorage.setItem("cf-last-handle","single")');
   await navigate('/overview');
-  await until(() => evaluate('document.querySelector(".recharts-surface") !== null'), 'single chart');
+  await until(() => evaluate('document.querySelector(\'[data-chart-id="rating-progress"] .recharts-surface\') !== null'), 'single chart');
   console.log('PASS single-point chart');
 
   await evaluate('localStorage.setItem("cf-last-handle","dense")');
   await navigate('/overview');
-  await until(() => evaluate('document.querySelector(".recharts-surface") !== null'), 'dense chart');
+  await until(() => evaluate('document.querySelector(\'[data-chart-id="rating-progress"] .recharts-surface\') !== null'), 'dense chart');
   for (const width of [1024, 390]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
-    await delay(500);
+    await until(() => evaluate(`!!document.querySelector(
+      '[data-chart-id="rating-progress"] text[font-family="JetBrains Mono Variable, monospace"]'
+    )`), 'dense chart ticks');
+    await delay(500); // Allow ResponsiveContainer to settle after the viewport changes.
     const layout = await evaluate(`(() => {
-      const svg = document.querySelector('.recharts-surface');
+      const svg = document.querySelector('[data-chart-id="rating-progress"] .recharts-surface');
       const box = svg.getBoundingClientRect();
-      const ticks = [...svg.querySelectorAll('text[font-family="JetBrains Mono, monospace"]')];
+      const ticks = [...svg.querySelectorAll('text[font-family="JetBrains Mono Variable, monospace"]')];
       return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        chartWidth: Math.round(box.width), viewport: window.innerWidth,
         ticks: ticks.length, outside: ticks.filter(t => {
           const b = t.getBoundingClientRect(); return b.left < box.left - 1 || b.right > box.right + 1;
         }).length, labels: svg.querySelectorAll('.recharts-label').length };
     })()`);
     assert.ok(layout.overflow <= 1, JSON.stringify(layout));
+    assert.ok(layout.chartWidth > 0 && layout.chartWidth <= layout.viewport, JSON.stringify(layout));
     assert.ok(layout.ticks > 0 && layout.outside === 0 && layout.labels === 0, JSON.stringify(layout));
     console.log('PASS dense chart ' + width + 'px ' + JSON.stringify(layout));
   }
@@ -201,7 +206,7 @@ try {
   };
   await navigateInApp('practice');
   await until(() => evaluate('!!document.querySelector("#practice-target:not(:disabled)")'), 'Practice target');
-  const target = await evaluate('document.querySelector("#practice-target").options[1]?.value');
+  const target = await evaluate('Array.from(document.querySelector("#practice-target").options).find(o => /^\\d+$/.test(o.value))?.value');
   assert.ok(target && /^\d+$/.test(target), 'a selectable rating is available');
   await evaluate('(() => { const e = document.querySelector("#practice-target"); e.closest("details").open = true; e.value = ' + JSON.stringify(target) + '; e.dispatchEvent(new Event("change", {bubbles:true})); })()');
   await until(() => evaluate('document.querySelector("#practice-target")?.value === ' + JSON.stringify(target)), 'selected target');

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 import backend.routes.peer_study as routes
 from backend.services.friends import FriendsService
+from backend.services.auth import USERS_SCHEMA_SQL
 from backend.services.peer_study import (
     AcceptChallenge,
     CreateChallenge,
@@ -23,7 +24,7 @@ from backend.services.peer_study import (
 )
 from backend.services.peer_study_schema import PEER_STUDY_SCHEMA
 from backend.storage import Database, SqliteDatabase
-from d1_fakes import d1_environment, migrated_connection
+from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from friend_api_fakes import FriendEnv, account_id, signed_in_client
 
 
@@ -32,6 +33,7 @@ def create_payload() -> CreateChallenge:
 
 
 async def exercise(database: Database) -> None:
+    await seed_accounts(database, "a", "b", "c")
     service = PeerStudyService(database)
     friends = FriendsService(database)
     await friends.add_friend("a", "Bob")
@@ -84,7 +86,7 @@ async def exercise(database: Database) -> None:
 def test_sqlite_and_d1_have_same_consent_and_revocation(tmp_path: Path) -> None:
     async def run() -> None:
         local = SqliteDatabase(str(tmp_path / "local.db"))
-        await local.init_schema(("CREATE TABLE users (id TEXT PRIMARY KEY)",))
+        await local.init_schema((USERS_SCHEMA_SQL,))
         await FriendsService(local).init_db()
         await local.init_schema(PEER_STUDY_SCHEMA)
         await exercise(local)

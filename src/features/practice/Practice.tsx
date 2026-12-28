@@ -8,6 +8,7 @@ import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
 import { toApiError } from '@/shared/api/apiError';
 import { loadPracticeQueue, practiceQueueQueryKey, readLegacyPracticeQueue } from '@/features/practice/model/queue';
 import { requestNavigation, requestSolveNavigation, solvePath } from '@/app/navigation';
+import { requestedTopic } from '@/features/practice/model/topicRequest';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeProps {
@@ -65,8 +66,8 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   );
 
   const problemsetQuery = useQuery({
-    queryKey: ['codeforces-problemset'],
-    queryFn: () => cfApi.getProblems(),
+    queryKey: ['codeforces-practice-problemset'],
+    queryFn: () => cfApi.getProblems('practice'),
   });
   const queueQuery = useQuery({
     queryKey: queueKey,
@@ -155,28 +156,23 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const completedCount = queueItems.filter(item => item.solved || solvedKeys.has(problemKey(item.contestId, item.index))).length;
 
   const syncError = queueQuery.error ? toApiError(queueQuery.error).message : null;
-  const targetLabel = !handle ? 'Guest learning path · starting at 800' : Number.isFinite(rating) && rating > 0
+  const targetLabel = selectedTarget !== null ? 'Selected difficulty ' + selectedTarget.toLocaleString()
+    : !handle ? 'Starting difficulty ' + requestedTarget.toLocaleString() : Number.isFinite(rating) && rating > 0
     ? 'Profile rating: ' + rating.toLocaleString()
     : 'Unrated profile · starting at 800';
   return (
     <div className="practice-workspace space-y-8">
-      <section className="practice-intro overflow-hidden rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
-        <div>
-          <div className="border-l-4 border-[rgb(var(--primary))] p-5 sm:p-7 lg:p-8">
-            <div className="flex items-center gap-2 text-sm text-[rgb(var(--muted-foreground))]">
-              <Target aria-hidden="true" className="size-4 text-[rgb(var(--primary))]" />
-              <span>{handle || 'Guest learning path'}</span>
+      <section aria-label="Learning profile" className="practice-intro overflow-hidden rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-[rgb(var(--primary))] p-4 sm:px-6">
+          <div className="flex items-start gap-3">
+            <Target aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[rgb(var(--primary))]" />
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[rgb(var(--foreground))]">{handle || 'Guest learning path'}</h2>
+              <p className="text-sm text-[rgb(var(--muted-foreground))]">{targetLabel} · progress saved in this browser</p>
             </div>
-            <h2 className="mt-3 max-w-2xl font-display text-3xl font-semibold tracking-tight text-[rgb(var(--foreground))] sm:text-4xl">
-              Learn and practice Codeforces
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[rgb(var(--muted-foreground))]">
-              Follow a lesson, work through its problems, and pick up where you left off.
-            </p>
-            <p className="mt-4 text-xs text-[rgb(var(--muted-foreground))]">{targetLabel}</p>
-            {!handle && <button type="button" onClick={() => requestNavigation('search')}
-              className="mt-3 text-sm text-[rgb(var(--primary))] underline">Connect a Codeforces profile for personalized progress</button>}
           </div>
+          {!handle && <button type="button" onClick={() => requestNavigation('search')}
+            className="min-h-11 text-sm text-[rgb(var(--primary))] underline">Connect a Codeforces profile</button>}
         </div>
       </section>
 
@@ -188,8 +184,19 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
           </Button>
         </div>
       )}
+      {problemsetQuery.data?.stale && !problemsetQuery.error && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-4">
+          <p className="text-sm text-[rgb(var(--muted-foreground))]">
+            Codeforces is temporarily unavailable. Showing a previously cached problem list, so recent problems may be missing.
+          </p>
+          <Button type="button" variant="outline" size="sm" disabled={problemsetQuery.isFetching} onClick={() => void problemsetQuery.refetch()}>
+            <RefreshCw aria-hidden="true" className="size-4" /> Retry problems
+          </Button>
+        </div>
+      )}
 
       <PracticeLearningPath
+        initialTopic={requestedTopic(window.location.pathname, window.location.search)}
         accountId={accountId}
         handle={handle}
         hasProfile={Boolean(handle)}

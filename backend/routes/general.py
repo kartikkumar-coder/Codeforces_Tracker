@@ -1,6 +1,6 @@
 """General API routes (contests, problems, health)."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Path, Request, Response
-from typing import List
+from typing import List, Literal
 import time
 from datetime import datetime, timezone
 
@@ -16,8 +16,14 @@ from backend.models import (
 )
 from backend.config import get_settings
 from backend.services.problem_statement import ProblemStatementError, get_problem_statement
+from backend.routes.feedback import router as feedback_router
+from backend.routes.first_session import router as first_session_router
+from backend.routes.practice_experiment import router as practice_experiment_router
 
 router = APIRouter(prefix="/general", tags=["general"])
+router.include_router(feedback_router)
+router.include_router(first_session_router)
+router.include_router(practice_experiment_router)
 
 
 def _apply_cache_headers(response: Response) -> None:
@@ -100,11 +106,19 @@ async def get_contest(
         429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
     },
 )
-async def get_problems(response: Response) -> APIResponse[dict]:
-    """Get all Codeforces problems with statistics."""
+async def get_problems(response: Response, view: Literal["practice"] | None = Query(None)) -> APIResponse[dict]:
+    """Get the full problemset, or only the fields used by Practice."""
     try:
         problems = await cf_api_service.get_problemset()
         _apply_cache_headers(response)
+        if view == "practice":
+            # Project after reading the shared cache. Other clients and stale
+            # fallback continue to use the original upstream response.
+            fields = ("contestId", "index", "name", "type", "rating", "tags")
+            return APIResponse(data={"problems": [
+                {field: problem[field] for field in fields if field in problem}
+                for problem in problems.get("problems", [])
+            ]})
         return APIResponse(data=problems)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])

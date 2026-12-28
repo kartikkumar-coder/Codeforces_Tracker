@@ -104,6 +104,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
             rel="noopener noreferrer"
             className="p-2 rounded-lg bg-[rgb(var(--secondary))] hover:bg-[rgb(var(--muted))] text-[rgb(var(--muted-foreground))] hover:text-primary-400 transition-colors"
             title="View Contest"
+            aria-label={`View ${contest.contestName} on Codeforces`}
           >
             <ExternalLink className="w-4 h-4" />
           </a>
@@ -113,6 +114,7 @@ export function ContestRow({ contest, contests, rowIndex }: ContestRowProps) {
             rel="noopener noreferrer"
             className="p-2 rounded-lg bg-[rgb(var(--secondary))] hover:bg-[rgb(var(--muted))] text-[rgb(var(--muted-foreground))] hover:text-primary-400 transition-colors"
             title="Standings"
+            aria-label={`View standings for ${contest.contestName}`}
           >
             <Flag className="w-4 h-4" />
           </a>

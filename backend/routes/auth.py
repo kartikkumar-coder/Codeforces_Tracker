@@ -4,12 +4,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-import time
 from datetime import datetime, timezone
-from typing import Final
+from typing import Final, Literal, TypeVar
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response
-from pydantic import BaseModel, Field, ValidationError
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Path, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.config import get_settings
 from backend.middleware import CurrentSession, require_user
@@ -40,7 +39,8 @@ from backend.services.account_data import (
 )
 from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
-from backend.services import password_reset
+from backend.services import login_throttle, password_reset
+from backend.services.account_deletion import DeletionUnavailableError, delete_account
 from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
 from backend.services.training_sync import (
     MAX_REQUEST_BYTES,
@@ -80,6 +80,30 @@ AUTH_REQUIRED: Final[dict[int | str, dict[str, object]]] = {
 
 _PRIVATE_HEADERS: Final = {"Cache-Control": "no-store"}
 _HANDLE_PATTERN: Final = r"^[A-Za-z0-9_.-]{1,24}$"
+_REGISTRATION_LIMIT: Final = 30
+_REGISTRATION_WINDOW: Final = 3600
+_PrivateModel = TypeVar("_PrivateModel", bound=BaseModel)
+_recovery_tasks: set[asyncio.Task[None]] = set()
+
+
+def _json_body_schema(model: type[BaseModel]) -> dict[str, object]:
+    """Document bodies parsed privately outside FastAPI's default validation."""
+    return {"requestBody": {"required": True, "content": {"application/json": {"schema": model.model_json_schema()}}}}
+
+
+async def _private_json(request: Request, model: type[_PrivateModel]) -> _PrivateModel:
+    """Bound credential bodies and keep validation errors from echoing secrets."""
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON is required.", headers=_PRIVATE_HEADERS)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(413, "Request is too large.", headers=_PRIVATE_HEADERS)
+        body.extend(chunk)
+    try:
+        return model.model_validate_json(bytes(body))
+    except (ValidationError, ValueError, UnicodeError):
+        raise HTTPException(422, "Invalid request.", headers=_PRIVATE_HEADERS) from None
 
 
 async def _training_body(request: Request) -> bytes:
@@ -157,74 +181,154 @@ async def delete_training(
 class Credentials(BaseModel):
     """The credentials sent to register or to log in."""
 
-    email: str
-    password: str
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RegistrationCredentials(Credentials):
+    """Require a recoverable email address for new accounts."""
+
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+class DeleteAccountRequest(BaseModel):
+    """Explicit confirmation and current password for irreversible account deletion."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=256)
+    confirmation: Literal["DELETE"]
+
+
+@router.post("/delete-account", status_code=204)
+async def remove_account(request: Request, current: CurrentSession = Depends(require_user)) -> Response:
+    """Delete the signed-in account after reauthentication and explicit confirmation."""
+    if request.headers.get("x-account-id") != current.account.id:
+        raise HTTPException(412, "Account changed. Refresh and try again.", headers=_PRIVATE_HEADERS)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON is required.", headers=_PRIVATE_HEADERS)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(413, "Request is too large.", headers=_PRIVATE_HEADERS)
+        body.extend(chunk)
+    try:
+        payload = DeleteAccountRequest.model_validate_json(bytes(body))
+    except (ValidationError, ValueError, UnicodeError):
+        raise HTTPException(422, "Enter your password and type DELETE to confirm.", headers=_PRIVATE_HEADERS) from None
+    if not await password_reset.allow_attempt(auth_service, current.account.id, "account-delete", limit=5):
+        raise HTTPException(429, "Too many attempts. Try again later.", headers={**_PRIVATE_HEADERS, "Retry-After": "900"})
+    try:
+        result = await delete_account(auth_service, current.account.id, current.session.id, payload.password)
+    except DeletionUnavailableError:
+        raise HTTPException(503, "Account deletion is temporarily unavailable.", headers=_PRIVATE_HEADERS) from None
+    except Exception:
+        # Database or transport failures may contain sensitive values.
+        raise HTTPException(503, "Account deletion could not be confirmed.", headers=_PRIVATE_HEADERS) from None
+    if result == "invalid":
+        raise HTTPException(403, "The current password is incorrect.", headers=_PRIVATE_HEADERS)
+    if result == "pending":
+        raise HTTPException(409, "Resolve your pending checkout before deleting your account.", headers=_PRIVATE_HEADERS)
+    if result == "changed":
+        raise HTTPException(409, "Your session or password changed. Sign in again and retry.", headers=_PRIVATE_HEADERS)
+    # Revoked cookies are inert. Avoid clearing a newer session created while
+    # this request was in flight in another tab.
+    return Response(status_code=204, headers=_PRIVATE_HEADERS)
 
 
 class ResetRequest(BaseModel):
     """An account email to receive a recovery link."""
 
+    model_config = ConfigDict(extra="forbid", strict=True)
     email: str = Field(min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 class ResetConfirmation(BaseModel):
     """A single-use recovery token and replacement password."""
 
+    model_config = ConfigDict(extra="forbid", strict=True)
     token: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
     password: str = Field(min_length=8, max_length=256)
 
 
-def _reset_address(request: Request) -> str:
+def _auth_address(request: Request) -> str:
     """Trust the edge address only inside the Worker runtime."""
     if sys.platform == "emscripten":
         return request.headers.get("cf-connecting-ip") or "unknown"
     return request.client.host if request.client else "unknown"
 
 
-@router.post("/forgot-password")
-async def forgot_password(payload: ResetRequest, request: Request, response: Response) -> dict[str, bool]:
-    """Send a recovery link without disclosing whether an account exists."""
-    response.headers["Cache-Control"] = "no-store"
-    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "request"):
-        raise HTTPException(429, "Too many attempts. Please try again later.")
+async def _deliver_recovery(address: str) -> None:
+    """Issue and deliver after the response, with failures kept out of the response."""
+    try:
+        allowed = await password_reset.allow_attempt(
+            auth_service, address.lower(), "recipient", limit=5, window_seconds=3600,
+        )
+        issued = await password_reset.issue_token(auth_service, address) if allowed else None
+        if issued is not None:
+            email, token = issued
+            try:
+                await asyncio.wait_for(send_email(
+                    email, "Reset your CF Tracker password",
+                    "Use this link to reset your password within 30 minutes. "
+                    "If you did not request this, you can ignore this email.\n\n"
+                    + public_url() + "/reset-password#token=" + token,
+                    "password-reset/" + password_reset.token_hash(token),
+                ), timeout=20)
+            except Exception as exc:
+                if isinstance(exc, EmailDeliveryError):
+                    logger.warning("Password recovery email provider returned HTTP %s", exc.status)
+                else:
+                    logger.warning("Password recovery email delivery failed (%s)", type(exc).__name__)
+                await password_reset.revoke_token(auth_service, token)
+    except Exception as exc:
+        # Issuance and cleanup failures must never disclose account existence or secrets.
+        logger.warning("Password recovery processing failed (%s)", type(exc).__name__)
+
+
+def _start_worker_recovery(address: str) -> None:
+    """Keep delivery alive after a Worker response, with its request binding context."""
+    from workers import wait_until  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    task = asyncio.create_task(_deliver_recovery(address))
+    _recovery_tasks.add(task)
+    task.add_done_callback(_recovery_tasks.discard)
+    try:
+        wait_until(task)
+    except Exception:
+        task.cancel()
+        raise
+
+
+@router.post("/forgot-password", openapi_extra=_json_body_schema(ResetRequest))
+async def forgot_password(
+    request: Request, response: Response, background_tasks: BackgroundTasks,
+) -> dict[str, bool]:
+    """Accept recovery requests without exposing account or provider timing."""
+    payload = await _private_json(request, ResetRequest)
+    response.headers.update(_PRIVATE_HEADERS)
+    if not await password_reset.allow_attempt(auth_service, _auth_address(request), "request"):
+        raise HTTPException(429, "Too many attempts. Please try again later.",
+                            headers={**_PRIVATE_HEADERS, "Retry-After": str(password_reset.retry_after())})
     if not email_configured():
-        raise HTTPException(503, "Password recovery email is temporarily unavailable.")
-    started = time.monotonic()
-    allowed = await password_reset.allow_attempt(
-        auth_service, payload.email.lower(), "recipient", limit=5, window_seconds=3600,
-    )
-    issued = await password_reset.issue_token(auth_service, payload.email) if allowed else None
-    if issued:
-        email, token = issued
-        try:
-            await send_email(
-                email, "Reset your CF Tracker password",
-                "Use this link to reset your password within 30 minutes. "
-                "If you did not request this, you can ignore this email.\n\n"
-                + public_url() + "/reset-password#token=" + token,
-                "password-reset/" + password_reset.token_hash(token),
-            )
-        except Exception as exc:
-            await password_reset.revoke_token(auth_service, token)
-            if isinstance(exc, EmailDeliveryError):
-                logger.warning("Password recovery email provider returned HTTP %s", exc.status)
-            else:
-                logger.warning("Password recovery email delivery failed (%s)", type(exc).__name__)
-    # Reduce timing differences between unknown accounts and normal delivery.
-    await asyncio.sleep(max(0, 1.0 - (time.monotonic() - started)))
+        raise HTTPException(503, "Password recovery email is temporarily unavailable.", headers=_PRIVATE_HEADERS)
+    if sys.platform == "emscripten":
+        _start_worker_recovery(payload.email)
+    else:
+        background_tasks.add_task(_deliver_recovery, payload.email)
     return {"success": True}
 
 
-@router.post("/reset-password")
-async def confirm_password_reset(
-    payload: ResetConfirmation, request: Request, response: Response,
-) -> dict[str, bool]:
+@router.post("/reset-password", openapi_extra=_json_body_schema(ResetConfirmation))
+async def confirm_password_reset(request: Request, response: Response) -> dict[str, bool]:
     """Consume a recovery link and revoke all existing account sessions."""
-    response.headers["Cache-Control"] = "no-store"
-    if not await password_reset.allow_attempt(auth_service, _reset_address(request), "confirm"):
-        raise HTTPException(429, "Too many attempts. Please try again later.")
+    payload = await _private_json(request, ResetConfirmation)
+    response.headers.update(_PRIVATE_HEADERS)
+    if not await password_reset.allow_attempt(auth_service, _auth_address(request), "confirm"):
+        raise HTTPException(429, "Too many attempts. Please try again later.",
+                            headers={**_PRIVATE_HEADERS, "Retry-After": str(password_reset.retry_after())})
     if not await password_reset.reset_password(auth_service, payload.token, payload.password):
-        raise HTTPException(400, "This reset link is invalid or has expired. Request a new one.")
+        raise HTTPException(400, "This reset link is invalid or has expired. Request a new one.", headers=_PRIVATE_HEADERS)
     return {"success": True}
 
 
@@ -295,25 +399,49 @@ async def _saved_handles_payload(user_id: str) -> SavedHandlesResponse:
     return SavedHandlesResponse(handles=[item.handle for item in handles])
 
 
-@router.post("/register", response_model=AccountResponse)
-async def register(payload: Credentials, response: Response) -> AccountResponse:
+@router.post("/register", response_model=AccountResponse, openapi_extra=_json_body_schema(RegistrationCredentials))
+async def register(request: Request, response: Response) -> AccountResponse:
     """Create an ordinary account and sign it in."""
+    payload = await _private_json(request, RegistrationCredentials)
+    if not await password_reset.allow_attempt(
+        auth_service, _auth_address(request), "register",
+        limit=_REGISTRATION_LIMIT, window_seconds=_REGISTRATION_WINDOW,
+    ):
+        raise HTTPException(429, "Too many registration attempts. Try again later.",
+                            headers={**_PRIVATE_HEADERS, "Retry-After": str(password_reset.retry_after(_REGISTRATION_WINDOW))})
     try:
         account = await auth_service.register(payload.email, payload.password)
+        session = await auth_service.login(account.email, payload.password)
     except AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    session = await auth_service.login(account.email, payload.password)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail, headers=_PRIVATE_HEADERS) from exc
+    response.headers.update(_PRIVATE_HEADERS)
     _set_session_cookie(response, session)
     return AccountResponse(user=_account_wire(session.account))
 
 
-@router.post("/login", response_model=AccountResponse)
-async def login(payload: Credentials, response: Response) -> AccountResponse:
+@router.post("/login", response_model=AccountResponse, openapi_extra=_json_body_schema(Credentials))
+async def login(request: Request, response: Response) -> AccountResponse:
     """Verify credentials and issue a session."""
+    payload = await _private_json(request, Credentials)
+    # Reject oversized inputs before invoking the password derivation function.
+    if not payload.email.strip() or len(payload.email) > 254 or len(payload.password) > 256:
+        raise HTTPException(401, "Incorrect email or password.", headers=_PRIVATE_HEADERS)
+    reservation = await login_throttle.reserve(auth_service, _auth_address(request), payload.email)
+    if reservation is None:
+        raise HTTPException(
+            429, "Too many sign-in attempts. Please try again later.",
+            headers={**_PRIVATE_HEADERS, "Retry-After": str(login_throttle.retry_after())},
+        )
     try:
         session = await auth_service.login(payload.email, payload.password)
     except AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail, headers=_PRIVATE_HEADERS) from exc
+    try:
+        await login_throttle.release_success(auth_service, reservation)
+    except Exception as exc:
+        # The session already exists. A failed refund must not strand the user.
+        logger.warning("Sign-in budget refund failed (%s)", type(exc).__name__)
+    response.headers.update(_PRIVATE_HEADERS)
     _set_session_cookie(response, session)
     return AccountResponse(user=_account_wire(session.account))
 

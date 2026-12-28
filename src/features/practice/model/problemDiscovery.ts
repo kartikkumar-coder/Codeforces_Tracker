@@ -34,11 +34,13 @@ export function getProblemDiscovery({ topic, level, target, problems, submission
       const secondary = [...new Set(problem.tags ?? [])].filter(tag => !topic.tags.includes(tag)).sort();
       const group = secondary[0] ?? 'Core topic';
       const prior = status === 'saved' ? 'Already in your queue' : status === 'attempted' ? 'Previously attempted' :
-        status === 'solved' ? 'Accepted on Codeforces' : status === 'practiced' ? 'Marked practiced' : 'No observed attempt';
+        status === 'solved' ? 'Accepted on Codeforces' : status === 'practiced' ? 'Marked practiced' :
+          status === 'practiced-elsewhere' ? 'Practiced in another topic' : 'No observed attempt';
       const fit = distance === 0 ? 'at your target rating' : `${distance} points ${problem.rating < target ? 'below' : 'above'} your target`;
       return { problem, status, distance, group, reason: `${topic.title} · ${fit} · ${prior}${missingPrerequisites.length ? ' · Prerequisite progress incomplete' : ''}` };
     });
-  const priority = (p: DiscoveryProblem) => p.status === 'saved' ? 0 : p.status === 'unmarked' ? 1 : p.status === 'attempted' ? 2 : 3;
+  const priority = (p: DiscoveryProblem) => p.status === 'saved' ? 0 : p.status === 'unmarked' ? 1 :
+    p.status === 'attempted' || p.status === 'practiced-elsewhere' ? 2 : 3;
   const compare = (a: DiscoveryProblem, b: DiscoveryProblem) =>
     Math.floor(a.distance / 100) - Math.floor(b.distance / 100) || priority(a) - priority(b)
     || (missingPrerequisites.length ? a.problem.rating - b.problem.rating : 0)

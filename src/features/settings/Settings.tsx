@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { User, Palette, Bell, Shield, Database, Download, Trash2, RefreshCw, Code2, MessageSquare, Mail, Globe, Key, ExternalLink, LogOut } from 'lucide-react';
+import { User, Palette, Bell, Shield, Database, Download, RefreshCw, Key, ExternalLink, LogOut } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/shared/components/ui/Card';
 import { Button } from '@/shared/components/ui/Button';
 import { Input } from '@/shared/components/ui/Input';
@@ -12,6 +12,9 @@ import { AppearanceStudio } from '@/features/appearance/components/AppearanceStu
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { NotificationSettings } from '@/features/notifications/components/NotificationSettings';
+import { PublicLink } from '@/features/public/PublicLink';
+import { requestNavigation } from '@/app/navigation';
+import { AccountDeletionControl } from '@/features/account/components/AccountDeletionControl';
 
 interface SettingsProps {
   user: CFUser | null;
@@ -191,26 +194,21 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
             <Card padding='lg'>
               <CardHeader>
                 <CardTitle>Privacy & Security</CardTitle>
-                <CardDescription>Control your data and visibility</CardDescription>
+                <CardDescription>Understand profile visibility and manage local data</CardDescription>
               </CardHeader>
               <CardContent className='space-y-6'>
                 <div>
-                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-4'>Profile Visibility</h4>
-                  <div className='space-y-3'>
-                    {[
-                      { id: 'show_rating', label: 'Show Rating', description: 'Display current and max rating' },
-                      { id: 'show_contests', label: 'Show Contest History', description: 'Display participated contests' },
-                      { id: 'show_heatmap', label: 'Show Activity Heatmap', description: 'Display submission activity' },
-                      { id: 'show_problems', label: 'Show Problem Stats', description: 'Display solved problems' },
-                    ].map(item => (
-                      <div key={item.id} className='flex items-center justify-between p-3 rounded-lg bg-[rgb(var(--secondary))]/50'>
-                        <div>
-                          <p className='font-medium text-[rgb(var(--foreground))]'>{item.label}</p>
-                          <p className='text-sm text-[rgb(var(--muted-foreground))]'>{item.description}</p>
-                        </div>
-                        <Button variant='outline' size='sm'>Public</Button>
-                      </div>
-                    ))}
+                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-2'>Codeforces profile visibility</h4>
+                  <p className='text-sm text-[rgb(var(--muted-foreground))]'>
+                    Profile information comes from Codeforces. Manage its visibility in your Codeforces settings. Practice sync is optional and managed in Practice.
+                  </p>
+                  <a className='public-back-link mt-3 inline-block' href='https://codeforces.com/settings/social' target='_blank' rel='noopener noreferrer'>
+                    Open Codeforces social settings
+                  </a>
+                  <div className='mt-3'>
+                    <PublicLink className='public-back-link' href='/privacy' destination='privacy' onNavigate={() => requestNavigation('privacy')}>
+                      Read about data and privacy
+                    </PublicLink>
                   </div>
                 </div>
 
@@ -229,10 +227,10 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     </div>
                     <div className='flex items-center justify-between p-3 rounded-lg bg-[rgb(var(--secondary))]/50'>
                       <div>
-                        <p className='font-medium text-[rgb(var(--foreground))]'>Export Data</p>
-                        <p className='text-sm text-[rgb(var(--muted-foreground))]'>Download your data as JSON</p>
+                        <p className='font-medium text-[rgb(var(--foreground))]'>Download viewed profile</p>
+                        <p className='text-sm text-[rgb(var(--muted-foreground))]'>Download the Codeforces profile as JSON</p>
                       </div>
-                      <Button variant='outline' size='sm' onClick={handleExportData}>
+                      <Button variant='outline' size='sm' onClick={handleExportData} disabled={!user}>
                         <Download className='w-4 h-4 mr-2' />
                         Export
                       </Button>
@@ -250,50 +248,17 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                 <CardDescription>Manage stored data and API cache</CardDescription>
               </CardHeader>
               <CardContent className='space-y-6'>
-                <div className='grid gap-4 sm:grid-cols-3'>
-                  <div className='p-4 rounded-xl bg-[rgb(var(--secondary))]/50 text-center'>
-                    <Database className='w-10 h-10 mx-auto mb-2 text-primary-400' />
-                    <p className='font-medium text-[rgb(var(--foreground))]'>API Cache</p>
-                    <p className='text-2xl font-bold font-mono text-[rgb(var(--foreground))]'>5 min</p>
-                    <p className='text-sm text-[rgb(var(--muted-foreground))]'>Auto-refresh interval</p>
-                  </div>
-                  <div className='p-4 rounded-xl bg-[rgb(var(--secondary))]/50 text-center'>
-                    <Download className='w-10 h-10 mx-auto mb-2 text-success' />
-                    <p className='font-medium text-[rgb(var(--foreground))]'>Data Export</p>
-                    <p className='text-2xl font-bold font-mono text-[rgb(var(--foreground))]'>JSON</p>
-                    <p className='text-sm text-[rgb(var(--muted-foreground))]'>Available formats</p>
-                  </div>
-                  <div className='p-4 rounded-xl bg-[rgb(var(--secondary))]/50 text-center'>
-                    <Trash2 className='w-10 h-10 mx-auto mb-2 text-destructive' />
-                    <p className='font-medium text-[rgb(var(--foreground))]'>Clear All Data</p>
-                    <p className='text-2xl font-bold font-mono text-[rgb(var(--foreground))]'>Local</p>
-                    <p className='text-sm text-[rgb(var(--muted-foreground))]'>Removes local storage</p>
-                  </div>
-                </div>
-
-                <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
-                  <h4 className='text-sm font-medium text-[rgb(var(--foreground))] mb-4'>Connected Accounts</h4>
-                  <div className='flex flex-wrap gap-3'>
-                    {[
-                      { label: 'GitHub', icon: Code2, connected: false },
-                      { label: 'Twitter', icon: MessageSquare, connected: false },
-                      { label: 'Website', icon: Globe, connected: false },
-                      { label: 'Email', icon: Mail, connected: false },
-                    ].map(item => (
-                      <Button key={item.label} variant='outline' className='gap-2' disabled>
-                        <item.icon className='w-4 h-4' />
-                        {item.label}
-                        <Badge variant='outline' size='sm' className='text-destructive'>Not Connected</Badge>
-                      </Button>
-                    ))}
-                  </div>
+                <div className='space-y-3'>
+                  <p className='text-sm text-[rgb(var(--muted-foreground))]'>Clear cached API responses without removing your Practice records.</p>
+                  <Button variant='outline' onClick={onClearCache}><RefreshCw className='w-4 h-4 mr-2' />Clear cache</Button>
+                  <p className='text-sm text-[rgb(var(--muted-foreground))]'>Use Practice sync controls to manage your synced training copy.</p>
                 </div>
 
                 <div className='pt-4 border-t border-[rgb(var(--card-border))]'>
                   <div className='flex items-center justify-between'>
                     <div>
                       <p className='font-medium text-[rgb(var(--foreground))]'>Sign Out</p>
-                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>Ends this session and clears local data on this device</p>
+                      <p className='text-sm text-[rgb(var(--muted-foreground))]'>Ends this session and clears the current profile view and API cache</p>
                     </div>
                     <Button variant='destructive' onClick={onLogout}>
                       <LogOut className='w-4 h-4 mr-2' />
@@ -301,6 +266,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     </Button>
                   </div>
                 </div>
+                <AccountDeletionControl />
               </CardContent>
             </Card>
               )}

@@ -31,7 +31,7 @@ export const OPTIMIZATION_TRACKS: StudyTracks = {
         'For interval merging, let dp[l][r) be the minimum cost to merge a contiguous range into one pile. The final merge splits at k, so dp[l][r)=min(dp[l][k]+dp[k][r]+sum(l,r)) over l<k<r. Every valid merge tree has one final split, which establishes the recurrence.',
         'Some recurrences permit optimizations such as divide-and-conquer DP or Knuth optimization. Their monotonicity conditions require proof for the exact cost function. Check the simple recurrence against brute force before relying on an optimization.'],
       ['Define the state, base cases and the last decision that partitions solutions.', 'Evaluate intervals in increasing length and store the best split if reconstruction is needed.', 'Check small instances by enumerating merge trees and test any proposed optimization separately.'],
-      ['Merge piles [2,1,3], paying the total weight of each merge.', 'Merge [2,1] for 3, then [3,3] for 6, total 9.', 'Merge [1,3] for 4, then [2,4] for 6, total 10.', 'The minimum is 9, using the first split.'],
+      ['Merge piles [2,1,3], paying the total weight of each merge.', 'Merge [2,1] for 3, then [3,3] for 6, total 9.', 'Merge [1,3] for 4, then [2,4] for 6, total 10.', 'The minimum is 9. The final split is [2,1] | [3].'],
       'There are O(n²) intervals and O(n) splits per interval, so the basic DP takes O(n³) time and O(n²) space.',
       ['Use prefix sums for interval costs.', 'Do not apply a monotone-optimum optimization without establishing its assumptions.'],
       'Implement interval merge DP, reconstruct its splits and compare with exhaustive merge orders for small arrays.',

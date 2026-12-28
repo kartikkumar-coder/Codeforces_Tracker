@@ -17,7 +17,7 @@ vi.mock('@/shared/api/api', () => ({
     clearCache: vi.fn(),
     clearProfileFreshness: vi.fn(),
     hasStaleProfileData: vi.fn(() => false),
-    getContests: vi.fn(),
+    getContestCatalog: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),
     getUserRatingHistory: vi.fn(),
@@ -87,7 +87,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   vi.mocked(cfApi.clearCache).mockImplementation(() => undefined);
-  vi.mocked(cfApi.getContests).mockResolvedValue([]);
+  vi.mocked(cfApi.getContestCatalog).mockResolvedValue({ contests: [], stale: false });
   vi.mocked(cfApi.getHealth).mockResolvedValue(HEALTHY_RESPONSE);
   vi.mocked(cfApi.getUserInfo).mockResolvedValue(TEST_USER);
   vi.mocked(cfApi.getUserRatingHistory).mockResolvedValue([]);

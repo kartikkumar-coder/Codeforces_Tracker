@@ -1,0 +1,3 @@
+payment_intent,mode,currency,amount_cents,refunded_cents,fee_cents,dispute_blocked
+pi_fixture_one,test,USD,500,0,45,0
+pi_fixture_two,test,USD,500,500,45,0

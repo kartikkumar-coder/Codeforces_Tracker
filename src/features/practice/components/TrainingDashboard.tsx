@@ -82,7 +82,7 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
         {topic?.title} · {plan.level} · Target {levelTarget.toLocaleString()}{levelTarget !== plan.target ? ` (preference ${plan.target.toLocaleString()})` : ''} · {plan.minutes} min budget
       </p>
       {started && <p role="status" className="text-sm font-medium">{completedCount} of {plan.tasks.length} tasks complete</p>}
-      {started && changed && <p className="text-sm text-[rgb(var(--warning-text))]">Your settings changed. Rebuild to use them and replace today’s checklist.</p>}
+      {started && changed && <p className="text-sm text-[rgb(var(--warning-text))]">Your settings changed or matching problems became available. Rebuild to replace today’s checklist.</p>}
       <ol className="space-y-3">{plan.tasks.map(task => {
         const done = completed.includes(task.id);
         const card = task.kind === 'review' && task.problem ? cards.find(item => reviewKey(item.problem) === reviewKey(task.problem!)) : undefined;
@@ -101,7 +101,7 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
         <Button type="button" disabled={!canStart} onClick={() => { onStart(); setConfirmRebuild(false); }}>Confirm rebuild</Button>
         <Button type="button" variant="outline" onClick={() => setConfirmRebuild(false)}>Cancel</Button>
       </div> : <Button type="button" disabled={!canStart} onClick={() => started ? setConfirmRebuild(true) : onStart()}>{started ? 'Rebuild today’s plan' : 'Start today’s plan'}</Button>)}
-      {!canStart && <p className="text-sm text-[rgb(var(--muted-foreground))]">Wait for problems and profile history to finish loading before starting.</p>}
+      {!canStart && <p className="text-sm text-[rgb(var(--muted-foreground))]">Full plans need matching problems and loaded profile history. Check the problem status above or start a lesson-only session when available.</p>}
     </section>
 
     <section aria-labelledby="review-queue-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
