@@ -9,11 +9,11 @@ from pydantic import ValidationError
 from backend.middleware import CurrentSession, require_user
 from backend.services.billing import BillingError, billing_service
 from backend.services.billing_provider import (
-    ProviderError, billing_config, checkout_enabled, verify_webhook,
+    BillingConfig, ProviderError, billing_config, checkout_enabled, verify_webhook,
 )
 from backend.services.notifications import now_seconds
-from backend.services.practice_report import practice_report
-from backend.services.training_sync import TrainingSyncService
+from backend.services.practice_report import practice_calendar, practice_report
+from backend.services.training_sync import TrainingSnapshot, TrainingSyncService
 
 router = APIRouter(prefix="/billing", tags=["Practice reports"])
 PRIVATE = {"Cache-Control": "no-store", "Vary": "Cookie"}
@@ -92,9 +92,7 @@ async def checkout(request: Request, response: Response, current: CurrentSession
     return {"url": url}
 
 
-@router.get("/reports/{handle}")
-async def report(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9_.-]{1,24}$"),
-                 current: CurrentSession = Depends(require_user)) -> Response:
+async def _report_snapshot(request: Request, handle: str, current: CurrentSession) -> tuple[TrainingSnapshot, BillingConfig | None]:
     user_id = _account(request, current)
     config = billing_config()
     if not await billing_service.entitled(user_id, config.live if config else True):
@@ -103,6 +101,14 @@ async def report(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9
     snapshot = await training.get(user_id, handle)
     if snapshot.state is None:
         raise HTTPException(404, "No synced Practice profile found.", headers=PRIVATE)
+    return snapshot, config
+
+
+@router.get("/reports/{handle}")
+async def report(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9_.-]{1,24}$"),
+                 current: CurrentSession = Depends(require_user)) -> Response:
+    snapshot, config = await _report_snapshot(request, handle, current)
+    assert snapshot.state is not None
     try:
         content = practice_report(handle, snapshot.state, snapshot.revision, int(now_seconds() * 1000),
                                   public_origin=config.origin if config else None)
@@ -110,6 +116,21 @@ async def report(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9
         raise HTTPException(409, "The synced profile could not be read. Sync it again.", headers=PRIVATE) from exc
     return Response(content, media_type="text/plain", headers={
         **PRIVATE, "Content-Disposition": f'attachment; filename="practice-report-{handle}.md"',
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/reports/{handle}/calendar")
+async def report_calendar(request: Request, handle: str = Path(..., pattern=r"^[A-Za-z0-9_.-]{1,24}$"),
+                          current: CurrentSession = Depends(require_user)) -> Response:
+    snapshot, _config = await _report_snapshot(request, handle, current)
+    assert snapshot.state is not None
+    try:
+        content = practice_calendar(handle, snapshot.state, snapshot.revision, int(now_seconds() * 1000), current.account.id)
+    except (ValidationError, ValueError, OverflowError) as exc:
+        raise HTTPException(409, "The synced profile could not be read. Sync it again.", headers=PRIVATE) from exc
+    return Response(content, media_type="text/calendar", headers={
+        **PRIVATE, "Content-Disposition": f'attachment; filename="practice-plan-{handle}.ics"',
         "X-Content-Type-Options": "nosniff",
     })
 

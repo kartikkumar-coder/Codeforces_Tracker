@@ -89,9 +89,9 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
     setAttempt(value => value + 1);
   }
 
-  async function act(kind: 'checkout' | 'report') {
+  async function act(kind: 'checkout' | 'report' | 'calendar') {
     if (!accountId || operation.current || (kind === 'checkout' && needsRefresh) || !isCurrent()) return;
-    if (kind === 'report' && !HANDLE.test(handle.trim())) {
+    if (kind !== 'checkout' && !HANDLE.test(handle.trim())) {
       setActionFailed(false);
       setMessage('Enter a valid Codeforces handle.');
       return;
@@ -108,17 +108,19 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
         if (!isHostedCheckoutUrl(url)) throw new Error('Invalid checkout address');
         window.location.assign(url);
       } else {
-        const text = await billingApi.report(accountId, handle.trim(), controller.signal);
+        const text = kind === 'calendar'
+          ? await billingApi.calendar(accountId, handle.trim(), controller.signal)
+          : await billingApi.report(accountId, handle.trim(), controller.signal);
         if (controller.signal.aborted || !isCurrent()) return;
-        const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+        const url = URL.createObjectURL(new Blob([text], { type: kind === 'calendar' ? 'text/calendar;charset=utf-8' : 'text/markdown;charset=utf-8' }));
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'practice-report-' + handle.trim() + '.md';
+        link.download = kind === 'calendar' ? 'practice-plan-' + handle.trim() + '.ics' : 'practice-report-' + handle.trim() + '.md';
         document.body.appendChild(link);
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setMessage('Report downloaded.');
+        setMessage(kind === 'calendar' ? 'Calendar file downloaded.' : 'Report downloaded.');
       }
     } catch (error) {
       if (!controller.signal.aborted && isCurrent()) {
@@ -149,7 +151,7 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
   if (!offer && !offerFailed && !statusError && !status?.entitled && !status?.reviewRequired && !status?.pending && !returned) return null;
   return <section aria-labelledby="practice-reports-title" className="public-plan-offer space-y-4">
     <h2 id="practice-reports-title" className="text-xl font-semibold">Practice reports</h2>
-    <p>Download a study report from your synced Practice records, with review priorities and a four-week plan.</p>
+    <p>Download a study report and calendar reminders from your synced Practice records, with review priorities and a four-week plan.</p>
     {offer?.testMode && <p role="status">Payment test mode is enabled. No real payment is collected.</p>}
     {offer && <p>{price(offer.amountUsdCents!)} USD once for this account. No recurring charge.</p>}
     {offerFailed && !status?.entitled && <div>
@@ -169,7 +171,11 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
       </label>
       <datalist id="report-profiles">{status.profiles.map(profile => <option key={profile} value={profile} />)}</datalist>
       {status.moreProfiles && <p>Enter a handle directly to access profiles beyond the first 100.</p>}
-      <button className={button} disabled={busy || !handle.trim()} onClick={() => void act('report')}>Download report</button>
+      <div className="flex flex-wrap gap-3">
+        <button className={button} disabled={busy || !handle.trim()} onClick={() => void act('report')}>Download report</button>
+        <button className={button} disabled={busy || !handle.trim()} onClick={() => void act('calendar')}>Download calendar</button>
+      </div>
+      <p className="text-sm">The calendar file contains four all-day weekly reminders starting on today's UTC date. Import it into your calendar and move the reminders as needed.</p>
     </div> : status.reviewRequired ? <div><p role="status">A payment is under review. Avoid making another purchase.</p>
         <a className="underline" href="/support">Get help with your payment</a></div>
       : status.pending ? <div className="space-y-3">

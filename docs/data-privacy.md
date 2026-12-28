@@ -7,7 +7,9 @@ required disclosures for the actual service and hosting configuration.
 
 Practice keeps local progress in browser storage. Optional training sync sends
 the supported snapshot, including journal notes, to the signed-in account.
-Diagnostics and certain preferences remain local. Turning sync off preserves
+Diagnostics, coding lab drafts, competition opportunity plans, self-reported prize
+amounts and certain preferences remain local. Lab code can be downloaded
+separately. These records are excluded from training backups. Turning sync off preserves
 the server copy until the learner deletes it through the sync controls.
 
 Codeforces profile and problem requests use public Codeforces data. Statement

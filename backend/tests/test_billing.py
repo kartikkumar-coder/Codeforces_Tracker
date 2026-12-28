@@ -18,7 +18,7 @@ from backend.middleware import CurrentSession, require_user
 from backend.services.auth import Account, Session
 from backend.services.billing import BillingError, BillingService
 from backend.services.billing_provider import BillingConfig, billing_config, checkout_url, verify_webhook
-from backend.services.practice_report import practice_report
+from backend.services.practice_report import _calendar_text, _fold_calendar_line, practice_calendar, practice_report
 from backend.services.training_sync import TrainingSyncService
 from backend.storage import Database, SqliteDatabase
 from d1_fakes import d1_environment, migrated_connection, seed_accounts
@@ -251,6 +251,33 @@ def test_report_links_lessons_and_distinct_due_reviews_without_unsafe_origins() 
     assert "bad.example" not in unsafe
 
 
+def test_calendar_matches_report_and_keeps_private_notes_out() -> None:
+    entry = {"id": "one", "topicId": "graphs", "category": "Approach", "note": "private journal text",
+             "resolved": False, "createdAt": 100, "updatedAt": 100}
+    cards = [{"problem": {"contestId": contest, "index": "A", "name": "Example"}, "topicId": "graphs",
+              "source": "manual", "stage": 0, "dueAt": contest, "lastReviewedAt": None, "revision": 0}
+             for contest in (200, 300)]
+    document = {**state(cards=cards, journal=[entry]), "goal": goal()}
+    now = 1_767_225_600_000  # 2026-01-01 UTC
+    calendar = practice_calendar("Tourist", document, 2, now, "account-private-id")
+    unfolded = calendar.replace("\r\n ", "")
+    report = practice_report("Tourist", document, 2, now)
+    assert calendar.endswith("END:VCALENDAR\r\n") and calendar.count("BEGIN:VEVENT") == 4
+    assert "DTSTART;VALUE=DATE:20260101" in unfolded and "DTSTART;VALUE=DATE:20260122" in unfolded
+    assert "DTEND;VALUE=DATE:20260102" in unfolded
+    assert "private journal text" not in calendar and "account-private-id" not in calendar and "Tourist" not in calendar
+    assert "https://codeforces.com/contest/200/problem/A" in unfolded
+    assert "https://codeforces.com/contest/300/problem/A" in unfolded
+    assert "Study (20 min)" in unfolded and "Practice (80 min)" in report
+    assert all(len(line.encode("utf-8")) <= 75 for line in calendar.split("\r\n"))
+    assert practice_calendar("Tourist", document, 2, now, "account-private-id") == calendar
+    assert practice_calendar("Tourist", document, 2, now, "other-account") != calendar
+    assert _calendar_text("a, b; c\\d\ne") == "a\\, b\\; c\\\\d\\ne"
+    folded = _fold_calendar_line("DESCRIPTION:" + "é" * 80)
+    assert folded.replace("\r\n ", "") == "DESCRIPTION:" + "é" * 80
+    assert all(len(line.encode("utf-8")) <= 75 for line in folded.split("\r\n"))
+
+
 def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from backend.services.auth import USERS_SCHEMA_SQL
 
@@ -271,6 +298,8 @@ def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, mon
         assert client.get("/billing/status", headers={"X-Billing-Account": "b"}).status_code == 412
         assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": "https://evil.test"}).status_code == 403
         assert client.get("/billing/reports/tourist", headers={"X-Billing-Account": "a"}).status_code == 403
+        assert client.get("/billing/reports/tourist/calendar", headers={"X-Billing-Account": "a"}).status_code == 403
+        assert client.get("/billing/reports/tourist/calendar", headers={"X-Billing-Account": "b"}).status_code == 412
         assert client.post("/billing/webhook", content=b"{}").status_code == 400
         assert client.post("/billing/webhook", content=json.dumps({"livemode": True}),
                            headers={"Stripe-Signature": "valid"}).status_code == 400
@@ -292,3 +321,8 @@ def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, mon
         assert report.status_code == 200 and "Practice report for tourist" in report.text
         assert report.headers["cache-control"] == "no-store"
         assert client.get("/billing/reports/other", headers=headers).status_code == 404
+        calendar = client.get("/billing/reports/tourist/calendar", headers=headers)
+        assert calendar.status_code == 200 and calendar.text.count("BEGIN:VEVENT") == 4
+        assert calendar.headers["cache-control"] == "no-store"
+        assert calendar.headers["content-type"].startswith("text/calendar")
+        assert client.get("/billing/reports/other/calendar", headers=headers).status_code == 404

@@ -14,6 +14,16 @@ const plan: DailyPlan = { date: '2026-12-27', createdAt: 1, topicId: 'implementa
   ] };
 
 describe('Practice home', () => {
+  it('shows study steps only in the opted-in preview', () => {
+    const props = { plan, canStart: true, onStart: vi.fn(), onLesson: vi.fn(), onComplete: vi.fn(() => true) };
+    const { rerender } = render(<PracticeHome {...props} started={false} completed={[]} />);
+    expect(screen.queryByRole('list', { name: 'Session steps' })).not.toBeInTheDocument();
+    rerender(<PracticeHome {...props} started={false} completed={[]} experimentGuidance />);
+    expect(screen.getByRole('list', { name: 'Session steps' })).toHaveTextContent('Solve the recommended problem');
+    rerender(<PracticeHome {...props} started completed={[]} experimentGuidance />);
+    expect(screen.queryByRole('list', { name: 'Session steps' })).not.toBeInTheDocument();
+  });
+
   it('starts the saved checklist only on request and offers a lesson while loading', () => {
     const onStart = vi.fn(), onLesson = vi.fn();
     const onComplete = vi.fn(() => true);

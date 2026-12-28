@@ -18,10 +18,12 @@ from backend.config import get_settings
 from backend.services.problem_statement import ProblemStatementError, get_problem_statement
 from backend.routes.feedback import router as feedback_router
 from backend.routes.first_session import router as first_session_router
+from backend.routes.practice_experiment import router as practice_experiment_router
 
 router = APIRouter(prefix="/general", tags=["general"])
 router.include_router(feedback_router)
 router.include_router(first_session_router)
+router.include_router(practice_experiment_router)
 
 
 def _apply_cache_headers(response: Response) -> None:

@@ -39,6 +39,8 @@ def main():
     origin = f"http://127.0.0.1:{server.server_port}"
     writes = []
     problems_unavailable = False
+    study_arm = None
+    study_calls = []
     problems = [
         {"contestId": 2100 + i, "index": "A", "name": f"Exercise {rating}",
          "type": "PROGRAMMING", "rating": rating, "tags": ["implementation"]}
@@ -51,6 +53,17 @@ def main():
         if not request.url.startswith(origin + "/"):
             route.abort()
         elif url.path.startswith("/api/"):
+            if study_arm and url.path == "/api/general/practice-experiment":
+                if request.method == "GET":
+                    route.fulfill(json={"available": True, "processing": True})
+                elif request.method == "POST":
+                    payload = request.post_data_json
+                    assert set(payload) == {"token", "action", "consent"} and payload["consent"] is True
+                    study_calls.append(payload["action"])
+                    route.fulfill(status=200, json={"arm": study_arm}) if payload["action"] == "assign" else route.fulfill(status=204)
+                else:
+                    route.abort()
+                return
             if request.method != "GET":
                 writes.append(request.method + " " + url.path)
                 route.abort()
@@ -316,6 +329,41 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             context.close()
             print("PASS offline lesson, retry, explicit rebuild and keyboard focus")
+            for study_arm in ("control", "variant"):
+                study_calls.clear()
+                context = browser.new_context(viewport={"width": 390, "height": 844},
+                                              reduced_motion="reduce", service_workers="block")
+                context.route("**/*", route_request)
+                page = context.new_page()
+                page.goto(origin + "/practice", wait_until="networkidle")
+                join = page.get_by_role("button", name="Agree and join the study")
+                expect(join).to_be_visible(timeout=30000)
+                assert not study_calls
+                join.focus()
+                page.keyboard.press("Enter")
+                expect(page.get_by_text("Study joined.")).to_be_visible()
+                steps = page.get_by_role("list", name="Session steps")
+                if study_arm == "variant":
+                    expect(steps).to_be_visible()
+                else:
+                    expect(steps).to_have_count(0)
+                page.get_by_role("button", name="Report confusing guidance").click()
+                expect(page.get_by_role("button", name="Confusing guidance reported")).to_be_disabled()
+                home = page.get_by_role("region", name="Start today’s session")
+                home.get_by_role("button", name="Start today’s plan").click()
+                page.get_by_role("button", name="Mark study task done").click()
+                for _ in range(5):
+                    if page.get_by_role("heading", name="Today’s session is complete").is_visible():
+                        break
+                    page.get_by_role("button", name="Mark practice task done").click()
+                expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
+                page.get_by_role("button", name="Withdraw from study").click()
+                expect(page.get_by_role("region", name="Optional Practice study")).to_have_count(0)
+                assert study_calls == ["assign", "confusing", "completed", "revoke"], study_calls
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                context.close()
+                print(f"PASS {study_arm} study consent, keyboard, completion, withdrawal and reduced motion")
+            study_arm = None
             browser.close()
         assert not writes, writes
         print("PASS no API writes")

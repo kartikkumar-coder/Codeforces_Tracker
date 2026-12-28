@@ -31,7 +31,8 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Feedback must never enter application request logs with client metadata.
-        if request.url.path.rstrip("/") in {"/api/general/feedback", "/api/general/first-session"}:
+        if request.url.path.rstrip("/") in {"/api/general/feedback", "/api/general/first-session",
+                                          "/api/general/practice-experiment"}:
             return await call_next(request)
         start_time = time.time()
 

@@ -36,6 +36,11 @@ export const billingApi = {
       '/billing/reports/' + encodeURIComponent(handle), { ...options(account, signal), responseType: 'text' }
     )).data;
   },
+  async calendar(account: string, handle: string, signal: AbortSignal) {
+    return (await cfApi.client.get<string>(
+      '/billing/reports/' + encodeURIComponent(handle) + '/calendar', { ...options(account, signal), responseType: 'text' }
+    )).data;
+  },
 };
 
 export function isHostedCheckoutUrl(value: string): boolean {

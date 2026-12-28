@@ -1,14 +1,24 @@
 """The native database works in a checkout that has no database directory."""
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 import anyio
 import pytest
 
+from backend.config import get_settings
 from backend.services.cache import CacheService
 from backend.storage import SqliteDatabase
+
+
+def test_pytest_default_database_is_outside_the_checkout() -> None:
+    """Application lifespan tests must never initialize the owner's database."""
+    path = Path(get_settings().db_path).resolve()
+    root = Path(__file__).resolve().parents[2]
+    assert str(path) == os.environ["DB_PATH"]
+    assert not path.is_relative_to(root)
 
 
 def test_the_database_directory_is_created_when_it_is_missing(tmp_path: Path) -> None:

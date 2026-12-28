@@ -19,6 +19,7 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "test:study-references": "node scripts/test-study-references.mjs",
+    "test:study-labs": "node scripts/test-study-labs.mjs",
     "test:language-examples": "node scripts/test-language-examples.mjs",
     "economics": "node scripts/unit-economics.mjs",
     "test:public-topics": "node --test scripts/public-topics-config.test.mjs && python scripts/check-public-topics.py",

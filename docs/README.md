@@ -13,9 +13,13 @@
 | [Billing operations](billing-operations.md) | Read-only retained-record aggregates and accounting limitations |
 | [Public support](public-support.md) | Public contact configuration and troubleshooting |
 | [Product economics](unit-economics.md) | Local scenario estimates and assumptions |
+| [Commercial validation](commercial-validation.md) | Offer testing, launch gates and provider dependencies |
 | [Product experiments](experiments.md) | Fixed-window aggregate evaluation and guardrails |
+| [Learner pilot](pilot-study.md) | Consent, observation tasks and commercial review |
 | [Editor loading](editor-loading.md) | Language loading, recovery and bundle measurements |
 | [Code runner isolation](runner-isolation.md) | Browser sandbox, runtime downloads and verification |
+| [Runnable study labs](runnable-study-labs.md) | Coding challenges, local drafts and example verification |
+| [Competition planning](competition-planning.md) | Organizer directories, entry checklists and local prize records |
 | [Product feedback](product-feedback.md) | Consent, retention and operator review |
 | [Data and privacy](data-privacy.md) | Public data explanations and launch review |
 | [First-session measurement](first-session-measurement.md) | Optional guest funnel, retention and reporting |

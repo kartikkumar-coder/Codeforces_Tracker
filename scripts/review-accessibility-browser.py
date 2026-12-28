@@ -54,6 +54,8 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                 route.fulfill(status=401, json={"detail": "Anonymous fixture"})
             elif path == "/api/support":
                 route.fulfill(json={"email": None})
+            elif path == "/api/general/practice-experiment":
+                route.fulfill(json={"available": True, "processing": True})
             elif path == "/api/general/health":
                 route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
             elif path == "/api/general/problems":
@@ -138,6 +140,18 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     scan(page, label + " graphs")
                     page.get_by_role("button", name="Next step", exact=True).click()
                     scan(page, label + " walkthrough step")
+                    page.get_by_label("Choose a topic").select_option("segment-tree")
+                    page.get_by_role("button", name="Predict the next step").click()
+                    expect(page.get_by_role("group", name="What happens next?")).to_be_visible()
+                    scan(page, label + " segment tree prediction")
+                    page.get_by_role("link", name="Plan a competition opportunity").click()
+                    page.get_by_role("button", name="Add an opportunity").click()
+                    scan(page, label + " opportunity form")
+                    page.get_by_role("button", name="Cancel edit").click()
+                    page.get_by_label("Choose a topic").select_option("binary-search")
+                    page.get_by_role("group", name="Study and problem levels").get_by_role("button", name="Advanced").click()
+                    page.get_by_text("Code this lab locally").click()
+                    scan(page, label + " study lab")
                 elif path.startswith("/solve/"):
                     page.get_by_text("Design a custom test").click()
                     page.get_by_label("Test goal").select_option("boundary")

@@ -20,7 +20,7 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
       <div className="public-information-sections">
         <section>
           <h2>Browser storage</h2>
-          <p>Practice can save plans, reviews, journal entries and preferences in this browser. Diagnostic answers and some learning preferences remain local. Clearing browser storage can remove local progress. Export a Practice backup when that option is available before clearing it.</p>
+          <p>Practice can save plans, reviews, journal entries and preferences in this browser. Diagnostic answers, coding lab drafts, competition opportunity plans and any prize amounts you enter remain local. Lab code can be downloaded separately. Clearing browser storage can remove local progress. Practice backups cover supported training data and exclude these local records.</p>
           <PublicLink className="public-back-link" href="/practice" destination="practice" onNavigate={onNavigate}>Open Practice</PublicLink>
         </section>
         <section>

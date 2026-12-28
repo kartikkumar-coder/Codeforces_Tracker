@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
 import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
+import { OpportunityPlanner } from '@/features/practice/components/OpportunityPlanner';
 import { ProgressInsightsPanel } from '@/features/practice/components/ProgressInsights';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
@@ -11,6 +12,8 @@ import { PracticeHome } from '@/features/practice/components/PracticeHome';
 import { ReturnPracticePanel } from '@/features/practice/components/ReturnPracticePanel';
 import { FirstSessionMeasurement } from '@/features/practice/components/FirstSessionMeasurement';
 import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSessionMeasurement';
+import { PracticeExperiment } from '@/features/practice/components/PracticeExperiment';
+import { usePracticeExperiment } from '@/features/practice/model/usePracticeExperiment';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
@@ -295,6 +298,8 @@ function LearningPath({
   const measurementEligible = accountId === null && !handle && !hasProfile;
   const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
     !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
+  const experiment = usePracticeExperiment(measurementEligible, activePlan?.createdAt ?? null,
+    !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
   const canStartFull = !problemsLoading && !problemsFailed && !submissionsLoading && dailySuggestions.length > 0;
   const lessonOnlyAvailable = !activePlan && !problemsLoading && !submissionsLoading && (problemsFailed || !dailySuggestions.length);
   const canUpgrade = !!activePlan && canStartFull && !activePlan.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
@@ -454,7 +459,10 @@ function LearningPath({
       hasPractice = next.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
       return { ...current, plan: next };
     });
-    if (saved && !activePlan) measurement.start(time, hasPractice);
+    if (saved && !activePlan) {
+      measurement.start(time, hasPractice);
+      experiment.start(time, hasPractice);
+    }
   };
   const toggleTask = (id: string) => training.update(current => {
     if (!current.plan || !activePlan || current.plan.createdAt !== activePlan.createdAt || !current.plan.tasks.some(task => task.id === id)) return current;
@@ -506,11 +514,14 @@ function LearningPath({
         <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryPreferences}>Retry learning storage</button>
       </div>}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
+        experimentGuidance={experiment.processing && !experiment.paused && !experiment.expired
+          && !experiment.session?.revoking && experiment.session?.arm === 'variant'}
         canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}
         lessonOnlyAvailable={lessonOnlyAvailable} canUpgrade={canUpgrade} onStartLessonOnly={() => startPlan(true)}
         blockedReason={lessonOnlyAvailable ? problemsFailed
           ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
           : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
+      <PracticeExperiment experiment={experiment} started={!!activePlan} />
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
@@ -555,6 +566,7 @@ function LearningPath({
         onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
         onReview={(problem, topicId) => { if (addReview(problem, 'manual', topicId)) setTrainingFeedback('Problem added to the review schedule.'); }}
         onLog={(problem, topicId) => beginJournal(problem, topicId)} />
+      <OpportunityPlanner accountId={accountId} handle={handle} onOpenTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
       <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
         availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
       </details>
@@ -651,7 +663,7 @@ function LearningPath({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm text-[rgb(var(--muted-foreground))]">{topic.stage}</p>
-            <h3 ref={lessonHeading} tabIndex={-1} className="mt-1 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
+            <h3 ref={lessonHeading} tabIndex={-1} className="mt-1 scroll-mt-24 font-display text-2xl font-semibold text-[rgb(var(--foreground))]">{topic.title}</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[rgb(var(--foreground))]">{topic.goal}</p>
           </div>
           <div className="min-w-48">
@@ -680,7 +692,7 @@ function LearningPath({
           className="mt-2 text-sm text-[rgb(var(--primary))] underline">Return to recommended topic</button>}
 
         <div className="mt-6">
-          <TopicMasteryPanel topic={topic} learningKey={storageKey} mastery={mastery} level={level}
+          <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
             onLevel={next => setLevelChoice({ topicId: topic.id, level: next })} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>

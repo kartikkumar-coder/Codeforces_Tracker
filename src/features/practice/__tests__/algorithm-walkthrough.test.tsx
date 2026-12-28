@@ -4,6 +4,23 @@ import { AlgorithmWalkthrough } from '@/features/practice/components/AlgorithmWa
 import TopicStudyReader from '@/features/practice/components/TopicStudyReader';
 
 describe('algorithm walkthrough controls', () => {
+  it('supports optional predictions without advancing or recording progress', () => {
+    render(<AlgorithmWalkthrough topic="binary-search" />);
+    const region = screen.getByRole('region', { name: 'Algorithm walkthrough' });
+    const toggle = within(region).getByRole('button', { name: 'Predict the next step' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
+    const question = within(region).getByRole('group', { name: 'What happens next?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Initialize the interval' }));
+    expect(within(question).getByRole('status')).toHaveTextContent('Try again');
+    fireEvent.click(within(question).getByRole('button', { name: 'Move the right boundary' }));
+    expect(within(question).getByRole('status')).toHaveTextContent('Correct.');
+    expect(within(region).getByText(/Step 1 of/)).toBeVisible();
+    fireEvent.click(within(region).getByRole('button', { name: 'Next step' }));
+    expect(within(region).queryByRole('group', { name: 'What happens next?' })).not.toBeInTheDocument();
+  });
+
   it('steps backwards and forwards, resets, and changes examples', () => {
     render(<AlgorithmWalkthrough topic="binary-search" />);
     const region = screen.getByRole('region', { name: 'Algorithm walkthrough' });
@@ -54,7 +71,9 @@ describe('algorithm walkthrough controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
     view.rerender(<TopicStudyReader {...props} topicId="two-pointers" />);
     expect(screen.getByText(/Step 1 of/)).toBeVisible();
-    view.rerender(<TopicStudyReader {...props} topicId="sorting" />);
+    view.rerender(<TopicStudyReader {...props} topicId="implementation" />);
+    expect(screen.getByRole('region', { name: 'Algorithm walkthrough' })).toHaveTextContent('counter');
+    view.rerender(<TopicStudyReader {...props} topicId="unknown-topic" />);
     expect(screen.queryByRole('region', { name: 'Algorithm walkthrough' })).not.toBeInTheDocument();
     expect(props.onStudied).not.toHaveBeenCalled();
     expect(props.onPractice).not.toHaveBeenCalled();

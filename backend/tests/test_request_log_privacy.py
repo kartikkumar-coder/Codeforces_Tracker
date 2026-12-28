@@ -3,10 +3,28 @@
 import logging
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from backend import middleware
+
+
+@pytest.mark.anyio
+async def test_experiment_requests_are_excluded_from_application_logs(caplog):
+    app = FastAPI()
+
+    @app.get("/api/general/practice-experiment")
+    async def experiment():
+        return {"available": False}
+
+    app.add_middleware(middleware.LoggingMiddleware)
+    transport = ASGITransport(app=app)  # type: ignore[arg-type]
+    caplog.set_level(logging.INFO, logger="backend.middleware")
+    async with AsyncClient(transport=transport, base_url="http://fixture.test") as client:
+        assert (await client.get("/api/general/practice-experiment?private=value")).status_code == 200
+    assert not [record for record in caplog.records if record.name == "backend.middleware"]
 
 
 def test_request_logs_use_route_patterns_and_hide_client_values(monkeypatch, caplog):

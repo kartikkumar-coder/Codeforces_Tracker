@@ -1,0 +1,102 @@
+{
+  "implementation": {
+    "input": "First n, then n lines of time kind amount. Kind is R for reset or D for deposit. Reset ignores amount. Process by time, resets before deposits.",
+    "output": "The final balance.",
+    "cases": [["4\n2 D 4\n1 D 3\n2 R 0\n2 D 5\n", "9\n"], ["0\n", "0\n"], ["3\n1 D 9\n2 D 2\n3 R 0\n", "0\n"]]
+  },
+  "brute-force": {
+    "input": "First n and W, then n integers. Choose any subset of positions with sum at most W, including the empty subset.",
+    "output": "The largest qualifying sum, or NONE if no subset qualifies.",
+    "cases": [["4 10\n2 5 4 7\n", "9\n"], ["2 -2\n-4 3\n", "-4\n"], ["2 -1\n1 2\n", "NONE\n"]]
+  },
+  "sorting": {
+    "input": "First n, then n integers.",
+    "output": "The number of pairs i < j with a[i] > a[j].",
+    "cases": [["4\n3 1 2 2\n", "3\n"], ["3\n2 2 2\n", "0\n"], ["4\n4 3 2 1\n", "6\n"]]
+  },
+  "prefix-sums": {
+    "input": "First n and q, then n integers, then q lines l r x. Add x to indices in the zero-based half-open range [l,r).",
+    "output": "The final n values in order, separated by spaces.",
+    "cases": [["4 2\n1 2 3 4\n1 3 5\n2 4 -2\n", "1 7 6 2\n"], ["2 1\n5 6\n1 1 9\n", "5 6\n"], ["3 1\n0 0 0\n0 3 -4\n", "-4 -4 -4\n"]]
+  },
+  "two-pointers": {
+    "input": "First n and K, then n nonnegative integers. An empty window is allowed.",
+    "output": "The maximum length of a contiguous window with sum at most K.",
+    "cases": [["4 4\n2 1 3 1\n", "2\n"], ["3 0\n0 0 0\n", "3\n"], ["1 0\n5\n", "0\n"]]
+  },
+  "binary-search": {
+    "input": "First n and D, then n positive weights in shipping order. Each day ships a consecutive batch.",
+    "output": "The minimum capacity that ships all weights in at most D days.",
+    "cases": [["3 2\n3 2 2\n", "4\n"], ["3 1\n1 2 3\n", "6\n"], ["3 5\n2 8 1\n", "8\n"]]
+  },
+  "greedy": {
+    "input": "First n, then n lines start end for half-open meetings with start < end.",
+    "output": "The maximum number of nonoverlapping meetings. Meetings may touch.",
+    "cases": [["4\n0 4\n1 2\n2 3\n3 5\n", "3\n"], ["2\n0 1\n1 2\n", "2\n"], ["2\n0 5\n1 4\n", "1\n"]]
+  },
+  "data-structures": {
+    "input": "First n and k, then n integers. Require 1 ≤ k ≤ n.",
+    "output": "The minimum of each length-k window, in order, separated by spaces.",
+    "cases": [["4 2\n4 2 2 3\n", "2 2 2\n"], ["3 1\n3 -1 2\n", "3 -1 2\n"], ["3 3\n4 2 8\n", "2\n"]]
+  },
+  "backtracking": {
+    "input": "First n and S, then n nonnegative integers. Each position may be used once.",
+    "output": "YES if a subset sums to S, otherwise NO. The empty subset is allowed.",
+    "cases": [["3 5\n2 3 5\n", "YES\n"], ["2 3\n2 4\n", "NO\n"], ["2 0\n2 4\n", "YES\n"]]
+  },
+  "number-theory": {
+    "input": "Two integers a and m, with m ≥ 2.",
+    "output": "The inverse of a modulo m in [0,m), or NONE if it does not exist.",
+    "cases": [["3 7\n", "5\n"], ["2 6\n", "NONE\n"], ["-3 7\n", "2\n"]]
+  },
+  "strings": {
+    "input": "Two nonempty whitespace-free strings text and pattern.",
+    "output": "All zero-based starting positions of matches, including overlaps, separated by spaces. Print NONE if there are no matches.",
+    "cases": [["ababa aba\n", "0 2\n"], ["aaaa aa\n", "0 1 2\n"], ["abc abcd\n", "NONE\n"]]
+  },
+  "graphs": {
+    "input": "First n and m, then m directed edges u v with vertices numbered 1 through n.",
+    "output": "A topological order using a FIFO queue, initially enqueuing ready vertices in ascending order and visiting edges in input order. Print CYCLE if no full order exists.",
+    "cases": [["3 2\n1 3\n2 3\n", "1 2 3\n"], ["3 3\n1 3\n2 3\n3 1\n", "CYCLE\n"], ["4 2\n1 2\n1 3\n", "1 4 2 3\n"]]
+  },
+  "trees": {
+    "input": "First n and q, then n−1 undirected edges, then q pairs u v. Vertices are numbered 1 through n. Root the tree at 1.",
+    "output": "The lowest common ancestor for each query, one per line.",
+    "cases": [["4 3\n1 2\n1 3\n2 4\n4 3\n4 2\n4 4\n", "1\n2\n4\n"], ["1 1\n1 1\n", "1\n"], ["3 2\n1 2\n2 3\n1 3\n2 3\n", "1\n2\n"]]
+  },
+  "shortest-paths": {
+    "input": "First n, m and source s, then m directed edges u v w. Vertices are numbered 1 through n.",
+    "output": "For each vertex in order print its shortest distance, INF if unreachable, or -INF if unbounded below. Separate values by spaces.",
+    "cases": [["5 4 1\n1 2 1\n2 3 -3\n3 2 1\n3 4 2\n", "0 -INF -INF -INF INF\n"], ["3 2 1\n2 3 -2\n3 2 1\n", "0 INF INF\n"], ["3 2 1\n1 2 4\n2 3 -1\n", "0 4 3\n"]]
+  },
+  "dsu": {
+    "input": "First n and q, then q operations. + id u v adds an undirected edge, - id removes it, and ? u v asks if vertices are connected. Vertices are numbered 1 through n. IDs are unique and removals are valid.",
+    "output": "For each query print YES or NO on its own line.",
+    "cases": [["3 5\n+ 1 1 2\n+ 2 2 3\n? 1 3\n- 1\n? 1 3\n", "YES\nNO\n"], ["2 4\n+ 1 1 2\n+ 2 1 2\n- 1\n? 1 2\n", "YES\n"], ["2 2\n? 1 1\n? 1 2\n", "YES\nNO\n"]]
+  },
+  "dp": {
+    "input": "First n, then n positive pile weights. Merge adjacent piles until one remains. Each merge costs the sum of the two piles.",
+    "output": "The minimum total merge cost.",
+    "cases": [["3\n2 1 3\n", "9\n"], ["1\n7\n", "0\n"], ["4\n1 1 1 1\n", "8\n"]]
+  },
+  "bitmasks": {
+    "input": "First n, then 2^n integers f indexed by mask in ascending numeric order.",
+    "output": "For each mask m in order, sum f[s] over all submasks s of m, including m and 0.",
+    "cases": [["2\n1 2 3 4\n", "1 3 4 10\n"], ["0\n7\n", "7\n"], ["2\n-1 0 2 -3\n", "-1 -1 1 -2\n"]]
+  },
+  "combinatorics": {
+    "input": "First N and k, then k positive divisors.",
+    "output": "The count of integers in [1,N] divisible by at least one listed divisor.",
+    "cases": [["10 2\n2 3\n", "7\n"], ["10 2\n2 2\n", "5\n"], ["5 2\n7 9\n", "0\n"]]
+  },
+  "segment-tree": {
+    "input": "First n and q, then n integers. Each operation is + l r x to add x on [l,r), or ? l r to query the sum. Indices are zero-based.",
+    "output": "The sum for each query, one per line.",
+    "cases": [["4 2\n1 2 3 4\n+ 1 4 2\n? 2 4\n", "11\n"], ["2 3\n1 2\n+ 0 2 3\n+ 1 2 -2\n? 0 2\n", "7\n"], ["2 2\n4 5\n+ 1 1 9\n? 1 1\n", "0\n"]]
+  },
+  "divide-conquer": {
+    "input": "First n, then n pairs x y. There are at least two points.",
+    "output": "The minimum squared Euclidean distance between two distinct input positions.",
+    "cases": [["3\n0 0\n3 4\n1 0\n", "1\n"], ["2\n0 0\n3 4\n", "25\n"], ["3\n1 2\n4 7\n1 2\n", "0\n"]]
+  }
+}

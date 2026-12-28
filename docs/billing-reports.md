@@ -7,6 +7,10 @@ review priorities, self-rated review history and saved goals to build a
 four-week study plan. The plan links to public topic lessons and assigns distinct
 due problems from the learner's own records when available. It explains the
 ranking and omits journal notes. It does not predict ratings or earnings.
+The same account can download an iCalendar file with four all-day weekly
+reminders. The dates start on the current UTC date and can be moved after
+import. The file contains suggested study tasks and omits journal text.
+Importing a new export can create duplicates in some calendar applications.
 
 ## Before activation
 

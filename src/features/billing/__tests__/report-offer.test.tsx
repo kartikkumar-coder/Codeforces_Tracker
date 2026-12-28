@@ -19,15 +19,35 @@ beforeEach(() => {
   vi.spyOn(billingApi, 'confirm').mockResolvedValue({ entitled: false });
   vi.spyOn(billingApi, 'checkout').mockResolvedValue('https://checkout.stripe.com/c/pay/test');
   vi.spyOn(billingApi, 'report').mockResolvedValue('# Report');
+  vi.spyOn(billingApi, 'calendar').mockResolvedValue('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');
 });
 
 describe('optional Practice report offer', () => {
+  it('downloads the entitled account calendar without requesting a new purchase', async () => {
+    const OriginalURL = URL;
+    const create = vi.fn(() => 'blob:fixture');
+    vi.stubGlobal('URL', class extends OriginalURL {
+      static createObjectURL = create;
+      static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, entitled: true, profiles: ['tourist'] });
+    render(<ReportOffer />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download calendar' }));
+    expect(await screen.findByText('Calendar file downloaded.')).toBeVisible();
+    expect(billingApi.calendar).toHaveBeenCalledWith('a', 'tourist', expect.any(AbortSignal));
+    expect(billingApi.checkout).not.toHaveBeenCalled();
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('practice-plan-tourist.ics');
+    expect(create).toHaveBeenCalledOnce();
+  });
   it('hides the offer when disabled and there is no account', async () => {
     vi.mocked(billingApi.offer).mockResolvedValue({ available: false, amountUsdCents: null, testMode: false });
     const { container } = render(<ReportOffer />);

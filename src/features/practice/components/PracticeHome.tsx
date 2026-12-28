@@ -14,6 +14,7 @@ interface Props {
   lessonOnlyAvailable?: boolean;
   canUpgrade?: boolean;
   blockedReason?: string;
+  experimentGuidance?: boolean;
   onStartLessonOnly?: () => void;
   onStart: () => void;
   onLesson: (topicId: string, level: MasteryLevel) => void;
@@ -26,7 +27,7 @@ function focusTask(id?: string) {
   element?.scrollIntoView?.({ block: 'center' });
 }
 
-export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
+export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, experimentGuidance = false, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
   const next = started ? nextTrainingTask(plan, completed) : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfter = useRef<string | null>(null);
@@ -64,6 +65,11 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
         : `${count} of ${plan.tasks.length} tasks complete${next ? ` · ${next.minutes} min` : ''}.`}
     </p>
     {next && <p className="text-sm">{next.reason}</p>}
+    {!started && experimentGuidance && <ol aria-label="Session steps" className="list-decimal space-y-1 pl-5 text-sm">
+      <li>Read the guided lesson.</li>
+      <li>Solve the recommended problem.</li>
+      <li>Mark the checklist and review what you learned.</li>
+    </ol>}
     {!started && <Button type="button" disabled={!canStart} onClick={onStart}>Start today’s plan</Button>}
     {!started && !canStart && <p role="status" className="text-sm">{blockedReason ?? 'Waiting for practice data. You can still open the lesson.'}</p>}
     {!started && lessonOnlyAvailable && onStartLessonOnly && <div className="space-y-1">

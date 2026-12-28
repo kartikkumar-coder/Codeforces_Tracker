@@ -71,7 +71,10 @@ any new delivery mechanism.
 
 ### Phase 24 — Commercial operations
 
-The local scenario estimator, offline billing configuration checker and read-only retained-record aggregate report are available. The aggregate report cannot establish profit or settlement. Before enabling sales, define support ownership, refund policy, tax handling,
+The local scenario estimator, offline billing configuration checker, read-only
+retained-record aggregate report and [offline reconciliation](billing-operations.md)
+are available. The aggregate report cannot establish profit or settlement.
+Before enabling sales, define support ownership, refund policy, tax handling,
 privacy disclosures and a reconciliation procedure. Exercise a provider sandbox
 end to end. Track gross receipts, refunds, provider fees, infrastructure costs
 and support time separately. Review net contribution before changing prices.
@@ -83,14 +86,16 @@ cohorts over the same time window and report sample sizes. Stop experiments
 that reduce learning completion or increase support burden. Keep a record of
 decisions and remove unsuccessful variants.
 
-The local [experiment evaluator](experiments.md) reviews predeclared aggregate
-counts. Variant assignment and real user experiments remain future work.
+The local [experiment workflow](experiments.md) supports a consented,
+disabled-by-default Practice guidance comparison and aggregate evaluation.
+Real user results and any rollout decision remain outstanding.
 
 ### Phase 26 — Interactive explanations
 
-Implemented locally for binary search, prefix sums, two pointers and breadth-first
-search. Learners step through bounded examples and check their reasoning. More
-topics require their own verified examples.
+Implemented locally for all 20 curriculum topics. Learners step through bounded
+examples, try their own inputs and predict the next step. Model tests compare
+the traces with independent calculations. Each topic currently has one
+walkthrough algorithm, with more examples and learner validation still useful.
 
 ### Phase 27 — Portable training backups
 
@@ -141,6 +146,8 @@ explicit rebuild after matching problems become available.
 Invite a small, consenting group to try the beginner path and report where they
 get stuck. Review opt-in completion alongside qualitative feedback and its
 selection bias. Improve the weakest step before expanding acquisition.
+The [pilot guide](pilot-study.md) supplies a consent script, observation tasks
+and an evidence review template. Participant findings remain outstanding.
 
 ### Phase 35 — Commercial launch review
 
@@ -148,6 +155,26 @@ Review the offer with potential buyers and establish support, refund, tax and
 privacy responsibilities. Verify checkout, fulfillment and refunds in a
 provider sandbox. Review actual costs and reconcile provider records before
 considering a live launch. The owner decides whether and when to activate it.
+The [pilot guide](pilot-study.md), [commercial validation guide](commercial-validation.md)
+and [billing operations guide](billing-operations.md)
+prepare these reviews. External evidence and the launch decision remain open.
+
+### Phase 36 — Runnable learning labs
+
+Implemented locally. Every topic offers a coding challenge with explicit input
+and output formats, three public examples, a browser sandbox and separate local
+language drafts. Earlier levels can open the advanced challenge optionally.
+The [lab guide](runnable-study-labs.md) describes limits and verification.
+Public example results remain separate from judged submissions and mastery.
+
+### Phase 37 — Practice and competition planning
+
+Implemented locally. Paid Practice reports include an optional calendar download
+with four all-day study reminders. Learners can browse official competition
+directories, save an entry checklist and optionally record a prize they have
+received. Opportunity plans and prize records stay in the current browser.
+Organizers determine eligibility, deadlines and prizes. The site does not verify
+or pay awards. See [competition planning](competition-planning.md).
 
 ## Design references
 

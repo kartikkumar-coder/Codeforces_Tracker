@@ -1,5 +1,48 @@
 # Local release review
 
+## Practice labs and commercial validation review
+
+The local changes add runnable labs and guidance for all 20 curriculum topics,
+competition planning, report calendar export, a consented Practice experiment
+and offline commercial validation tools. The experiment and paid offer remain
+disabled by default. No deployment, merge, payment or outreach was performed.
+Real demand, learning gains and profit remain unverified.
+
+The frontend passed 795 tests in 112 files. Type checking, architecture checks,
+the production build and 26 Node script tests passed. The unchanged revision and
+current tree each produced the same 10 Oxlint warnings. The largest entry chunk
+was 391,668 bytes on the unchanged revision and 391,842 bytes in the current
+tree. The four-chunk static entry closure was 544,198 and 544,372 bytes
+respectively, or 165,330 and 165,417 bytes gzip. Neither build had a chunk above
+500 kB. Both builds reported Vite plugin timing information, which varies with
+machine load.
+
+An initial native test run initialized the default local database through the
+application lifespan. The test harness now sets `DB_PATH` to a newly created
+temporary directory before importing the application, and a regression checks
+that the default path is outside the checkout. The local database was left
+untouched after the timestamp change was detected. No pre-run snapshot was
+available to establish whether any earlier session data changed.
+
+The isolated native suite passed 473 tests with one skip for the intentionally
+unconfigured deployed-Worker comparison. The unchanged revision passed 458
+tests with the same skip. Both runs produced 126 warnings from the same
+Starlette and httpx deprecations and pytest configuration option. Ruff passed,
+and MyPy checked 128 source files without issues. The separate local Worker
+review passed 13 parity scenarios and checked experiment withdrawal, feedback
+and disabled billing against local D1.
+
+The browser fixtures passed for walkthroughs, runnable labs, competition
+planning, training, first-session consent, billing, public entry and topic
+handoff. The accessibility fixture reported zero axe violations in 60 checks.
+Desktop and mobile checks exercised keyboard access and reduced motion.
+GNU C++17 differential tests passed for 20 references with undefined-behavior
+sanitization, all 60 lab fixtures passed, and nine language examples passed.
+Browser fixtures used synthetic data and blocked external writes. The lab
+runtime fixture was mocked and cannot verify CDN availability.
+
+## Earlier review
+
 This review covers the commercial learning work on the local feature branch.
 No deployment, merge, real account mutation or payment was performed.
 

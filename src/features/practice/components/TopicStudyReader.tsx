@@ -8,9 +8,14 @@ import { INTERACTIVE_LESSONS } from '@/features/practice/study/interactive';
 import { InteractiveStudy } from '@/features/practice/components/InteractiveStudy';
 import { GuidedReasoning } from '@/features/practice/components/GuidedReasoning';
 import { AlgorithmWalkthrough } from '@/features/practice/components/AlgorithmWalkthrough';
+import { StudyLabWorkspace } from '@/features/practice/components/StudyLabWorkspace';
+import type { RunnableLabTopic } from '@/features/practice/model/studyLab';
+import labCases from '@/features/practice/study/labCases.json';
 import { WALKTHROUGH_TOPICS } from '@/features/practice/study/walkthroughs';
 
 interface TopicStudyReaderProps {
+  learningKey?: string;
+  allowLegacyLabRecovery?: boolean;
   topicId: string;
   level: MasteryLevel;
   studied: boolean;
@@ -18,7 +23,7 @@ interface TopicStudyReaderProps {
   onPractice: () => void;
 }
 
-export default function TopicStudyReader({ topicId, level, studied, onStudied, onPractice }: TopicStudyReaderProps) {
+export default function TopicStudyReader({ learningKey = 'guest', allowLegacyLabRecovery = false, topicId, level, studied, onStudied, onPractice }: TopicStudyReaderProps) {
   const [copyStatus, setCopyStatus] = useState('');
   const chapter = MASTERY_STUDY[topicId]?.[level];
   const deepDives = level === 'advanced' ? DEEP_STUDY[topicId] : [];
@@ -120,6 +125,7 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
         <p>{lab.task}</p>
         <p className="text-[rgb(var(--muted-foreground))]"><strong>Constraints.</strong> {lab.limits}</p>
         <p><strong>Example.</strong> {lab.example}</p>
+        {Object.hasOwn(labCases, topicId) && <StudyLabWorkspace scope={learningKey} allowLegacyRecovery={allowLegacyLabRecovery} topic={topicId as RunnableLabTopic} />}
         <details>
           <summary className="cursor-pointer text-[rgb(var(--primary))]">Show a lab hint</summary>
           <p className="mt-1">{lab.hint}</p>
@@ -148,6 +154,19 @@ export default function TopicStudyReader({ topicId, level, studied, onStudied, o
           </pre>
         </details>}
       </section>}
+      {!lab && STUDY_LABS[topicId] && Object.hasOwn(labCases, topicId) &&
+        <section className="space-y-2 rounded-lg border border-[rgb(var(--card-border))] p-4">
+          <h6 className="font-semibold">Optional coding challenge</h6>
+          <p className="font-medium">{STUDY_LABS[topicId].title}</p>
+          <p>This advanced lab is available whenever you want an extra challenge.</p>
+          <details>
+            <summary className="cursor-pointer text-[rgb(var(--primary))]">Read the challenge</summary>
+            <p className="mt-2">{STUDY_LABS[topicId].task}</p>
+            <p><strong>Constraints.</strong> {STUDY_LABS[topicId].limits}</p>
+            <p><strong>Example.</strong> {STUDY_LABS[topicId].example}</p>
+          </details>
+          <StudyLabWorkspace scope={learningKey} allowLegacyRecovery={allowLegacyLabRecovery} topic={topicId as RunnableLabTopic} />
+        </section>}
       <section className="border-t border-[rgb(var(--card-border))] pt-4">
         <h6 className="font-semibold">Apply this chapter</h6>
         <p className="mt-1">{chapter.practice}</p>

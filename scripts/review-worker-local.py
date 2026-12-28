@@ -50,7 +50,7 @@ class UpstreamFixture(BaseHTTPRequestHandler):
         """Avoid recording request paths or test data."""
 
 
-def local_config(source: str, upstream_port: int, database_id: str) -> str:
+def local_config(source: str, upstream_port: int, database_id: str, experiment_now: int | None = None) -> str:
     """Replace deployment-specific settings and reject unexpected configuration."""
     parsed = tomllib.loads(source)
     allowed = {"name", "main", "compatibility_date", "compatibility_flags", "base_dir",
@@ -70,10 +70,14 @@ def local_config(source: str, upstream_port: int, database_id: str) -> str:
         raise ValueError("Unexpected Worker entrypoint.")
     source, names = re.subn(r'^name = "[^"]+"', 'name = "cf-tracker-local-review"', source, count=1, flags=re.M)
     source, ids = re.subn(r'^database_id = "[^"]+"', f'database_id = "{database_id}"', source, count=1, flags=re.M)
+    experiment_vars = (f'PRACTICE_EXPERIMENT_ENABLED = "true"\n'
+                       f'PRACTICE_EXPERIMENT_START = "{experiment_now - 60}"\n'
+                       f'PRACTICE_EXPERIMENT_END = "{experiment_now + 7200}"\n'
+                       if experiment_now is not None else "")
     source, vars_blocks = re.subn(
         r"\[triggers\][\s\S]*?(?=\[\[rules\]\])",
         f'[vars]\nCF_API_BASE = "http://127.0.0.1:{upstream_port}/api"\n'
-        'CF_API_MIN_REQUEST_INTERVAL = "0.01"\n\n', source, count=1,
+        'CF_API_MIN_REQUEST_INTERVAL = "0.01"\n' + experiment_vars + '\n', source, count=1,
     )
     if (names, ids, vars_blocks) != (1, 1, 1):
         raise ValueError("Could not isolate the Worker configuration.")
@@ -107,7 +111,8 @@ def stage_sources(stage: Path, upstream_port: int, marker: str) -> None:
         destination = stage / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-    config = local_config((ROOT / "wrangler.toml").read_text(encoding="utf-8"), upstream_port, str(uuid4()))
+    config = local_config((ROOT / "wrangler.toml").read_text(encoding="utf-8"), upstream_port, str(uuid4()),
+                          experiment_now=int(time.time()))
     (stage / "wrangler.toml").write_text(config, encoding="utf-8")
     config_path = stage / "backend/config.py"
     settings = config_path.read_text(encoding="utf-8")
@@ -248,12 +253,24 @@ def check_public_controls(worker) -> None:
     expect(path, {**measurement, "event": "revoked"}, 204)
     expect(path, measurement, 409)
     expect(path, {**measurement, "consent": False}, 422)
+    experiment_path = "/api/general/practice-experiment"
+    availability = worker.call("GET", experiment_path)
+    assert availability.status == 200 and availability.body == {"available": True, "processing": True}
+    assignment = {"token": token, "action": "assign", "consent": True}
+    first = worker.call("POST", experiment_path, payload=assignment)
+    second = worker.call("POST", experiment_path, payload=assignment)
+    assert first.status == second.status == 200 and first.body == second.body
+    assert first.body.get("arm") in ("control", "variant")
+    expect(experiment_path, {**assignment, "action": "completed"}, 204)
+    expect(experiment_path, {**assignment, "action": "confusing"}, 204)
+    expect(experiment_path, {**assignment, "action": "revoke"}, 204)
+    expect(experiment_path, assignment, 409)
     feedback = {"area": "practice", "category": "confusing", "message": "Local fixture", "consent": True}
     expect("/api/general/feedback", feedback, 201)
     expect("/api/general/feedback", {**feedback, "consent": False}, 422)
     offer = worker.call("GET", "/api/billing/offer")
     assert offer.status == 200 and offer.body.get("available") is False
-    print("PASS local consent, withdrawal, feedback and disabled billing", flush=True)
+    print("PASS local consent, experiment assignment and withdrawal, feedback and disabled billing", flush=True)
 
 
 def review() -> None:

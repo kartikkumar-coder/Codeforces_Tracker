@@ -16,7 +16,9 @@ of a percent. For example, 100 basis points is 1 percent.
 
 The model estimates monthly sales, gross receipts, refunds, payment fees,
 support time and infrastructure costs. It assumes fees on original sales are
-retained after a refund. Break-even visitors assumes the supplied conversion
-rate and per-sale costs remain constant. Taxes, acquisition costs, disputes,
-currency conversion and other expenses are excluded. Include those in a
-separate review before making business decisions.
+retained after a refund. Optional `--acquisition-cents-per-visitor` and
+`--tax-reserve-bps` model acquisition spending and a reserve on receipts after
+refunds. Both default to zero. The reserve is a scenario assumption and does
+not calculate tax owed. Break-even visitors assumes the supplied conversion
+rate and per-visitor costs remain constant. Disputes, currency conversion and
+other expenses require separate review before business decisions.

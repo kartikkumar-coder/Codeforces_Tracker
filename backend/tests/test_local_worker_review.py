@@ -18,6 +18,11 @@ def test_local_config_replaces_deployment_settings() -> None:
     assert result["vars"]["CF_API_BASE"] == "http://127.0.0.1:12345/api"
     assert "triggers" not in result
     assert "NOTIFICATION_PUBLIC_URL" not in result["vars"]
+    assert "PRACTICE_EXPERIMENT_ENABLED" not in result["vars"]
+    fixture = tomllib.loads(LOCAL_CONFIG(source, 12345, "local-database", experiment_now=1_800_000_000))
+    assert fixture["vars"]["PRACTICE_EXPERIMENT_ENABLED"] == "true"
+    assert fixture["vars"]["PRACTICE_EXPERIMENT_START"] == "1799999940"
+    assert fixture["vars"]["PRACTICE_EXPERIMENT_END"] == "1800007200"
 
 
 @pytest.mark.parametrize("change", [

@@ -119,6 +119,7 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
             {view.upcoming.slice(0, 5).map(c => <li key={c.id}>{c.name} · {dateTime(c.startTimeSeconds * 1000)}</li>)}
           </ul> : <p>{contests.data?.stale ? 'No upcoming contests in the cached schedule.' : 'No listed upcoming contests this week.'}</p>}
         <a className={link} href="#contest-preparation-title" onClick={event => revealSection(event, 'contest-preparation-title')}>Open contest preparation</a>
+        <a className={link + ' block'} href="#opportunity-planner-title" onClick={event => revealSection(event, 'opportunity-planner-title')}>Plan a competition opportunity</a>
       </div>
     </div>
     {accountId && <p><a className={link} href="/settings">Configure optional weekly practice reminders in notification settings</a></p>}

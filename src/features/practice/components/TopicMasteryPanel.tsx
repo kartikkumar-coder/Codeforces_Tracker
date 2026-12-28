@@ -9,6 +9,7 @@ const TopicRecallCheckpoint = lazy(() => import('@/features/practice/components/
 interface TopicMasteryPanelProps {
   topic: PracticeTopic;
   learningKey: string;
+  allowLegacyLabRecovery?: boolean;
   mastery: TopicMastery;
   level: MasteryLevel;
   studiedLevels: readonly MasteryLevel[];
@@ -17,7 +18,7 @@ interface TopicMasteryPanelProps {
   onPractice: () => void;
 }
 
-export function TopicMasteryPanel({ topic, learningKey, mastery, level, studiedLevels, onLevel, onStudied, onPractice }: TopicMasteryPanelProps) {
+export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery = false, mastery, level, studiedLevels, onLevel, onStudied, onPractice }: TopicMasteryPanelProps) {
   const studied = studiedLevels.includes(level);
   const guide = useRef<HTMLDivElement>(null);
   const checkpoint = useRef<HTMLDivElement>(null);
@@ -81,7 +82,8 @@ export function TopicMasteryPanel({ topic, learningKey, mastery, level, studiedL
           </button>
         </div>}>
           <Suspense fallback={<p role="status">Loading study guide…</p>}>
-            <TopicStudyReader key={topic.id + ':' + level} topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
+            <TopicStudyReader key={learningKey + ':' + topic.id + ':' + level} learningKey={learningKey} allowLegacyLabRecovery={allowLegacyLabRecovery}
+              topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
           </Suspense>
         </AsyncErrorBoundary>
       </div>

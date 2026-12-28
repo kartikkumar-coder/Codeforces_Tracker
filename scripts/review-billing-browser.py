@@ -76,6 +76,8 @@ def main() -> None:
                                                 "profiles": ["tourist"], "moreProfiles": False})
                         elif path == "/api/billing/reports/tourist":
                             route.fulfill(content_type="text/plain", body="# Practice report for tourist")
+                        elif path == "/api/billing/reports/tourist/calendar":
+                            route.fulfill(content_type="text/calendar", body="BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
                         elif path == "/api/general/health":
                             route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
                         else:
@@ -99,6 +101,11 @@ def main() -> None:
                 with page.expect_download() as event:
                     download.click()
                 assert event.value.suggested_filename == "practice-report-tourist.md"
+                calendar = page.get_by_role("button", name="Download calendar")
+                calendar.focus()
+                with page.expect_download() as event:
+                    page.keyboard.press("Enter")
+                assert event.value.suggested_filename == "practice-plan-tourist.ics"
                 assert writes == ["/api/billing/checkout", "/api/billing/confirm"], writes
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert not errors, errors

@@ -9,6 +9,7 @@ from backend.services import cf_api_service
 from backend.services.notification_email import email_configured, send_email
 from backend.services.product_feedback import FeedbackService
 from backend.services.first_session import FirstSessionService
+from backend.services.practice_experiment import ExperimentService
 from backend.services.practice_reminders import practice_reminder_key
 from backend.services.notifications import (
     PREFERENCE_SELECT, NotificationPreferences, notification_service, now_seconds, preferences_from_row,
@@ -155,6 +156,10 @@ async def run_notifications() -> None:
         await FirstSessionService(notification_service.database).prune(int(now_seconds()))
     except Exception:
         logger.warning("Practice measurement retention cleanup failed")
+    try:
+        await ExperimentService(notification_service.database).prune(int(now_seconds()))
+    except Exception:
+        logger.warning("Practice experiment retention cleanup failed")
     db = notification_service.database
     await db.execute("INSERT OR IGNORE INTO notification_scan(id, cursor) VALUES (1, '')")
     cursor_row = await db.fetch_one("SELECT cursor FROM notification_scan WHERE id=1")
