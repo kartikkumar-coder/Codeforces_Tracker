@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockPracticeCatalogFromProblems } from '@/testing/practiceCatalogFixture';
 import { act, createMockQueryClient, fireEvent, render, renderHook, screen, within } from '@/testing/setup';
 import { waitFor } from '@testing-library/react';
 import { Practice } from '@/features/practice/Practice';
@@ -22,6 +23,7 @@ const read = (): TrainingState => JSON.parse(storage.get(key)!);
 const plan = () => screen.getByRole('region', { name: 'Today’s training plan' });
 
 beforeEach(() => {
+  mockPracticeCatalogFromProblems();
   storage.clear();
   vi.mocked(localStorage.getItem).mockImplementation(k => storage.get(k) ?? null);
   vi.mocked(localStorage.setItem).mockImplementation((k, value) => { storage.set(k, value); });
@@ -494,6 +496,7 @@ describe('training workflow', () => {
   });
 
   it('offers an explicit lesson-only fallback and upgrades only after confirmation', async () => {
+    vi.mocked(cfApi.getPracticeCatalogPage).mockRejectedValueOnce(new Error('Catalog unavailable'));
     vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
     render(<Practice {...props} />);
     const retry = await screen.findByRole('button', { name: 'Retry problems' });
@@ -513,6 +516,7 @@ describe('training workflow', () => {
   });
 
   it('recovers from a failed problem set without starting an incomplete plan', async () => {
+    vi.mocked(cfApi.getPracticeCatalogPage).mockRejectedValueOnce(new Error('Catalog unavailable'));
     vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable'));
     render(<Practice {...props} />);
     const retry = await screen.findByRole('button', { name: 'Retry problems' });
@@ -523,6 +527,7 @@ describe('training workflow', () => {
   });
 
   it('keeps a linked lesson and target intact while retrying an inline problem failure', async () => {
+    vi.mocked(cfApi.getPracticeCatalogPage).mockRejectedValueOnce(new Error('Catalog unavailable')).mockRejectedValueOnce(new Error('Still unavailable'));
     vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable')).mockRejectedValueOnce(new Error('Still unavailable'));
     const changeTarget = vi.fn();
     window.history.replaceState({}, '', '/practice?topic=implementation&level=foundation#practice-topic-problems');
@@ -554,8 +559,8 @@ describe('training workflow', () => {
       render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />, { queryClient: client });
       const section = screen.getByRole('region', { name: 'Practice this topic' });
       await within(section).findByRole('heading', { name: 'Implementation problem bank' });
-      vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Refresh unavailable'));
-      await act(async () => { await client.refetchQueries({ queryKey: ['codeforces-practice-problemset'] }); });
+      vi.mocked(cfApi.getPracticeCatalogPage).mockRejectedValueOnce(new Error('Refresh unavailable'));
+      await act(async () => { await client.refetchQueries({ queryKey: ['practice-topic-catalog'] }); });
       expect(await within(section).findByText(/Showing a previously cached problem list/)).toBeVisible();
       expect(within(section).getByRole('heading', { name: 'Implementation problem bank' })).toBeVisible();
       expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeEnabled();

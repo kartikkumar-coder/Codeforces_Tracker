@@ -1,5 +1,6 @@
 import { MASTERY_LEVELS, type MasteryLevel } from '@/features/practice/model/mastery';
 import { parsePracticeSelection, practiceSelectionFromLocation } from '@/features/practice/model/topicRequest';
+import { isPracticeTopicId } from '@/features/practice/model/topicIds';
 
 export type Page = 'overview' | 'solving' | 'consistency' | 'practice' | 'problems' | 'solve' | 'contests' | 'heatmap' | 'friends' | 'settings' | 'search' | 'pricing' | 'privacy' | 'support';
 
@@ -53,7 +54,7 @@ export function isSolveLevel(value: unknown): value is MasteryLevel {
   return MASTERY_LEVELS.some(level => level.id === value);
 }
 
-const PAGE_PATHS: Record<Page, string> = {
+export const PAGE_PATHS: Readonly<Record<Page, string>> = {
   overview: '/overview',
   solving: '/solving',
   consistency: '/consistency',
@@ -119,12 +120,25 @@ export function pathToPage(pathname: string): Page {
   return PATH_PAGES[normalizedPath] ?? 'search';
 }
 
+/** Check the route before using the search page as the fallback. */
+export function isKnownAppPath(pathname: string): boolean {
+  const normalized = pathname !== '/' ? pathname.replace(/\/+$/, '') : '/';
+  return !!parseSolveTarget(normalized) || Object.prototype.hasOwnProperty.call(PATH_PAGES, normalized);
+}
+
 export function isPage(value: string): value is Page {
   return Object.prototype.hasOwnProperty.call(PAGE_PATHS, value);
 }
 
 export function requestNavigation(page: Page): void {
   window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: page }));
+}
+
+/** Open a lesson without changing the learner's selected difficulty target. */
+export function requestPracticeTopic(topicId: string): void {
+  if (isPracticeTopicId(topicId)) {
+    window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', { detail: topicId }));
+  }
 }
 
 export function requestSolveNavigation(contestId: number, index: string, topicId?: string, returnTo?: SolveTarget['returnTo'], level?: MasteryLevel): void {

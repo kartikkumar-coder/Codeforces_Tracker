@@ -39,7 +39,10 @@ export function SupportPage({ onNavigate }: SupportPageProps) {
     <h1 id="support-page-title" ref={title} tabIndex={-1}>Help and support</h1>
     <p className="public-information-intro">Find help with your account, Practice sync or a report purchase.</p>
     <div className="public-information-sections">
-      {account && <SupportConversations />}
+      {account && <section>
+        <p>Signed-in support replies appear in your conversations and notifications. Check here for updates. Replies do not send email.</p>
+        <SupportConversations />
+      </section>}
       <section>
         <h2>Account recovery</h2>
         <p>Open sign in and choose Forgot password. Enter the email used for your account, then follow the reset link. Check your spam folder if it does not arrive. Reset links expire, so request a new one if needed.</p>

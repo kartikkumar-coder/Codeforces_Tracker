@@ -1,5 +1,6 @@
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { MASTERY_LEVELS, masteryBand, type MasteryLevel, type TopicMastery } from '@/features/practice/model/mastery';
+import { unmetPrerequisites } from '@/features/practice/model/prerequisites';
 
 export type LearningGoal = { kind: 'rating'; rating: number } | { kind: 'topic'; topicId: string };
 
@@ -26,8 +27,8 @@ export interface DiagnosticQuestion {
   explanation: string;
 }
 
-function question(topicId: string, prompt: string, options: readonly string[], correctIndex: number, explanation: string): DiagnosticQuestion {
-  return { id: topicId + '-1', topicId, prompt, options, correctIndex, explanation };
+function question(topicId: string, prompt: string, options: readonly string[], correctIndex: number, explanation: string, variant = 1): DiagnosticQuestion {
+  return { id: topicId + '-' + variant, topicId, prompt, options, correctIndex, explanation };
 }
 
 /** Short conceptual questions are guidance only and never count as solved problems. */
@@ -74,6 +75,21 @@ export const DIAGNOSTIC_QUESTIONS: readonly DiagnosticQuestion[] = [
     ['Discard one half', 'Merge the sorted halves', 'Try every permutation'], 1, 'Merging produces the sorted result for the full interval.'),
 ];
 
+/** Additional application questions for the two introductory transfer exercises. */
+export const DIAGNOSTIC_VARIANTS: readonly DiagnosticQuestion[] = [
+  question('implementation', 'A loop starts at i = 0 and runs while i < 3, increasing i by 1 each time. Which indices are visited?',
+    ['0, 1, 2', '1, 2, 3', '0, 1, 2, 3'], 0, 'The condition is checked before each iteration. The loop stops when i reaches 3.', 2),
+  question('implementation', 'A running total starts at 5. The next values are −2 and 4. What is the total after processing both?',
+    ['7', '3', '11'], 0, 'Update the total in order. 5 − 2 = 3, then 3 + 4 = 7.', 3),
+  question('sorting', 'After sorting [4, 2, 4, 1], which positions should you compare to detect the duplicate?',
+    ['The first and last', 'The last two', 'The first two'], 1, 'The sorted array is [1, 2, 4, 4], so the last two values match.', 2),
+  question('sorting', 'You sort pairs by score and need to report the original position of each item. What should you keep with each score?',
+    ['Only the number of items', 'The largest score', 'Its original index'], 2, 'Store the original index alongside each score before sorting.', 3),
+];
+
+const diagnosticBank = [...DIAGNOSTIC_QUESTIONS, ...DIAGNOSTIC_VARIANTS];
+const diagnosticById = new Map(diagnosticBank.map(item => [item.id, item]));
+
 export interface DiagnosticAnswer { questionId: string; optionIndex: number }
 export interface DiagnosticResult { answers: DiagnosticAnswer[]; completedAt: number }
 
@@ -87,9 +103,9 @@ export function parseDiagnosticResult(value: unknown): DiagnosticResult | null {
   for (const answer of value.answers as unknown[]) {
     if (!answer || typeof answer !== 'object' || !('questionId' in answer) || typeof answer.questionId !== 'string'
       || !('optionIndex' in answer) || typeof answer.optionIndex !== 'number' || !Number.isInteger(answer.optionIndex)) return null;
-    const item = DIAGNOSTIC_QUESTIONS.find(q => q.id === answer.questionId);
-    if (!item || seen.has(item.id) || answer.optionIndex < 0 || answer.optionIndex >= item.options.length) return null;
-    seen.add(item.id);
+    const item = diagnosticById.get(answer.questionId);
+    if (!item || seen.has(item.topicId) || answer.optionIndex < 0 || answer.optionIndex >= item.options.length) return null;
+    seen.add(item.topicId);
     answers.push({ questionId: item.id, optionIndex: answer.optionIndex });
   }
   return { answers, completedAt: value.completedAt };
@@ -101,7 +117,7 @@ export function getDiagnosticSummary(answers: readonly DiagnosticAnswer[]) {
   let correct = 0;
   const weakTopicIds: string[] = [];
   for (const answer of entries) {
-    const item = DIAGNOSTIC_QUESTIONS.find(q => q.id === answer.questionId)!;
+    const item = diagnosticById.get(answer.questionId)!;
     if (item.correctIndex === answer.optionIndex) correct++;
     else weakTopicIds.push(item.topicId);
   }
@@ -109,10 +125,17 @@ export function getDiagnosticSummary(answers: readonly DiagnosticAnswer[]) {
 }
 
 /** Select up to five questions, prioritizing prerequisites and the chosen topic. */
-export function getDiagnosticQuestions(goal: LearningGoal): DiagnosticQuestion[] {
+export function getDiagnosticQuestions(goal: LearningGoal, previous: DiagnosticResult | null = null): DiagnosticQuestion[] {
   const selected = parseLearningGoal(goal);
   if (!selected) return [];
   const ordered: string[] = [];
+  const prior = previous ? parseDiagnosticResult(previous) : null;
+  const selectVariant = (base: DiagnosticQuestion): DiagnosticQuestion => {
+    const last = prior?.answers.map(answer => diagnosticById.get(answer.questionId)).find(item => item?.topicId === base.topicId);
+    if (!last) return base;
+    const variants = diagnosticBank.filter(item => item.topicId === base.topicId);
+    return variants[(variants.findIndex(item => item.id === last.id) + 1) % variants.length] ?? base;
+  };
   const visited = new Set<string>();
   const visit = (id: string) => {
     if (visited.has(id)) return;
@@ -135,14 +158,14 @@ export function getDiagnosticQuestions(goal: LearningGoal): DiagnosticQuestion[]
       focused = ordered.filter(id => priority.has(id)).slice(0, 5);
     }
     const rest = PRACTICE_TOPICS.map(t => t.id).filter(id => !focused.includes(id));
-    return [...focused, ...rest].slice(0, 5).map(id => DIAGNOSTIC_QUESTIONS.find(q => q.topicId === id)!).filter(Boolean);
+    return [...focused, ...rest].slice(0, 5).map(id => DIAGNOSTIC_QUESTIONS.find(q => q.topicId === id)!).filter(Boolean).map(selectVariant);
   }
   const eligible = DIAGNOSTIC_QUESTIONS
     .filter(q => (topics.get(q.topicId)?.minimumRating ?? Infinity) <= selected.rating)
     .sort((a, b) => topics.get(a.topicId)!.minimumRating - topics.get(b.topicId)!.minimumRating);
-  if (eligible.length <= 5) return eligible;
+  if (eligible.length <= 5) return eligible.map(selectVariant);
   // Sample across the eligible range so higher goals also assess later topics.
-  return Array.from({ length: 5 }, (_, index) => eligible[Math.round(index * (eligible.length - 1) / 4)]);
+  return Array.from({ length: 5 }, (_, index) => selectVariant(eligible[Math.round(index * (eligible.length - 1) / 4)]));
 }
 
 export interface GoalPathStep {
@@ -159,10 +182,11 @@ interface PathInput {
   masteries: ReadonlyMap<string, TopicMastery>;
   diagnostic?: DiagnosticResult | null;
   availableTopicIds?: ReadonlySet<string>;
+  skipped?: readonly string[];
 }
 
 /** Build a prerequisite ordered path. A quiz can prioritize a topic, never mark it mastered. */
-export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopicIds }: PathInput): GoalPathStep[] {
+export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopicIds, skipped = [] }: PathInput): GoalPathStep[] {
   const selected = parseLearningGoal(goal);
   if (!selected) return [];
   const result = diagnostic ? parseDiagnosticResult(diagnostic) : null;
@@ -189,8 +213,8 @@ export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopi
   const requiredLevels = (topic: PracticeTopic) => selected.kind === 'topic'
     ? topic.id === selected.topicId ? MASTERY_LEVELS.length : 1
     : Math.max(1, MASTERY_LEVELS.findIndex(level => level.id === masteryBand(topic, selected.rating)) + 1);
-  return ordered.filter(topic => (masteries.get(topic.id)?.completedLevels ?? 0) < requiredLevels(topic)).map(topic => {
-    const blockedBy = topic.prerequisites.filter(id => !topics.has(id) || (masteries.get(id)?.completedLevels ?? 0) < 1);
+  return ordered.filter(topic => !skipped.includes(topic.id) && (masteries.get(topic.id)?.completedLevels ?? 0) < requiredLevels(topic)).map(topic => {
+    const blockedBy = unmetPrerequisites(topic, masteries, skipped);
     const level = masteries.get(topic.id)?.nextLevel ?? 'foundation';
     const available = availableTopicIds ? availableTopicIds.has(topic.id) : true;
     const reason = blockedBy.length ? 'Complete the foundation for ' + blockedBy.map(id => topics.get(id)?.title ?? id).join(', ') + ' first.'

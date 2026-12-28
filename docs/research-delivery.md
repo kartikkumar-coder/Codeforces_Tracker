@@ -1,0 +1,73 @@
+# Research delivery and launch decisions
+
+This register follows the [Practice and product research](website-improvement-research.md)
+and the [whole-site review](whole-site-research.md). The research documents remain
+the original evidence snapshots. The implementation improves the free product
+and supplies tools for validation. Human research and commercial decisions
+remain open where evidence or owner approval is required.
+
+| Research area | Delivery and verification | Remaining evidence |
+| --- | --- | --- |
+| First session and return | Practice exposes a reasoned next action, preserves the selected goal, and offers a lesson when problems are unavailable. Existing saved steps and reviews remain accessible. | Observe uncoached learners and measure task success, assistance and delayed transfer. Follow the [pilot guide](pilot-study.md). |
+| Prerequisites and evidence | Both learning paths share prerequisite decisions. Evidence distinguishes self-reports, judged work and checkpoint results. The diagnostic rotates alternative items for Implementation and Sorting. Two worked-to-independent exercises are available. | Review item quality with subject specialists and calibrate against delayed unseen tasks. Other topics retain a single diagnostic item. |
+| Feedback and solving | Local example results are explained separately from official verdicts. Output comparison, a statement-reader choice and draft export support recovery and independent attempts. | Test whether learners understand feedback and transfer their approach to a fresh problem. |
+| Practice data | Versioned, filtered catalog pages reduce the first response and retain the full-bank fallback. Tests cover version changes, cancellation, stale data and target changes. | Compare cold and warm time to a usable recommendation on representative devices and networks. The proposed 30% timing gain remains unmeasured. |
+| Profile, problems and contests | Metrics identify their denominator and history scope. Rating changes can be unknown. Contest and tag recommendations explain their destination and preserve the learner's target. Search cancels superseded previews. | Observe whether users interpret metrics correctly and can return from Practice. |
+| Accounts and privacy | Settings have stable sections and a data inventory. Account indicators and controls distinguish the viewed profile from the signed-in owner. Recovery remains single-use and isolated from the new flows. | Review actual retention, processor rights, contacts and jurisdiction with the owner and qualified advisers. |
+| Appearance and notifications | A reversible focus preset, keyboard controls and local-time reminder previews are available. Shared goals show update times and can be revoked. | Manually test assistive technology, zoom, low-powered devices and notification fatigue. |
+| Discovery and navigation | Known workspace routes remain directly accessible. Unmatched paths return 404, with a static Solve rewrite exception described below. Standalone lessons, canonical URLs and sitemap remain available. | Connect Search Console with owner authorization and compare impressions, clicks and eligible starts. No ranking gain is established. |
+| Reliability and performance | Bounded, input-free upstream and scheduled-job events support monitoring. Optional anonymous Web Vitals are off by default. Catalog and telemetry have isolated storage tests. | Configure alerts and on-call ownership in the hosting account, inspect actual quotas and costs, and run a protected restore drill. See [operations monitoring](operations-monitoring.md). |
+| Support and feedback | Public support explains availability, signed-in conversations expose status, and voluntary feedback remains separate. | Assign and verify a monitored support owner and response process. |
+| Paid reports | The fictional sample, cost scenarios and server-side entitlement flow remain available for validation. New sales stay disabled pending launch gates. | Conduct buyer interviews, confirm content and runtime rights and provider eligibility, test the provider sandbox and reconcile costs. See [commercial validation](commercial-validation.md) and [billing operations](billing-operations.md). |
+| AI and community | Static hints and voluntary peer sharing remain the baseline. | Introduce further AI or public community features only after observed need, privacy review and moderation planning. |
+
+## Decision record
+
+Automated tests establish behavior under the tested conditions. They do not
+establish learning gain, demand, profitability, accessibility conformance or
+legal permission. Record participant counts, missing outcomes, objections and
+cost assumptions before deciding whether to expand. Keep the core learning
+path free. Use the [measurement definitions](first-session-measurement.md) and
+the [experiment guide](experiments.md) for any consented study.
+
+The release workflow applies additive migrations before deploying. Follow the
+[deployment runbook](deployment.md) for protected backups and rollback. A
+Worker rollback does not undo a database migration.
+
+## Local verification and warning provenance
+
+The deterministic catalog benchmark used 11,643 synthetic problems. Its
+full projection was 1,308,010 decoded bytes and 80,649 gzip bytes. The first
+page was 240,532 decoded bytes and 13,843 gzip bytes. All 2,149 eligible IDs
+matched across pages. Median local build and parse times were 48.26 ms and
+31.37 ms respectively over seven runs. These timings exclude network, browser
+rendering, upstream cache behavior and the remaining pages.
+
+The unchanged base and the implementation were built with the same local
+toolchain. The initial static closure changed from 550,699 bytes
+(167,737 gzip) to 556,285 bytes (169,550 gzip). React DOM was the largest
+rendered module group in both. Neither report contained a non-entry chunk at
+or above the 500,000-byte reporting threshold. Vite's plugin timing notice
+appeared in both builds and describes build work, not page latency.
+
+Oxlint reported ten existing warnings in the base and ten in the updated
+tree. Six concern component exports in test setup, keyboard shortcuts and the
+async error boundary. Four concern synchronous state updates in the existing
+contest practice effects. The changed file shifted their line numbers.
+The base backend suite reported 137 warnings and the updated suite 140.
+Both used the same Starlette and HTTPX deprecations and pytest configuration
+warning. The three extra warnings came from additional test-client requests.
+
+The final local checks passed 942 frontend tests and 536 backend tests, with
+one deployed-Worker parity test skipped. Ten controlled browser workflows
+passed, including 60 automated accessibility scans. The local Wrangler
+runtime applied migrations 0001–0019, served known routes and returned 404 for
+unknown routes. An anonymous performance fixture was accepted into isolated
+local D1. The C++ checks passed 20 differential references and 60 runnable
+fixtures under Ubuntu. These results do not replace production verification
+or manual assistive-technology evaluation.
+
+Cloudflare's static rewrite accepts any two segments after `/solve/`. The
+client rejects malformed identifiers, but those particular URLs can receive
+the application shell with HTTP 200. Other unknown paths receive a 404.
+The native server validates the identifier before serving the shell.

@@ -10,6 +10,9 @@ import '@/features/appearance/styles/appearance-studio.css'
 import '@/app/styles/motion.css'
 import '@/features/notifications/styles/notifications.css'
 import App from '@/app/App'
+import { initializePerformanceDiagnostics } from '@/shared/performance/diagnostics'
+
+initializePerformanceDiagnostics()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

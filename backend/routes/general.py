@@ -16,14 +16,17 @@ from backend.models import (
 )
 from backend.config import get_settings
 from backend.services.problem_statement import ProblemStatementError, get_problem_statement
+from backend.services.practice_catalog import catalog_page, parse_curated, parse_tags
 from backend.routes.feedback import router as feedback_router
 from backend.routes.first_session import router as first_session_router
 from backend.routes.practice_experiment import router as practice_experiment_router
+from backend.routes.performance import router as performance_router
 
 router = APIRouter(prefix="/general", tags=["general"])
 router.include_router(feedback_router)
 router.include_router(first_session_router)
 router.include_router(practice_experiment_router)
+router.include_router(performance_router)
 
 
 def _apply_cache_headers(response: Response) -> None:
@@ -122,6 +125,42 @@ async def get_problems(response: Response, view: Literal["practice"] | None = Qu
         return APIResponse(data=problems)
     except CodeforcesAPIError as e:
         raise HTTPException(status_code=e.status_code, detail=e.args[0])
+
+
+@router.get("/practice/catalog", response_model=APIResponse[dict])
+async def get_practice_catalog(
+    response: Response,
+    tags: str = Query("", max_length=2000),
+    curated: str = Query("", max_length=2000),
+    exclude: str = Query("", max_length=2000),
+    min_rating: int = Query(800, ge=0, le=10000),
+    max_rating: int | None = Query(None, ge=0, le=10000),
+    offset: int = Query(0, ge=0, le=1000000),
+    limit: int = Query(2000, ge=1, le=5000),
+    version: str | None = Query(None, min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$"),
+) -> APIResponse[dict]:
+    """Return a versioned public topic page without receiving learner data."""
+    try:
+        tag_set, curated_set, excluded_set = parse_tags(tags), parse_curated(curated), parse_tags(exclude)
+        if not tag_set and not curated_set:
+            raise ValueError("At least one tag or curated problem is required")
+        if max_rating is not None and max_rating < min_rating:
+            raise ValueError("Maximum rating must be at least the minimum rating")
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    try:
+        problems = await cf_api_service.get_problemset()
+        page = catalog_page(
+            problems.get("problems", []), tags=tag_set, curated=curated_set,
+            excluded=excluded_set, minimum_rating=min_rating, maximum_rating=max_rating, offset=offset, limit=limit,
+            version=version,
+        )
+        if page.pop("versionChanged"):
+            raise HTTPException(status_code=409, detail="The problem catalog changed. Restart pagination.")
+        _apply_cache_headers(response)
+        return APIResponse(data=page)
+    except CodeforcesAPIError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.args[0]) from error
 
 
 @router.get(

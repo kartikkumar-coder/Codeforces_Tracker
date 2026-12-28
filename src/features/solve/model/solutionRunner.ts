@@ -6,6 +6,7 @@ export interface LocalTestCase {
   label: string;
   input: string;
   expected: string;
+  comparison?: 'tokens' | 'exact';
 }
 
 export interface LocalTestResult extends LocalTestCase {
@@ -22,7 +23,8 @@ interface WorkerRunMessage {
   result?: Omit<LocalTestResult, 'label' | 'verdict'>;
 }
 
-export function compareProgramOutput(actual: string, expected: string): boolean {
+export function compareProgramOutput(actual: string, expected: string, comparison: 'tokens' | 'exact' = 'tokens'): boolean {
+  if (comparison === 'exact') return actual.replace(/\r\n/g, '\n') === expected.replace(/\r\n/g, '\n');
   const normalize = (value: string) => value.trim().split(/\s+/).filter(Boolean).join(' ');
   return normalize(actual) === normalize(expected);
 }
@@ -31,7 +33,16 @@ export function compareProgramOutput(actual: string, expected: string): boolean 
 export function describeTestResult(result: LocalTestResult): string {
   if (result.verdict === 'error') return 'The program exited with an error. Check standard error and the input format.';
   if (result.verdict === 'ran') return 'Output captured without an expected answer. Add one to check the result.';
-  if (result.verdict === 'passed') return 'Output matches the expected tokens.';
+  if (result.verdict === 'passed') return result.comparison === 'exact'
+    ? 'Output matches exactly, with line endings normalized.' : 'Output matches the expected tokens.';
+  if (result.comparison === 'exact') {
+    const actual = result.actual.replace(/\r\n/g, '\n');
+    const expected = result.expected.replace(/\r\n/g, '\n');
+    let index = 0;
+    while (index < actual.length && index < expected.length && actual[index] === expected[index]) index++;
+    const excerpt = (value: string) => JSON.stringify(value.slice(Math.max(0, index - 12), index + 24));
+    return 'Exact output differs at character ' + (index + 1) + '. Expected ' + excerpt(expected) + ', received ' + excerpt(actual) + '.';
+  }
   const tokens = (value: string) => value.trim().split(/\s+/).filter(Boolean);
   const actual = tokens(result.actual);
   const expected = tokens(result.expected);
@@ -102,8 +113,8 @@ export function runLocalTests(
         const verdict = hasRuntimeError
           ? 'error'
           : !expectedOutputProvided ? 'ran'
-            : compareProgramOutput(message.result.actual, caseInfo.expected) ? 'passed' : 'failed';
-        results.set(caseInfo.id, { ...message.result, input: caseInfo.input, expected: caseInfo.expected, label: caseInfo.label, verdict });
+            : compareProgramOutput(message.result.actual, caseInfo.expected, caseInfo.comparison) ? 'passed' : 'failed';
+        results.set(caseInfo.id, { ...message.result, ...caseInfo, verdict });
       }
       if (message.type === 'complete') finish();
     };

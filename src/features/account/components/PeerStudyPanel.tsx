@@ -9,6 +9,12 @@ const initialGoal: SharedGoal = { target: 3, completed: 0 };
 const topicTitle = (id: string) => PRACTICE_TOPICS.find(topic => topic.id === id)?.title ?? id;
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request failed. Please retry.';
 
+function displayTime(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return null;
+  const date = new Date(seconds * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+}
+
 function GoalFields({ goal, onChange }: { goal: SharedGoal; onChange: (goal: SharedGoal) => void }) {
   return (
     <div className="flex flex-wrap gap-3">
@@ -55,6 +61,11 @@ function ChallengeRow({ challenge, disabled, onUpdate, onRevoke }: {
       <p className="text-sm">
         {challenge.status === 'pending' ? 'Invitation pending' : `Friend shared ${challenge.otherGoal?.completed} of ${challenge.otherGoal?.target} problems completed.`}
       </p>
+      {challenge.status === 'pending' && displayTime(challenge.expiresAt) &&
+        <p className="text-sm">Invitation expires {displayTime(challenge.expiresAt)}.</p>}
+      <p className="text-sm">Your goal last updated {displayTime(challenge.ownGoalUpdatedAt) ?? 'at an unknown time'}.</p>
+      {challenge.status === 'active' &&
+        <p className="text-sm">Friend’s goal last updated {displayTime(challenge.otherGoalUpdatedAt) ?? 'at an unknown time'}.</p>}
       <form className="space-y-2" onSubmit={event => { event.preventDefault(); onUpdate(goal); }}>
         <GoalFields goal={goal} onChange={setGoal} />
         <button className={buttonClass} disabled={disabled} type="submit">Save shared goal</button>
@@ -89,6 +100,19 @@ export function PeerStudyPanel({ account, friends }: { account: string; friends:
   const [joinGoal, setJoinGoal] = useState<SharedGoal>(initialGoal);
   const controller = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
+  const codeInput = useRef<HTMLInputElement>(null);
+
+  async function copyCode() {
+    if (!createdToken) return;
+    try {
+      await navigator.clipboard.writeText(createdToken);
+      setNotice('Invitation code copied. Send it privately to your intended friend.');
+    } catch {
+      codeInput.current?.focus();
+      codeInput.current?.select();
+      setNotice('Copy is unavailable. Select and copy the invitation code manually.');
+    }
+  }
 
   useEffect(() => {
     const current = new AbortController();
@@ -169,8 +193,8 @@ export function PeerStudyPanel({ account, friends }: { account: string; friends:
       <CardHeader><CardTitle>Peer study</CardTitle></CardHeader>
       <CardContent>
         <section aria-label="Optional peer study" className="space-y-5">
-          <p className="text-sm">Choose what to share with one friend. Only the topic and your problem goal and completion count are shared. Journal entries, code and notes stay private.</p>
-          <p className="text-sm">Friend handles are labels from your own list. Confirm the invitation with your friend before sharing.</p>
+          <p className="text-sm">Choose what to share with one friend. Your topic, problem goal, completion count and last update time are shared. Journal entries, code and notes stay private.</p>
+          <p className="text-sm">Friend handles are labels from your own list. They do not verify identity or establish a reciprocal friendship. Confirm the invitation with your friend before sharing. Goals are updated manually.</p>
           {error && <p role="alert" className="text-sm text-[rgb(var(--destructive-text))]">{error}</p>}
           {notice && <p role="status" className="text-sm">{notice}</p>}
           {loading && <p role="status">Loading study challenges…</p>}
@@ -181,9 +205,10 @@ export function PeerStudyPanel({ account, friends }: { account: string; friends:
             <div className="space-y-2">
               <label className="flex flex-col gap-1 text-sm">
                 Single-use invitation code
-                <input className={fieldClass} readOnly value={createdToken} onFocus={event => event.target.select()} />
+                <input ref={codeInput} className={fieldClass} readOnly value={createdToken} onFocus={event => event.target.select()} />
               </label>
               <p className="text-sm">Copy this code and send it privately. It expires after seven days.</p>
+              <button className={buttonClass} type="button" onClick={() => void copyCode()}>Copy invitation code</button>
               <button className={buttonClass} type="button" onClick={() => setCreatedToken('')}>Dismiss code</button>
             </div>
           )}

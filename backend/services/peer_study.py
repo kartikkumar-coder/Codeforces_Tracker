@@ -70,6 +70,8 @@ def _view(row: Row, account: str) -> dict[str, object]:
             "target": row["peer_target"] if owner else row["owner_target"],
             "completed": row["peer_completed"] if owner else row["owner_completed"],
         },
+        "ownGoalUpdatedAt": row["owner_goal_updated_at"] if owner else row["peer_goal_updated_at"],
+        "otherGoalUpdatedAt": row["peer_goal_updated_at"] if owner else row["owner_goal_updated_at"],
         "expiresAt": row["invite_expires"] if row["peer_id"] is None else None,
     }
 
@@ -85,12 +87,19 @@ class PeerStudyService:
         return self._database or friends_service.database
 
     async def init_db(self) -> None:
-        """Initialize local storage. D1 uses migration 0009."""
+        """Initialize and upgrade local storage. D1 uses migrations 0009 and 0018."""
         if sys.platform == "emscripten" and self._database is None:
             return
         if self._database is None and await friends_service._holds_legacy_shape():
             return
-        await self.database.init_schema(PEER_STUDY_SCHEMA)
+        async with self.database.transaction(immediate=True) as database:
+            await database.init_schema(PEER_STUDY_SCHEMA)
+            columns = await database.fetch_all("PRAGMA table_info(study_challenges)")
+            names = {str(column["name"]) for column in columns}
+            # Old goals have no reliable modification time. Leave them unknown.
+            for name in ("owner_goal_updated_at", "peer_goal_updated_at"):
+                if name not in names:
+                    await database.execute(f"ALTER TABLE study_challenges ADD COLUMN {name} INTEGER")
 
     async def create(self, account: str, payload: CreateChallenge) -> dict[str, str]:
         now = int(time.time())
@@ -104,13 +113,13 @@ class PeerStudyService:
             """
             INSERT INTO study_challenges
                 (id, owner_id, owner_friend_key, topic_id, owner_target, owner_completed,
-                 invite_hash, invite_expires, created_at)
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                 invite_hash, invite_expires, created_at, owner_goal_updated_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             WHERE EXISTS (SELECT 1 FROM friends WHERE user_id = ? AND friend_handle_key = ?)
               AND (SELECT COUNT(*) FROM study_challenges WHERE owner_id = ?) < ?
             """,
             (challenge_id, account, normalize_handle(payload.friendHandle), payload.topicId,
-             payload.goal.target, payload.goal.completed, _hash(token), now + INVITE_SECONDS, now,
+             payload.goal.target, payload.goal.completed, _hash(token), now + INVITE_SECONDS, now, now,
              account, normalize_handle(payload.friendHandle), account, MAX_OUTGOING),
         )
         if result.rowcount != 1:
@@ -135,13 +144,14 @@ class PeerStudyService:
         result = await self.database.execute(
             """
             UPDATE study_challenges
-            SET peer_id = ?, peer_friend_key = ?, peer_target = ?, peer_completed = ?, invite_hash = NULL
+            SET peer_id = ?, peer_friend_key = ?, peer_target = ?, peer_completed = ?,
+                peer_goal_updated_at = ?, invite_hash = NULL
             WHERE invite_hash = ? AND peer_id IS NULL AND owner_id <> ? AND invite_expires > ?
               AND EXISTS (SELECT 1 FROM friends f WHERE f.user_id = study_challenges.owner_id
                           AND f.friend_handle_key = study_challenges.owner_friend_key)
               AND EXISTS (SELECT 1 FROM friends f WHERE f.user_id = ? AND f.friend_handle_key = ?)
             """,
-            (account, normalize_handle(payload.friendHandle), payload.goal.target, payload.goal.completed,
+            (account, normalize_handle(payload.friendHandle), payload.goal.target, payload.goal.completed, int(time.time()),
              _hash(payload.token), account, int(time.time()), account, normalize_handle(payload.friendHandle)),
         )
         if result.rowcount != 1:
@@ -168,14 +178,14 @@ class PeerStudyService:
     async def update_goal(self, account: str, challenge_id: str, goal: SharedGoal) -> None:
         # Column names come exclusively from these two fixed statements.
         owner = await self.database.execute(
-            "UPDATE study_challenges SET owner_target = ?, owner_completed = ? WHERE id = ? AND owner_id = ?",
-            (goal.target, goal.completed, challenge_id, account),
+            "UPDATE study_challenges SET owner_target = ?, owner_completed = ?, owner_goal_updated_at = ? WHERE id = ? AND owner_id = ?",
+            (goal.target, goal.completed, int(time.time()), challenge_id, account),
         )
         if owner.rowcount == 1:
             return
         peer = await self.database.execute(
-            "UPDATE study_challenges SET peer_target = ?, peer_completed = ? WHERE id = ? AND peer_id = ?",
-            (goal.target, goal.completed, challenge_id, account),
+            "UPDATE study_challenges SET peer_target = ?, peer_completed = ?, peer_goal_updated_at = ? WHERE id = ? AND peer_id = ?",
+            (goal.target, goal.completed, int(time.time()), challenge_id, account),
         )
         if peer.rowcount != 1:
             raise PeerStudyError("Challenge is unavailable.")

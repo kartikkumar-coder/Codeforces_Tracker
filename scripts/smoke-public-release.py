@@ -37,6 +37,10 @@ def valid_mailbox(value):
 
 
 def check_response(path, status, body, billing="disabled", amount=None, support="any"):
+    if path == "/__release-check-not-found__":
+        if status != 404 or "Page not found" not in body:
+            raise ValueError(f"expected a not-found page with status 404, got {status}")
+        return
     if path == "/api/auth/me":
         if status != 401:
             raise ValueError(f"expected 401, got {status}")
@@ -113,7 +117,7 @@ def smoke(origin, attempts=3, billing="disabled", amount=None, support="any"):
     opener = build_opener(NoRedirect())
     paths = ("/api/general/health", "/api/auth/me", "/api/billing/offer", "/api/support", "/", "/practice", "/pricing",
              "/privacy", "/support", "/reset-password", "/topics/implementation/",
-             "/sitemap.xml", "/robots.txt")
+             "/sitemap.xml", "/robots.txt", "/__release-check-not-found__")
     for path in paths:
         for attempt in range(attempts):
             try:

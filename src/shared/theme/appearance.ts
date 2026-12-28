@@ -217,6 +217,17 @@ function applyLook(look: Pick<AppearanceState, 'theme' | 'colorScheme' | 'atmosp
   if (changed) refresh();
 }
 
+/** Apply a full preference set with one notification, including motion. */
+function applyPreferences(next: AppearanceState): void {
+  const changed = !isSameState(next, state);
+  state = { ...next };
+  writeStored(APPEARANCE_STORAGE_KEYS.theme, next.theme);
+  writeStored(APPEARANCE_STORAGE_KEYS.colorScheme, next.colorScheme);
+  writeStored(APPEARANCE_STORAGE_KEYS.atmosphere, next.atmosphere);
+  writeStored(APPEARANCE_STORAGE_KEYS.motion, next.motion);
+  if (changed) refresh();
+}
+
 function cycleAtmosphere(): void {
   const index = ATMOSPHERES.findIndex(spec => spec.id === state.atmosphere);
   const next = ATMOSPHERES[(index + 1) % ATMOSPHERES.length];
@@ -245,6 +256,7 @@ export const appearanceStore = {
   setAtmosphere,
   setMotion,
   applyLook,
+  applyPreferences,
   cycleAtmosphere,
   cycleMotion,
   reset,
@@ -270,10 +282,7 @@ const appearanceBridge: AppearanceSyncBridge = {
     };
   },
   applyState: (next) => {
-    appearanceStore.setTheme(next.theme);
-    appearanceStore.setColorScheme(next.colorScheme);
-    appearanceStore.setAtmosphere(next.atmosphere);
-    appearanceStore.setMotion(next.motion);
+    appearanceStore.applyPreferences(next);
   },
 };
 

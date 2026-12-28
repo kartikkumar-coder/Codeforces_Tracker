@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import sys
+import time
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Dict, Final, List, Optional
@@ -11,6 +12,7 @@ import httpx
 
 from backend.config import get_settings
 from backend.services.cache import cache_service
+from backend.services.operational_metrics import upstream_event
 from backend.services.pacing import Pacer, PacerQuotaExhausted, get_global_pacer
 from backend.services.upstream import (
     CodeforcesAPIError,
@@ -109,6 +111,25 @@ class CodeforcesAPIService:
         use_cache: bool = True,
         force_refresh: bool = False,
     ) -> Any:
+        """Measure cache decisions without recording endpoints or request inputs."""
+        started = time.monotonic()
+        stale_before = _stale_response.get()
+        _cache_state.set("")
+        outcome = "error"
+        try:
+            result = await self._request_cached(endpoint, params, use_cache, force_refresh)
+            outcome = "stale" if _stale_response.get() > stale_before else _cache_state.get() or "miss"
+            return result
+        finally:
+            upstream_event("cache", outcome, round((time.monotonic() - started) * 1000))
+
+    async def _request_cached(
+        self,
+        endpoint: str,
+        params: Optional[Dict[str, Any]] = None,
+        use_cache: bool = True,
+        force_refresh: bool = False,
+    ) -> Any:
         """Make request to Codeforces API with caching and a stale fallback.
 
         A fresh cache row is served without touching the upstream. When the
@@ -169,7 +190,7 @@ class CodeforcesAPIService:
         url = f"{self.settings.cf_api_base}/{endpoint}"
 
         try:
-            logger.debug(f"Requesting {url} with params: {params}")
+            logger.debug("Requesting upstream endpoint")
             await self.pacer.acquire()
             response = await client.get(url, params=params)
             response.raise_for_status()
@@ -183,7 +204,7 @@ class CodeforcesAPIService:
                 upstream_refusal=True,
             )
         except httpx.RequestError as e:
-            logger.error(f"Request error for {endpoint}: {str(e)}")
+            logger.error("Upstream request failed (%s)", type(e).__name__)
             raise CodeforcesAPIError(
                 f"Request failed: {str(e)}",
                 status_code=500,

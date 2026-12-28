@@ -11,6 +11,7 @@ from threading import Thread
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from browser_catalog_fixture import catalog_response
 
 
 class StaticHandler(SimpleHTTPRequestHandler):
@@ -52,6 +53,13 @@ def main():
                 route.abort()
             elif path == '/api/auth/me':
                 route.fulfill(status=401, json={'detail': 'Anonymous fixture'})
+            elif path == '/api/general/practice/catalog':
+                if problems_unavailable:
+                    route.fulfill(status=503, json={'detail': 'Fixture unavailable'})
+                else:
+                    route.fulfill(json=catalog_response(request.url, [
+                        {'contestId': 1801, 'index': 'A', 'name': 'Fixture prefix problem', 'type': 'PROGRAMMING',
+                         'rating': 800, 'tags': ['prefix sums']}]))
             elif path == '/api/general/problems':
                 if problems_unavailable:
                     route.fulfill(status=503, json={'detail': 'Fixture unavailable'})
@@ -139,6 +147,9 @@ def main():
             page.get_by_label('Choose a topic').select_option('binary-search')
             assert 'topic=binary-search' in page.url
             assert 'level=' not in page.url
+            # Finish requests from the previous SPA before checking the
+            # independent, JavaScript-free topic page.
+            page.wait_for_load_state('networkidle')
             api_calls.clear()
             page.goto(origin + '/topics/not-a-topic/', wait_until='networkidle')
             expect(page.get_by_role('heading', name='Topic not found')).to_be_visible()

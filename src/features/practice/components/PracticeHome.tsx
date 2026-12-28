@@ -68,11 +68,12 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
       {!started ? `${plan.minutes} minutes · ${topic?.title ?? 'Selected topic'}. Start to save this checklist.`
         : `${count} of ${plan.tasks.length} tasks complete${next ? ` · ${next.minutes} min` : ''}.`}
     </p>
+    {!started && plan.tasks[0] && <p className="text-sm">{plan.tasks[0].reason}</p>}
     {next && <p className="text-sm">{next.reason}</p>}
     {!started && experimentGuidance && <ol aria-label="Session steps" className="list-decimal space-y-1 pl-5 text-sm">
       <li>Read the guided lesson.</li>
       <li>Solve the recommended problem.</li>
-      <li>Mark the checklist and review what you learned.</li>
+      <li>Review what you learned and mark the checklist.</li>
     </ol>}
     {!started && <Button type="button" disabled={!canStart} onClick={onStart}>Start today’s plan</Button>}
     {!started && !canStart && <p role="status" className="text-sm">{blockedReason ?? 'Waiting for practice data. You can still open the lesson.'}</p>}

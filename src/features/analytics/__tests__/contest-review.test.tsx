@@ -114,7 +114,7 @@ describe('Contest practice queue', () => {
     let server: PracticeQueueItem[] = [];
     const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
     const progress = vi.spyOn(cfApi, 'getPracticeProgress').mockResolvedValue({ saved: 1, solved: 1 });
-    const problems = vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
+    const problems = vi.spyOn(cfApi, 'getPracticeCatalogPage').mockResolvedValue({ problems: [], nextOffset: null, version: 'fixture', total: 0 });
     try {
       render(<ContestPractice ratingHistory={[RATING]} contests={[ROUND]} handle="tourist" accountId="account-first" submissions={[]} />);
       await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
@@ -146,7 +146,7 @@ describe('Contest practice queue', () => {
       server = server.map(entry => entry.contestId === item.contestId && entry.index === item.index ? item : entry);
       return [...server];
     });
-    vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [], problemStatistics: [] });
+    vi.spyOn(cfApi, 'getPracticeCatalogPage').mockResolvedValue({ problems: [], nextOffset: null, version: 'fixture', total: 0 });
     const review = { ratingHistory: [RATING], contests: [ROUND], handle: 'tourist', accountId: 'account-first' };
     try {
       const first = render(<ContestPractice {...review} submissions={[submission('C', 60, 'WRONG_ANSWER')]} />);

@@ -43,19 +43,19 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
             {sortHeader('submissions', 'Attempts')}
             {sortHeader('acRate', 'AC Rate')}
             <th className="text-left pb-3 pr-4 font-medium">Tags</th>
-            <th className="text-left pb-3 pr-4 font-medium">Status</th>
+            <th className="text-left pb-3 pr-4 font-medium">Latest verdict</th>
           </tr>
         </thead>
         <tbody>
-          {rows.slice(0, 100).map(({ problem, total, acRate, latestVerdict }) => (
+          {rows.slice(0, 100).map(({ key, problem, total, acRate, latestVerdict }) => (
             <tr
-              key={`${problem.contestId}-${problem.index}`}
+              key={key}
               className="border-b border-[rgb(var(--card-border))]/50 hover:bg-[rgb(var(--muted))]/30 transition-colors"
             >
               <td className="py-3 pr-4">
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-[rgb(var(--primary-text))] text-sm">
-                    {problem.contestId}
+                    {problem.contestId ?? problem.problemsetName}
                     {problem.index}
                   </span>
                   <a

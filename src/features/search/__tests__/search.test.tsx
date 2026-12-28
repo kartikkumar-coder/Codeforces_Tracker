@@ -71,7 +71,7 @@ describe('SearchPage', () => {
     fireEvent.change(getInput(), { target: { value: 'tourist' } });
     await advanceDebounce();
 
-    expect(cfApi.getUserInfo).toHaveBeenCalledWith('tourist');
+    expect(cfApi.getUserInfo).toHaveBeenCalledWith('tourist', expect.any(AbortSignal));
     expect(onUserFound).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
   });
@@ -120,6 +120,8 @@ describe('SearchPage', () => {
 
     expect(pending.has('alpha')).toBe(true);
     expect(pending.has('beta')).toBe(true);
+    const alphaSignal = vi.mocked(cfApi.getUserInfo).mock.calls.find(([handle]) => handle === 'alpha')?.[1];
+    expect(alphaSignal?.aborted).toBe(true);
 
     await act(async () => {
       pending.get('beta')!(makeUser('beta'));

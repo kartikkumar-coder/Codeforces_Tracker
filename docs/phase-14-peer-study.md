@@ -15,12 +15,17 @@ it. Verify the recipient through a trusted channel. Codes expire after seven
 days and are stored as hashes. An accepted code cannot be reused. The code is
 shown once after creation, so revoke and recreate an invitation if it is lost.
 
-Only the topic, selected target and completion count are shared. Account
+Only the topic, selected target, completion count and goal update time are shared. Account
 identifiers, email addresses, code, journal entries and private notes are never
 included in the challenge response. Goals are updated manually. There is no
 automatic access to a learner's practice history. Either participant can revoke
 the challenge for both. Removing either selected friend or deleting either
 account deletes the challenge, and adding the friend again does not restore it.
+
+The challenge also shows when each shared goal was last saved and when a pending
+invitation expires. Goals created before migration 0018 have no reliable update
+time until the participant saves them again. Invitation codes can be copied
+explicitly or selected manually if clipboard access is unavailable.
 
 ## Storage and verification
 

@@ -25,6 +25,18 @@ const response = (stale = false): MockResponse => ({ status: 200, data: { succes
 beforeEach(() => { mock().reset(); cfApi.clearCache(); });
 
 describe('upstream freshness', () => {
+  it('sends optional catalog bounds and preserves stale status', async () => {
+    mock().handle = () => ({ status: 200, headers: { 'x-cf-stale': '1' },
+      data: { success: true, data: { problems: [], nextOffset: null, version: 'a'.repeat(64), total: 0 } } });
+    const result = await cfApi.getPracticeCatalogPage({
+      tags: ['graphs'], curated: [], excluded: [], minimumRating: 1600, maximumRating: 2000,
+    });
+    expect(result.stale).toBe(true);
+    expect(mock().requests[0]?.config.params).toMatchObject({ min_rating: 1600, max_rating: 2000, tags: 'graphs' });
+    await cfApi.getPracticeCatalogPage({ tags: ['graphs'], curated: [], excluded: [], minimumRating: 800 });
+    expect(mock().requests[1]?.config.params).not.toHaveProperty('max_rating');
+  });
+
   it('preserves the contest catalog freshness flag independently of its rows', async () => {
     mock().handle = () => ({ status: 200, headers: { 'x-cf-stale': '1' },
       data: { success: true, data: [{ id: 1, name: 'Fixture', phase: 'BEFORE' }] } });

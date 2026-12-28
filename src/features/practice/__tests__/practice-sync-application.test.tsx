@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render } from '@/testing/setup';
 import { PracticeLearningPath } from '@/features/practice/components/PracticeLearningPath';
 import { usePracticeTargets } from '@/features/practice/model/usePracticeTargets';
 import { PRACTICE_TARGET_STORAGE_KEY, practiceTargetScope } from '@/features/practice/model/targets';

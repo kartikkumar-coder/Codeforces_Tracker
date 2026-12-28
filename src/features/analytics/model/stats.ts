@@ -1,11 +1,13 @@
 import type { CFRatingChange, CFSubmission, CFProblem, CFProblemStats, StreakData } from '@/shared/types';
+import { submissionProblemKey } from '@/shared/lib/problemIdentity';
 
 export function calculateProblemStats(submissions: CFSubmission[]): CFProblemStats {
   const acceptedSubmissions = submissions.filter(s => s.verdict === 'OK');
   const solvedProblems = new Map<string, CFSubmission>();
   
   for (const sub of acceptedSubmissions) {
-    const key = `${sub.problem.contestId}-${sub.problem.index}`;
+    const key = submissionProblemKey(sub);
+    if (key === null) continue;
     const creationTime = sub.creationTimeSeconds;
     const existing = solvedProblems.get(key);
     if (!existing || creationTime < existing.creationTimeSeconds) {
@@ -15,7 +17,8 @@ export function calculateProblemStats(submissions: CFSubmission[]): CFProblemSta
 
   const attemptedProblems = new Set<string>();
   for (const sub of submissions) {
-    attemptedProblems.add(`${sub.problem.contestId}-${sub.problem.index}`);
+    const key = submissionProblemKey(sub);
+    if (key !== null) attemptedProblems.add(key);
   }
 
   const ratingDistribution: Record<number, number> = {};
@@ -56,7 +59,8 @@ export function calculateProblemStats(submissions: CFSubmission[]): CFProblemSta
 export function getSolvedProblemsByRating(submissions: CFSubmission[]): Map<number, CFProblem[]> {
   const solved = new Map<string, CFSubmission>();
   for (const sub of submissions.filter(s => s.verdict === 'OK')) {
-    const key = `${sub.problem.contestId}-${sub.problem.index}`;
+    const key = submissionProblemKey(sub);
+    if (key === null) continue;
     const creationTime = sub.creationTimeSeconds;
     const existing = solved.get(key);
     if (!existing || creationTime < existing.creationTimeSeconds) {
@@ -78,20 +82,25 @@ export function getSolvedProblemsByRating(submissions: CFSubmission[]): Map<numb
 export function getTagStats(submissions: CFSubmission[]) {
   const tagStats = new Map<string, { solved: number; attempted: number; problems: CFProblem[] }>();
   
-  const solvedKeys = new Set<string>();
-  for (const sub of submissions.filter(s => s.verdict === 'OK')) {
-    solvedKeys.add(`${sub.problem.contestId}-${sub.problem.index}`);
-  }
+  const attemptedKeys = new Map<string, Set<string>>();
+  const solvedKeys = new Map<string, Set<string>>();
 
   for (const sub of submissions) {
-    const key = `${sub.problem.contestId}-${sub.problem.index}`;
+    const key = submissionProblemKey(sub);
+    if (key === null) continue;
     for (const tag of sub.problem.tags) {
       if (!tagStats.has(tag)) {
         tagStats.set(tag, { solved: 0, attempted: 0, problems: [] });
       }
       const stat = tagStats.get(tag)!;
-      stat.attempted++;
-      if (solvedKeys.has(key) && !stat.problems.some(p => `${p.contestId}-${p.index}` === key)) {
+      const attempted = attemptedKeys.get(tag) ?? new Set<string>();
+      attempted.add(key);
+      attemptedKeys.set(tag, attempted);
+      stat.attempted = attempted.size;
+      const solved = solvedKeys.get(tag) ?? new Set<string>();
+      if (sub.verdict === 'OK' && !solved.has(key)) {
+        solved.add(key);
+        solvedKeys.set(tag, solved);
         stat.solved++;
         stat.problems.push(sub.problem);
       }
@@ -244,7 +253,8 @@ export function getTagStrength(submissions: CFSubmission[]): { tag: string; solv
   const solvedByTag = new Map<string, Set<string>>();
 
   for (const sub of submissions) {
-    const problemKey = `${sub.problem.contestId}-${sub.problem.index}`;
+    const problemKey = submissionProblemKey(sub);
+    if (problemKey === null) continue;
     for (const tag of sub.problem.tags) {
       const attempted = attemptedByTag.get(tag) ?? new Set<string>();
       attempted.add(problemKey);
@@ -293,7 +303,8 @@ export function getDistinctProblemsPerMonthSeries(submissions: readonly CFSubmis
   for (const sub of submissions) {
     const label = utcMonthKey(new Date(sub.creationTimeSeconds * 1000));
     const problems = problemsByMonth.get(label) ?? new Set<string>();
-    problems.add(`${sub.problem.contestId}-${sub.problem.index}`);
+    const key = submissionProblemKey(sub);
+    if (key !== null) problems.add(key);
     problemsByMonth.set(label, problems);
   }
 

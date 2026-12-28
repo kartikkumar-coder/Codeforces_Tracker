@@ -101,8 +101,8 @@ export function GoalPathPanel({ goal, diagnostic, masteries, availableTopicIds, 
   const [confirmClear, setConfirmClear] = useState(false);
   const [message, setMessage] = useState('');
   const startRef = useRef<HTMLButtonElement>(null);
-  const steps = goal ? getGoalLearningPath({ goal: pathGoal(goal), masteries, diagnostic, availableTopicIds }) : [];
-  const next = steps.find(step => step.ready && !skippedTopicIds.includes(step.topicId));
+  const steps = goal ? getGoalLearningPath({ goal: pathGoal(goal), masteries, diagnostic, availableTopicIds, skipped: skippedTopicIds }) : [];
+  const next = steps.find(step => step.ready && step.available) ?? steps.find(step => step.ready);
   const summary = diagnostic ? getDiagnosticSummary(diagnostic.answers) : null;
   const weeklyCount = goal ? Math.max(1, Math.floor(goal.weeklyMinutes / 30)) : 0;
   return <section aria-labelledby="goal-path-title" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5">
@@ -114,7 +114,7 @@ export function GoalPathPanel({ goal, diagnostic, masteries, availableTopicIds, 
       <div className="flex flex-wrap gap-2">
         <button className={action} type="button" onClick={() => setEditing(true)}>{goal ? 'Edit goal' : 'Set learning goal'}</button>
         {goal && !questions && <button ref={startRef} className={action} type="button" onClick={() => {
-          setMessage(''); setQuestions(getDiagnosticQuestions(pathGoal(goal)));
+          setMessage(''); setQuestions(getDiagnosticQuestions(pathGoal(goal), diagnostic));
         }}>{diagnostic ? 'Retake diagnostic' : 'Start optional diagnostic'}</button>}
         {goal && <button className={action} type="button" onClick={() => setConfirmClear(true)}>Remove goal</button>}
       </div>
@@ -132,7 +132,9 @@ export function GoalPathPanel({ goal, diagnostic, masteries, availableTopicIds, 
     {message && <p role="status">{message}</p>}
     {goal && !questions && summary && <p className="text-sm">Last diagnostic · {summary.correct} of {summary.answered} correct · {summary.confidence} confidence. Results stay in this browser.</p>}
     {goal && <>
-      {next ? <button className={action} type="button" onClick={() => onOpen(next.topicId, next.level)}>Study next · {topicName(next.topicId)}</button>
+      {!availableTopicIds && <p className="text-xs text-[rgb(var(--muted-foreground))]">Problem availability is checked when you open each topic.</p>}
+      {next ? <><button className={action} type="button" onClick={() => onOpen(next.topicId, next.level)}>Study next · {topicName(next.topicId)}</button>
+        {!next.available && <p className="text-sm">Matching problems are unavailable. You can still study the lesson.</p>}</>
         : <p role="status">{steps.length ? 'Review the prerequisite steps below.' : 'All topics in this goal are mastered. Choose a new goal to continue.'}</p>}
       <h4 className="font-semibold">This week’s suggested steps</h4>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Each step is a suggested 30 minute study block. Repeat a topic as needed.</p>

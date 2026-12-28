@@ -82,4 +82,30 @@ describe('optional peer study', () => {
     await screen.findByText('No study challenges yet.');
     expect(screen.queryByRole('heading', { name: 'Graph traversal · Bob' })).not.toBeInTheDocument();
   });
+
+  it('shows the age of shared goals and expiry of pending invitations', async () => {
+    vi.mocked(peerStudyApi.list).mockResolvedValue([
+      { ...challenge, ownGoalUpdatedAt: 1_700_000_000, otherGoalUpdatedAt: null },
+      { ...challenge, id: 'pending', status: 'pending', otherGoal: null, expiresAt: 1_800_000_000 },
+    ]);
+    render(<PeerStudyPanel account="account-a" friends={['Bob']} />);
+    expect(await screen.findByText(/Your goal last updated at/)).toBeVisible();
+    expect(screen.getByText('Friend’s goal last updated at an unknown time.')).toBeVisible();
+    expect(screen.getByText(/Invitation expires/)).toBeVisible();
+  });
+
+  it('offers manual copying when clipboard access is unavailable', async () => {
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
+    vi.mocked(peerStudyApi.create).mockResolvedValue({ id: 'challenge-1', token: 'secret-code' });
+    render(<PeerStudyPanel account="account-a" friends={['Bob']} />);
+    const create = await screen.findByRole('button', { name: 'Share goal and create invitation' });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Saved friend'), { target: { value: 'Bob' } });
+    fireEvent.click(create);
+    const code = await screen.findByLabelText('Single-use invitation code');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invitation code' }));
+    await screen.findByText(/Copy is unavailable/);
+    expect(code).toHaveFocus();
+    vi.restoreAllMocks();
+  });
 });

@@ -65,12 +65,12 @@ function loadCustomTests(target: SolveTarget): CustomTest[] {
   return tests.length ? tests : [{ id: crypto.randomUUID(), input: '', expected: '' }];
 }
 
-function testCases(samples: readonly { input: string; output: string }[], customTests: readonly CustomTest[]): LocalTestCase[] {
+function testCases(samples: readonly { input: string; output: string }[], customTests: readonly CustomTest[], comparison: 'tokens' | 'exact'): LocalTestCase[] {
   const sampleCases = samples.map((sample, index) => ({ id: `sample-${index + 1}`, label: `Sample ${index + 1}`, input: sample.input, expected: sample.output }));
   const customCases = customTests.flatMap((test, index) => test.input || test.expected
     ? [{ id: test.id, label: `Custom ${index + 1}`, input: test.input, expected: test.expected }]
     : []);
-  return [...sampleCases, ...customCases];
+  return [...sampleCases, ...customCases].map(test => ({ ...test, comparison }));
 }
 
 /** Summarize every verdict and point learners to the first case to inspect. */
@@ -98,25 +98,8 @@ function isCanceledStatementRequest(error: unknown): boolean {
   return error.name === 'CanceledError' || code === 'ERR_CANCELED' || error.message.toLowerCase() === 'canceled';
 }
 
-async function loadProblemStatement(target: SolveTarget) {
-  try {
-    return await cfApi.getProblemStatement(target.contestId, target.index);
-  } catch (error) {
-    if (!(error instanceof ApiError) || !['server', 'unreachable', 'timeout', 'rate-limited'].includes(error.kind)) {
-      throw error;
-    }
-
-    try {
-      return await fetchProblemStatementFromReader(target.contestId, target.index);
-    } catch (readerError) {
-      throw new ApiError({
-        kind: 'unreachable',
-        status: error.status,
-        message: 'The problem statement is temporarily unavailable. Retry in a moment.',
-        cause: readerError,
-      });
-    }
-  }
+function canUseStatementReader(error: unknown): boolean {
+  return error instanceof ApiError && ['server', 'unreachable', 'timeout', 'rate-limited'].includes(error.kind);
 }
 
 export function Solve(props: SolveProps) {
@@ -128,7 +111,9 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
   const hasUnsavedLocalChanges = useSyncExternalStore(subscribeLocalRecordStatus, hasPendingLocalRecord, hasPendingLocalRecord);
   const [language, setLanguage] = useState<SolutionLanguage>('cpp17');
   const [source, setSource] = useState(() => readDraft(target, 'cpp17'));
+  const [exportMessage, setExportMessage] = useState('');
   const [customTests, setCustomTests] = useState(() => loadCustomTests(target));
+  const [comparison, setComparison] = useState<'tokens' | 'exact'>('tokens');
   const customTestsRef = useRef(customTests);
   const editedDrafts = useRef(new Set<string>());
   const editedTests = useRef(false);
@@ -149,6 +134,21 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
     const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
     drafts[draftKey(target, language)] = next;
     writeLocalRecord(DRAFT_STORAGE_KEY, drafts);
+  };
+  const exportSource = () => {
+    let url: string | undefined;
+    try {
+      url = URL.createObjectURL(new Blob([source], { type: 'text/plain;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = language === 'java17' ? 'Main.java' : language === 'python3' ? 'solution.py' : 'solution.cpp';
+      link.click();
+      setExportMessage('Draft download requested. Keep the file private if it contains sensitive code.');
+    } catch {
+      setExportMessage('The draft could not be downloaded. Copy the editor contents to a local file.');
+    } finally {
+      if (url) { const created = url; window.setTimeout(() => URL.revokeObjectURL(created), 1000); }
+    }
   };
   const retryLoadingLocalRecords = () => {
     retryPendingLocalRecords();
@@ -186,14 +186,23 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
   const activeSubmissionRef = useRef<string | null>(restoredSubmission);
   const submissionTimer = useRef<number | null>(null);
   const abortRunRef = useRef<AbortController | null>(null);
-  const problemQuery = useQuery({
+  const [useReader, setUseReader] = useState(false);
+  const primaryQuery = useQuery({
     queryKey: ['problem-statement', target.contestId, target.index],
     // Let this small statement/fallback request finish if React Query briefly
     // drops its observer while the editor mounts or navigation settles.
-    queryFn: () => loadProblemStatement(target),
+    queryFn: () => cfApi.getProblemStatement(target.contestId, target.index),
     retry: false,
     staleTime: 24 * 60 * 60 * 1000,
   });
+  const readerQuery = useQuery({
+    queryKey: ['third-party-problem-statement', target.contestId, target.index],
+    queryFn: () => fetchProblemStatementFromReader(target.contestId, target.index),
+    enabled: useReader,
+    retry: false,
+    staleTime: 24 * 60 * 60 * 1000,
+  });
+  const problemQuery = useReader ? readerQuery : primaryQuery;
   const statementRequestCanceled = isCanceledStatementRequest(problemQuery.error);
 
   useEffect(() => {
@@ -236,7 +245,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
     if (submissionTimer.current !== null) window.clearTimeout(submissionTimer.current);
   }, []);
 
-  const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests), [customTests, problemQuery.data?.samples]);
+  const cases = useMemo(() => testCases(problemQuery.data?.samples ?? [], customTests, comparison), [customTests, problemQuery.data?.samples, comparison]);
   const inputs = useMemo(() => ({ language, source, cases }), [language, source, cases]);
   const [runInputs, setRunInputs] = useState<typeof inputs | null>(null);
   const matchesRun = runInputs === inputs;
@@ -375,7 +384,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
     <div className="solve-workspace space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={() => onBack()}>Back to Practice</Button>
-        {problemQuery.data && <a href={problemQuery.data.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>}
+        <a href={'https://codeforces.com/problemset/problem/' + target.contestId + '/' + target.index} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>
       </div>
 
       {problemQuery.isPending && <div role="status" className="rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 text-sm text-[rgb(var(--muted-foreground))]">Loading the public Codeforces statement…</div>}
@@ -387,9 +396,16 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
               ? `The public statement for ${target.contestId}${target.index} was not found. Check that this is a standard public Codeforces problem.`
               : problemQuery.error instanceof Error ? problemQuery.error.message : 'The problem statement could not be loaded.'}</span>
           {!(problemQuery.error instanceof ApiError && problemQuery.error.status === 404) && (
-            <Button type="button" size="sm" variant="outline" onClick={() => void problemQuery.refetch()}>Retry statement</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              setUseReader(false);
+              void primaryQuery.refetch();
+            }}>Retry statement</Button>
           )}
         </div>
+        {!useReader && canUseStatementReader(primaryQuery.error) && <div className="mt-3 space-y-2">
+          <p>Alternatively, request this public problem from codewithsathya.github.io and, if needed, r.jina.ai. These services receive the problem URL.</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => setUseReader(true)}>Load third-party statement</Button>
+        </div>}
       </div>}
 
       {problemQuery.data && (
@@ -439,6 +455,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                   <div className="solve-toolbar flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-[rgb(var(--muted-foreground))]">Local draft</p>
                     <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={exportSource}>Download draft</Button>
                       {isRunning
                         ? <Button type="button" variant="outline" size="sm" leftIcon={<X className="size-4" aria-hidden="true" />} onClick={stopRun}>Stop run</Button>
                         : <Button type="button" size="sm" leftIcon={<Play className="size-4" aria-hidden="true" />} onClick={() => void handleRun()}>Run tests</Button>}
@@ -448,6 +465,11 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                     </div>
                   </div>
                   <SolutionEditor language={language} value={source} onChange={changeSource} />
+                  {exportMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{exportMessage}</p>}
+                  <p className="text-xs text-[rgb(var(--muted-foreground))]">
+                    The first local run may download the {language === 'java17' ? 'Java runtime from cjrtnc.leaningtech.com' : 'compiler or runtime from cdn.jsdelivr.net'}.
+                    {' '}Code runs in a browser worker. Local results do not predict the official verdict.
+                  </p>
                   <LanguageStudy key={language + ':' + problemId(target)} target={target} language={language} />
                   {hasUnsavedLocalChanges && <div role="alert" className="space-y-1 text-sm text-[rgb(var(--destructive))]">
                     <p>Browser storage is unavailable. Drafts and tests are held in this tab until saving succeeds.</p>
@@ -488,6 +510,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                         <li>Load the project’s <code>browser-extension</code> folder as an unpacked extension in Chrome or Edge.</li>
                         <li>Open its popup on this tracker site and allow access to this site, then refresh the editor.</li>
                         <li>Sign in to Codeforces in the same browser. Submitting asks for confirmation before sending your code.</li>
+                        <li>To revoke tracker access, open the popup and choose Remove access. Refresh the tracker tab afterwards.</li>
                       </ol>
                     </details>
                   ) : <p role="status" className="text-xs text-[rgb(var(--success))]">Optional Codeforces companion detected. Official submissions will use the signed-in Codeforces account in this browser.</p>}
@@ -502,6 +525,17 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                   <Button type="button" variant="outline" size="sm" leftIcon={<Plus className="size-4" aria-hidden="true" />} onClick={() => updateCustomTests((current) => [...current, { id: crypto.randomUUID(), input: '', expected: '' }])}>Add custom test</Button>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <label className="block text-sm">Output comparison
+                    <select className="input-field mt-1 block min-h-11 w-full" value={comparison}
+                      onChange={event => setComparison(event.target.value as 'tokens' | 'exact')}>
+                      <option value="tokens">Tokens (ignore whitespace differences)</option>
+                      <option value="exact">Exact output (normalize line endings)</option>
+                    </select>
+                  </label>
+                  <p className="text-xs text-[rgb(var(--muted-foreground))]">
+                    {comparison === 'tokens' ? 'Spaces and line breaks are treated as separators. Use exact output for formatting-sensitive exercises.'
+                      : 'Spaces and line breaks must match, with Windows and Unix line endings treated alike.'}
+                  </p>
                   {problemQuery.data.samples.map((sample, index) => (
                     <div key={`sample-${index}`} className="space-y-2">
                       <div className="grid gap-3 sm:grid-cols-2">

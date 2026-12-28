@@ -1,0 +1,43 @@
+import { cfApi } from '@/shared/api/api';
+import { ApiError } from '@/shared/api/apiError';
+import type { PracticeTopic } from '@/features/practice/model/curriculum';
+import { curatedTopicIds, excludedTopicTags } from '@/features/practice/model/topicProblems';
+import type { CFProblem } from '@/shared/types';
+
+class CatalogChangedError extends Error {}
+
+/** Read one consistent catalog version. Restart once if the index changes. */
+export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSignal): Promise<{ problems: CFProblem[]; stale: boolean }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const problems: CFProblem[] = [];
+    const seen = new Set<string>();
+    let offset = 0;
+    let version: string | undefined;
+    let stale = false;
+    try {
+      for (let page = 0; page < 1000; page++) {
+        if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
+        const result = await cfApi.getPracticeCatalogPage({
+          tags: topic.tags, curated: curatedTopicIds(topic.id), excluded: excludedTopicTags(topic.id),
+          minimumRating: topic.minimumRating, offset, limit: 2000, version,
+        }, signal);
+        if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
+        if (!result.version || (version && result.version !== version)) throw new CatalogChangedError('Catalog version changed.');
+        version = result.version;
+        stale ||= !!result.stale;
+        for (const problem of result.problems) {
+          const key = String(problem.contestId) + '/' + problem.index;
+          if (!seen.has(key)) { seen.add(key); problems.push(problem); }
+        }
+        if (result.nextOffset === null) return { problems, stale };
+        if (!Number.isSafeInteger(result.nextOffset) || result.nextOffset <= offset) throw new Error('Invalid catalog cursor.');
+        offset = result.nextOffset;
+      }
+      throw new Error('Catalog exceeded the page limit.');
+    } catch (error) {
+      if (attempt === 0 && !signal?.aborted && (error instanceof CatalogChangedError || (error instanceof ApiError && error.status === 409))) continue;
+      throw error;
+    }
+  }
+  throw new Error('Catalog unavailable.');
+}

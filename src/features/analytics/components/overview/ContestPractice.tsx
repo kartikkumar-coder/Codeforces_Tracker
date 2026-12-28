@@ -5,6 +5,8 @@ import { openAuthDialog } from '@/shared/events/authDialogEvents';
 import { Button } from '@/shared/components/ui/Button';
 import { LatestContestReview, type PracticeProblem } from '@/features/analytics/components/overview/LatestContestReview';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
+import { submissionProblemKey } from '@/shared/lib/problemIdentity';
+import { fetchContestCatalog, selectContestRecommendations } from '@/features/analytics/model/contestRecommendations';
 
 interface QueueItem extends PracticeProblem {
   solved: boolean;
@@ -20,12 +22,13 @@ interface ContestPracticeProps extends ContestProps {
   historyIncomplete?: boolean;
   onRefresh?: () => void;
   currentStreak?: number;
+  selectedTarget?: number | null | undefined;
 }
 
 const STORAGE_ERROR = 'This browser could not update your practice queue. Check your browser storage and try again.';
 
 function problemKey(contestId: number, index: string): string {
-  return contestId + '/' + index;
+  return contestId + '-' + index;
 }
 
 function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number, index: string) {
@@ -48,7 +51,7 @@ function readQueue(storageKey: string): QueueItem[] {
   return value;
 }
 
-function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestProps & { storageKey: string; accountId: string; handle: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number }) {
+function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, onRefresh, currentStreak, selectedTarget, ...contest }: ContestProps & { storageKey: string; accountId: string; handle: string; historyIncomplete?: boolean; onRefresh?: () => void; currentStreak?: number; selectedTarget?: number | null | undefined }) {
   const [queue, setQueue] = useState<{ items: QueueItem[]; error: string | null }>({ items: [], error: null });
   const [loadingQueue, setLoadingQueue] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -98,46 +101,38 @@ function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, o
   const accepted = useMemo(() => {
     const keys = new Set<string>();
     for (const submission of contest.submissions ?? []) {
-      const contestId = submission.contestId ?? submission.problem.contestId;
-      if (contestId && submission.verdict === 'OK') keys.add(problemKey(contestId, submission.problem.index));
+      const key = submissionProblemKey(submission);
+      if (key && submission.verdict === 'OK') keys.add(key);
     }
     return keys;
   }, [contest.submissions]);
   const [recommendations, setRecommendations] = useState<CFProblem[]>([]);
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationError, setRecommendationError] = useState(false);
+  const [catalogStale, setCatalogStale] = useState(false);
   const [retry, setRetry] = useState(0);
+  const latestRating = contest.ratingHistory?.at(-1)?.newRating;
+  const target = selectedTarget ?? (latestRating && latestRating > 0 ? latestRating : 800);
 
   useEffect(() => {
-    let active = true;
+    if (loadingQueue) return;
+    const controller = new AbortController();
     setRecommendationsLoading(true);
     setRecommendationError(false);
-    void cfApi.getProblems().then(({ problems }) => {
-      if (!active) return;
-      const solved = new Set(accepted);
+    setRecommendations([]);
+    setCatalogStale(false);
+    void fetchContestCatalog(target, controller.signal).then(({ problems, stale }) => {
+      if (controller.signal.aborted) return;
       const queued = new Set(queue.items.map(item => problemKey(item.contestId, item.index)));
-      const rating = contest.ratingHistory?.at(-1)?.newRating;
-      const target = rating ?? 800;
-      const candidates = problems.filter(problem => problem.contestId && problem.rating
-        && problem.rating >= Math.max(800, target - 200) && problem.rating <= target + 200
-        && !solved.has(problemKey(problem.contestId, problem.index))
-        && !queued.has(problemKey(problem.contestId, problem.index)));
-      const tagCounts = new Map<string, number>();
-      for (const submission of contest.submissions ?? []) {
-        if (submission.verdict !== 'OK') continue;
-        for (const tag of submission.problem.tags ?? []) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
-      }
-      const topicScore = (problem: CFProblem) => Math.max(0, ...(problem.tags ?? []).map(tag => tagCounts.get(tag) ?? 0));
-      candidates.sort((a, b) => Math.abs((a.rating ?? target) - target) - Math.abs((b.rating ?? target) - target)
-        || topicScore(b) - topicScore(a));
-      setRecommendations(candidates.slice(0, 3));
+      setRecommendations(selectContestRecommendations(problems, target, contest.submissions ?? [], queued));
+      setCatalogStale(stale);
     }).catch(() => {
-      if (active) { setRecommendations([]); setRecommendationError(true); }
+      if (!controller.signal.aborted) { setRecommendations([]); setRecommendationError(true); }
     }).finally(() => {
-      if (active) setRecommendationsLoading(false);
+      if (!controller.signal.aborted) setRecommendationsLoading(false);
     });
-    return () => { active = false; };
-  }, [accepted, contest.ratingHistory, contest.submissions, queue.items, retry]);
+    return () => controller.abort();
+  }, [target, contest.submissions, loadingQueue, queue.items, retry]);
 
   async function saveProblem(problem: PracticeProblem) {
     if (busy || loadingQueue) return;
@@ -180,7 +175,7 @@ function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, o
     const item = queue.items.find(entry => !entry.solved && accepted.has(problemKey(entry.contestId, entry.index)));
     if (!item) return;
     const times = (contest.submissions ?? []).filter(submission => submission.verdict === 'OK'
-      && problemKey(submission.contestId ?? submission.problem.contestId ?? 0, submission.problem.index) === problemKey(item.contestId, item.index)
+      && submissionProblemKey(submission) === problemKey(item.contestId, item.index)
       && Number.isFinite(submission.creationTimeSeconds)).map(submission => submission.creationTimeSeconds);
     setBusy(true);
     void cfApi.markPracticeSolved(handle, accountId, { ...item, solved: true, solvedAt: times.length ? Math.min(...times) * 1000 : null })
@@ -225,7 +220,8 @@ function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, o
         {loadingQueue && <p role="status">Loading practice queue…</p>}
         {localItems.length > 0 && <div className="mt-2"><p className="text-sm">This browser has {localItems.length} saved problems available to import.</p><Button type="button" size="sm" variant="outline" disabled={busy || loadingQueue} onClick={() => void importLocalItems()}>Import browser queue</Button></div>}
         <h3 className="mt-5 font-medium">Recommended next</h3>
-        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Problems near your current rating, with familiar topics preferred.</p>
+        <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">Problems near your {target} target, with familiar topics preferred.</p>
+        {catalogStale && <p className="mt-1 text-sm" role="status">Showing the last available catalog. Try again for the latest problems. <Button type="button" variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Refresh recommendations</Button></p>}
         {historyIncomplete && <p className="mt-1 text-sm">Older submissions are not loaded, so some suggestions may already be solved.</p>}
         {recommendationError && <div role="alert" className="mt-2 text-sm">Could not load recommendations. <Button type="button" variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Try again</Button></div>}
         {recommendationsLoading ? <p className="mt-2 text-sm" role="status">Finding problems…</p> : (
@@ -238,7 +234,7 @@ function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, o
                     onClick={event => openSolver(event, problem.contestId!, problem.index)}>
                     {problem.index}. {problem.name}
                   </a>
-                  <p className="text-sm text-[rgb(var(--muted-foreground))]">Rating {problem.rating}, near your {contest.ratingHistory?.at(-1)?.newRating ?? 800} target.</p>
+                  <p className="text-sm text-[rgb(var(--muted-foreground))]">Rating {problem.rating}, near your {target} target.</p>
                   <details className="text-sm text-[rgb(var(--muted-foreground))]">
                     <summary>Show topics</summary>
                     {(problem.tags ?? []).join(', ') || 'No topics available'}
@@ -292,9 +288,9 @@ function PracticeWorkspace({ storageKey, accountId, handle, historyIncomplete, o
   );
 }
 
-export function ContestPractice({ accountId, handle, historyIncomplete, onRefresh, currentStreak, ...contest }: ContestPracticeProps) {
+export function ContestPractice({ accountId, handle, historyIncomplete, onRefresh, currentStreak, selectedTarget, ...contest }: ContestPracticeProps) {
   if (!accountId) return <LatestContestReview {...contest} onSignInToPractice={() => openAuthDialog()} />;
 
   const storageKey = 'cf-tracker-practice:' + encodeURIComponent(accountId) + ':' + encodeURIComponent(handle.toLowerCase());
-  return <PracticeWorkspace key={storageKey} storageKey={storageKey} accountId={accountId} handle={handle} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} {...contest} />;
+  return <PracticeWorkspace key={storageKey} storageKey={storageKey} accountId={accountId} handle={handle} historyIncomplete={historyIncomplete} onRefresh={onRefresh} currentStreak={currentStreak} selectedTarget={selectedTarget} {...contest} />;
 }

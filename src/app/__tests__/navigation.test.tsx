@@ -223,6 +223,22 @@ beforeEach(() => {
 });
 
 describe('history routing', () => {
+  it('keeps an unknown URL visible and provides a route back to search', async () => {
+    window.history.replaceState({}, '', '/solve/invalid?source=bookmark');
+    renderApp();
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe('/solve/invalid?source=bookmark');
+    fireEvent.click(screen.getByRole('link', { name: 'Return to search' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    act(() => {
+      window.history.replaceState({}, '', '/missing');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible();
+    expect(window.location.pathname).toBe('/missing');
+  });
+
   it('opens public pricing without a profile and returns to the home search', async () => {
     window.history.replaceState({}, '', '/pricing');
     renderApp();
@@ -593,13 +609,13 @@ describe('history routing', () => {
     expect(window.location.pathname).toBe('/contests');
   });
 
-  it('falls back to the Search page for an unknown path', async () => {
+  it('preserves an unknown path and shows a not found page', async () => {
     window.history.replaceState({}, '', '/not-a-page');
 
     renderApp();
 
-    expect(await screen.findByTestId('search-page')).toBeInTheDocument();
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/not-a-page');
   });
 
   it('falls back to Search for a protected route without a current user', async () => {
@@ -661,6 +677,18 @@ describe('history routing', () => {
 });
 
 describe('family route paths', () => {
+  it('opens a validated Practice lesson without changing the saved difficulty target', async () => {
+    window.history.replaceState({}, '', '/practice');
+    renderApp();
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose 1800' }));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', { detail: 'binary-search' })));
+    expect(window.location.pathname + window.location.search).toBe('/practice?topic=binary-search');
+    expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', { detail: '../invalid' })));
+    expect(window.location.pathname + window.location.search).toBe('/practice?topic=binary-search');
+  });
+
   it('maps the family routes to their pages and paths', () => {
     expect(pathToPage('/solving')).toBe('solving');
     expect(pathToPage('/consistency')).toBe('consistency');
