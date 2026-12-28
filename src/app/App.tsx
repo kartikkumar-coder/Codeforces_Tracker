@@ -7,10 +7,11 @@ import { useMotionVisibility } from '@/shared/hooks/useMotionPolicy';
 import { cfApi } from '@/shared/api/api';
 import { practiceTargetScope } from '@/features/practice/model/targets';
 import { usePracticeTargets } from '@/features/practice/model/usePracticeTargets';
+import { isPracticeTopicId } from '@/features/practice/model/topicIds';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
-import { isPage, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/app/navigation';
+import { isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/app/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/shared/types';
 import { AppNotice } from '@/app/components/AppNotice';
 import { SubmissionCoverage } from '@/features/analytics/components/SubmissionCoverage';
@@ -113,7 +114,7 @@ function AppContent() {
   });
   const contests: CFContest[] = contestCatalog.data?.contests ?? [];
   const [currentPage, setCurrentPage] = useState<Page>(() => pathToPage(window.location.pathname));
-  const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname));
+  const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname, window.location.search));
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
@@ -145,10 +146,10 @@ function AppContent() {
   }, []);
 
   const navigateToSolve = useCallback((target: SolveTarget, replace = false) => {
-    const path = solvePath(target.contestId, target.index);
+    const path = solvePath(target.contestId, target.index, target.topicId, target.returnTo, target.level);
     setCurrentPage('solve');
     setSolveTarget(target);
-    if (window.location.pathname !== path) {
+    if (window.location.pathname + window.location.search !== path) {
       if (replace) window.history.replaceState({ page: 'solve', ...target }, '', path);
       else window.history.pushState({ page: 'solve', ...target }, '', path);
     }
@@ -535,7 +536,7 @@ function AppContent() {
       && Boolean(localStorage.getItem('cf-last-handle'))) return;
     // Navigation updates the URL before React commits the next page. A pending
     // effect from the previous page must not replace a newly opened problem URL.
-    if (parseSolveTarget(window.location.pathname)) return;
+    if (activePage === 'solve' || parseSolveTarget(window.location.pathname)) return;
     const path = pageToPath(activePage);
     if (window.location.pathname !== path) {
       window.history.replaceState({ page: activePage }, '', path);
@@ -545,7 +546,7 @@ function AppContent() {
   useEffect(() => {
     const handlePopState = () => {
       setCurrentPage(pathToPage(window.location.pathname));
-      setSolveTarget(parseSolveTarget(window.location.pathname));
+      setSolveTarget(parseSolveTarget(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -567,7 +568,12 @@ function AppContent() {
       if (!(event instanceof CustomEvent) || !event.detail || typeof event.detail !== 'object') return;
       const detail = event.detail as Partial<SolveTarget>;
       if (!Number.isSafeInteger(detail.contestId) || (detail.contestId ?? 0) <= 0 || typeof detail.index !== 'string' || !/^[A-Z][0-9]{0,2}$/.test(detail.index)) return;
-      navigateToSolve({ contestId: detail.contestId as number, index: detail.index });
+      const topicId = isPracticeTopicId(detail.topicId) ? detail.topicId : null;
+      const returnTo = detail.returnTo === 'home' || detail.returnTo === 'plan' || detail.returnTo === 'review'
+        || detail.returnTo === 'queue' ? detail.returnTo : undefined;
+      navigateToSolve({ contestId: detail.contestId as number, index: detail.index,
+        ...(topicId ? { topicId } : {}), ...(returnTo ? { returnTo } : {}),
+        ...(topicId && isSolveLevel(detail.level) ? { level: detail.level } : {}) });
     };
     window.addEventListener('cf-tracker:solve', handleSolveEvent);
     return () => window.removeEventListener('cf-tracker:solve', handleSolveEvent);
@@ -689,7 +695,22 @@ function AppContent() {
               target={solveTarget}
               accountId={accountId}
               handle={currentUser?.handle ?? ''}
-              onBack={() => navigate('practice')}
+              onBack={reflection => {
+                navigate('practice');
+                if (!reflection) {
+                  const search = new URLSearchParams();
+                  // A review can cover a different topic from the selected lesson.
+                  // Returning to the plan or review must keep the current selection.
+                  if (!solveTarget.returnTo && isPracticeTopicId(solveTarget.topicId)) {
+                    search.set('topic', solveTarget.topicId);
+                    if (isSolveLevel(solveTarget.level)) search.set('level', solveTarget.level);
+                  }
+                  const sections = { home: 'practice-home-title', plan: 'daily-training-title',
+                    review: 'return-practice-title', queue: 'review-queue-title' };
+                  const section = solveTarget.returnTo ? sections[solveTarget.returnTo] : search.size ? 'practice-topic-problems' : null;
+                  if (section) window.history.replaceState({ page: 'practice' }, '', `/practice${search.size ? '?' + search : ''}#${section}`);
+                }
+              }}
               onRefreshSubmissions={handlePostSubmitRefresh}
             />
           </Suspense>

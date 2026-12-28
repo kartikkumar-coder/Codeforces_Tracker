@@ -3,6 +3,7 @@ import { act, createMockQueryClient, fireEvent, render, renderHook, screen, with
 import { waitFor } from '@testing-library/react';
 import { Practice } from '@/features/practice/Practice';
 import { createReview } from '@/features/practice/model/reviewScheduler';
+import { learningStorageKey } from '@/features/practice/model/learning';
 import { emptyTrainingState, trainingStorageKey, type TrainingState } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
 import { readReflectionHandoff, saveReflectionHandoff } from '@/features/solve/model/solveGuidance';
@@ -82,6 +83,26 @@ describe('training workflow', () => {
     } finally {
       window.history.replaceState({}, '', '/');
     }
+  });
+
+  it('opens the linked foundation even when the learner has already mastered that level', async () => {
+    storage.set(learningStorageKey(null, ''), JSON.stringify({ selectedTopic: 'implementation', read: [], skipped: [],
+      practiced: [1, 2, 3].map(contestId => ({ topicId: 'implementation', contestId, index: 'A', name: 'Done', rating: 800 })) }));
+    const changeTarget = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=implementation&level=foundation#practice-topic-problems');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+      await screen.findByRole('heading', { name: 'Implementation problem bank' });
+      const practice = screen.getByRole('region', { name: 'Practice this topic' });
+      expect(within(practice).getByText(/Foundation practice/)).toBeVisible();
+      expect(within(practice).getByRole('heading', { name: 'Practice this topic' })).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: /^Developing.*Rating/ }));
+      expect(window.location.search).toBe('?topic=implementation&level=developing');
+      expect(within(practice).getByText(/Developing practice/)).toBeVisible();
+      fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'binary-search' } });
+      expect(window.location.search).toBe('?topic=binary-search');
+      expect(changeTarget).not.toHaveBeenCalled();
+    } finally { window.history.replaceState({}, '', '/'); }
   });
 
   it('focuses matching problems from a public lesson while recommendations load', async () => {
@@ -167,6 +188,86 @@ describe('training workflow', () => {
     fireEvent.click(within(queue).getByRole('button', { name: 'Reschedule in 3 days' }));
     expect(read().cards[0]).toMatchObject({ dueAt: NOW + 3 * DAY, revision: 3 });
     expect(read().reviewHistory).toBeUndefined();
+  });
+
+  it('keeps a due review and keyboard focus on storage failure, then records and announces a retry', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const queue = screen.getByRole('region', { name: 'Spaced review' });
+    const good = within(queue).getByRole('button', { name: 'Good' });
+    good.focus();
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    fireEvent.click(good);
+    expect(good).toHaveFocus();
+    expect(within(queue).getByRole('alert')).toHaveTextContent('could not be confirmed');
+    expect(read().cards).toEqual([card]);
+    expect(read().reviewHistory).toBeUndefined();
+    fireEvent.click(good);
+    expect(read().cards[0].revision).toBe(1);
+    expect(read().reviewHistory?.events).toHaveLength(1);
+    expect(within(queue).queryByRole('button', { name: 'Good' })).toBeNull();
+    expect(within(queue).getByRole('heading', { name: 'Spaced review' })).toHaveFocus();
+    expect(within(queue).getByRole('status')).toHaveTextContent('2000/A review recorded');
+    expect(within(queue).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps a review on failed removal and restores focus on cancel or confirmed removal', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const queue = screen.getByRole('region', { name: 'Spaced review' });
+    fireEvent.click(within(queue).getByRole('button', { name: 'Remove review' }));
+    expect(within(queue).getByRole('button', { name: 'Confirm removal' })).toHaveFocus();
+    fireEvent.click(within(queue).getByRole('button', { name: 'Cancel' }));
+    expect(within(queue).getByRole('button', { name: 'Remove review' })).toHaveFocus();
+    fireEvent.click(within(queue).getByRole('button', { name: 'Remove review' }));
+    const confirm = within(queue).getByRole('button', { name: 'Confirm removal' });
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    fireEvent.click(confirm);
+    expect(confirm).toHaveFocus();
+    expect(read().cards).toEqual([card]);
+    expect(within(queue).getByRole('alert')).toHaveTextContent('could not be confirmed');
+    fireEvent.click(confirm);
+    expect(read().cards).toHaveLength(0);
+    expect(within(queue).getByRole('heading', { name: 'Spaced review' })).toHaveFocus();
+    expect(within(queue).getByRole('status')).toHaveTextContent('2000/A review removed');
+  });
+
+  it('keeps a plan review available when grading cannot be saved', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(within(plan()).getByRole('button', { name: 'Start today’s plan' }));
+    const good = within(plan()).getByRole('button', { name: 'Good' });
+    good.focus();
+    vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('quota'); });
+    fireEvent.click(good);
+    expect(good).toHaveFocus();
+    expect(within(plan()).getByRole('alert')).toHaveTextContent('could not be confirmed');
+    expect(read().cards).toEqual([card]);
+    fireEvent.click(good);
+    expect(read().cards[0].revision).toBe(1);
+    expect(screen.getByRole('heading', { name: 'Spaced review' })).toHaveFocus();
+  });
+
+  it('reports a due review changed in another tab even when the card leaves the queue', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me' }, 'implementation', 'manual', NOW - DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    const queue = screen.getByRole('region', { name: 'Spaced review' });
+    const good = within(queue).getByRole('button', { name: 'Good' });
+    good.focus();
+    storage.set(key, JSON.stringify({ ...read(), cards: [{ ...card, dueAt: NOW + DAY }] }));
+    fireEvent.click(good);
+    expect(read().cards[0].dueAt).toBe(NOW + DAY);
+    expect(read().reviewHistory).toBeUndefined();
+    expect(within(queue).getByRole('alert')).toHaveTextContent('could not be confirmed');
+    expect(within(queue).getByRole('heading', { name: 'Spaced review' })).toHaveFocus();
   });
 
   it('opens a scoped solver reflection without replacing a journal draft', async () => {
@@ -307,6 +408,54 @@ describe('training workflow', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeEnabled());
     expect(cfApi.getProblems).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a linked lesson and target intact while retrying an inline problem failure', async () => {
+    vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Unavailable')).mockRejectedValueOnce(new Error('Still unavailable'));
+    const changeTarget = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=implementation&level=foundation#practice-topic-problems');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+      const section = screen.getByRole('region', { name: 'Practice this topic' });
+      const heading = within(section).getByRole('heading', { name: 'Practice this topic' });
+      const retry = await within(section).findByRole('button', { name: 'Retry problems' });
+      expect(heading).toHaveFocus();
+      expect(within(section).getByRole('alert')).toHaveTextContent('Practice problems could not be loaded');
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry).toHaveFocus());
+      fireEvent.click(retry);
+      await within(section).findByRole('heading', { name: 'Implementation problem bank' });
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(within(section).getByText(/Foundation practice/)).toBeVisible();
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
+      expect(window.location.search).toBe('?topic=implementation&level=foundation');
+      expect(changeTarget).not.toHaveBeenCalled();
+    } finally { window.history.replaceState({}, '', '/'); }
+  });
+
+  it('keeps cached recommendations and full plans usable after a refresh fails, then recovers', async () => {
+    const client = createMockQueryClient();
+    const changeTarget = vi.fn();
+    window.history.replaceState({}, '', '/practice?topic=implementation&level=foundation#practice-topic-problems');
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />, { queryClient: client });
+      const section = screen.getByRole('region', { name: 'Practice this topic' });
+      await within(section).findByRole('heading', { name: 'Implementation problem bank' });
+      vi.mocked(cfApi.getProblems).mockRejectedValueOnce(new Error('Refresh unavailable'));
+      await act(async () => { await client.refetchQueries({ queryKey: ['codeforces-practice-problemset'] }); });
+      expect(await within(section).findByText(/Showing a previously cached problem list/)).toBeVisible();
+      expect(within(section).getByRole('heading', { name: 'Implementation problem bank' })).toBeVisible();
+      expect(within(plan()).getByRole('button', { name: 'Start today’s plan' })).toBeEnabled();
+      const retry = within(section).getByRole('button', { name: 'Retry problems' });
+      retry.focus();
+      fireEvent.click(retry);
+      await within(section).findByText('Practice problems refreshed.');
+      expect(within(section).queryByText(/Showing a previously cached problem list/)).not.toBeInTheDocument();
+      expect(within(section).getByRole('heading', { name: 'Practice this topic' })).toHaveFocus();
+      expect(within(section).getByText(/Foundation practice/)).toBeVisible();
+      expect(changeTarget).not.toHaveBeenCalled();
+    } finally { window.history.replaceState({}, '', '/'); }
   });
 
   it('isolates delayed queue updates when profiles switch with the same problem', async () => {

@@ -1,11 +1,17 @@
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { MASTERY_STUDY } from '@/features/practice/model/masteryStudy';
 import { STUDY_REASONING } from '@/features/practice/study/reasoning';
+import type { MasteryLevel } from '@/features/practice/model/mastery';
 
 export type TopicRoute = { kind: 'index' } | { kind: 'topic'; id: string } | { kind: 'missing' };
 
 export function topicPath(id: string): string {
   return `/topics/${id}/`;
+}
+
+export function topicPracticePath(id: string, level: MasteryLevel): string {
+  const query = new URLSearchParams({ topic: id, level });
+  return `/practice?${query}#practice-topic-problems`;
 }
 
 /** A suggested first pass through the foundations, in prerequisite order. */

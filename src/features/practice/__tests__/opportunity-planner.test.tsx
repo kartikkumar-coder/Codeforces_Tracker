@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@/testing/setup';
 import { OpportunityPlanner } from '@/features/practice/components/OpportunityPlanner';
-import { createOpportunity, emptyOpportunityStore, formatPrizeAmount, opportunityStorageKey, opportunityUrl,
-  parseOpportunityStore, parsePrizeAmount, validDeadline } from '@/features/practice/model/opportunityPlanner';
+import { createOpportunity, deadlineInstant, emptyOpportunityStore, formatPrizeAmount, opportunityStorageKey, opportunityUrl,
+  parseOpportunityStore, parsePrizeAmount, validDeadline, validDeadlineDetails } from '@/features/practice/model/opportunityPlanner';
 
 const url = 'https://devpost.com/hackathons/example';
 const key = opportunityStorageKey('account-a', 'Learner');
@@ -54,9 +54,41 @@ describe('opportunity planner model', () => {
     expect(opportunityStorageKey(null, 'Learner')).not.toBe(key);
     expect(opportunityStorageKey('account-a', 'LEARNER')).toBe(key);
   });
+
+  it('validates explicit offsets and preserves date-only legacy plans', () => {
+    expect(validDeadlineDetails('2028-03-01', '00:15', '+05:30')).toBe(true);
+    for (const [date, time, offset] of [['', '00:15', '+05:30'], ['2028-03-01', '24:00', '+00:00'],
+      ['2028-03-01', '12:00', ''], ['2028-03-01', '', '+05:30'], ['2028-03-01', '12:00', '+14:01'],
+      ['2028-03-01', '12:00', '-00:00'], ['9999-12-31', '23:59', '-14:00']]) {
+      expect(validDeadlineDetails(date!, time!, offset!)).toBe(false);
+    }
+    const timed = createOpportunity('timed', 'Timed', url, '2028-03-01', null, '00:15', '+05:30')!;
+    expect(deadlineInstant(timed)).toBe(Date.UTC(2028, 1, 29, 18, 45));
+    expect(parseOpportunityStore({ version: 1, opportunities: [item()] })).not.toBeNull();
+    expect(parseOpportunityStore({ version: 1, opportunities: [{ ...timed, deadlineUtcOffset: undefined }] })).toBeNull();
+  });
 });
 
 describe('opportunity planner workflow', () => {
+  it('requires a complete explicit offset and can return to a date-only plan', () => {
+    render(<OpportunityPlanner accountId="account-a" handle="Learner" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add an opportunity' }));
+    fireEvent.change(screen.getByLabelText('Competition name'), { target: { value: 'Timed' } });
+    fireEvent.change(screen.getByLabelText('Official competition link'), { target: { value: url } });
+    fireEvent.change(screen.getByLabelText('Deadline date (optional)'), { target: { value: '2028-03-01' } });
+    fireEvent.change(screen.getByLabelText('Organizer time (optional)'), { target: { value: '00:15' } });
+    expect(screen.getByRole('button', { name: 'Save opportunity' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Organizer UTC offset (optional)'), { target: { value: '+05:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
+    expect(screen.getByText('Deadline 2028-03-01 00:15 UTC+05:30')).toBeInTheDocument();
+    expect(JSON.parse(storage.get(key)!).opportunities[0]).toMatchObject({ deadlineTime: '00:15', deadlineUtcOffset: '+05:30' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit opportunity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use date only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save opportunity' }));
+    expect(JSON.parse(storage.get(key)!).opportunities[0].deadlineTime).toBeUndefined();
+    expect(screen.getByText('Deadline date 2028-03-01')).toBeInTheDocument();
+  });
+
   it('opens the learner-selected study topic and preserves it when editing', () => {
     const openTopic = vi.fn();
     render(<OpportunityPlanner accountId="account-a" handle="Learner" onOpenTopic={openTopic} />);

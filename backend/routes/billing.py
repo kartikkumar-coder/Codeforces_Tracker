@@ -4,12 +4,12 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.middleware import CurrentSession, require_user
 from backend.services.billing import BillingError, billing_service
 from backend.services.billing_provider import (
-    BillingConfig, ProviderError, billing_config, checkout_enabled, verify_webhook,
+    BillingConfig, ProviderError, billing_config, billing_policy_urls, checkout_enabled, verify_webhook,
 )
 from backend.services.notifications import now_seconds
 from backend.services.practice_report import practice_calendar, practice_report
@@ -17,6 +17,17 @@ from backend.services.training_sync import TrainingSnapshot, TrainingSyncService
 
 router = APIRouter(prefix="/billing", tags=["Practice reports"])
 PRIVATE = {"Cache-Control": "no-store", "Vary": "Cookie"}
+
+
+class CheckoutRequest(BaseModel):
+    """The terms and profile explicitly selected in the offer shown to the user."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    amountUsdCents: int = Field(ge=100, le=99999)
+    testMode: bool
+    handle: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_.-]+$")
+    termsUrl: str = Field(min_length=1, max_length=2048)
+    refundPolicyUrl: str = Field(min_length=1, max_length=2048)
 
 
 def _account(request: Request, current: CurrentSession) -> str:
@@ -37,9 +48,13 @@ async def offer(response: Response) -> dict:
     """Publish only the price and availability needed for an informed choice."""
     response.headers["Cache-Control"] = "no-store"
     config = billing_config()
-    available = config is not None and checkout_enabled()
-    return {"available": available, "amountUsdCents": config.amount if available and config else None,
-            "testMode": bool(available and config and not config.live)}
+    policies = billing_policy_urls()
+    available = config is not None and checkout_enabled() and policies is not None
+    result = {"available": available, "amountUsdCents": config.amount if available and config else None,
+              "testMode": bool(available and config and not config.live)}
+    if available and policies:
+        return {**result, "termsUrl": policies[0], "refundPolicyUrl": policies[1]}
+    return result
 
 
 @router.get("/status")
@@ -74,22 +89,41 @@ async def confirm(request: Request, response: Response, current: CurrentSession 
 
 
 @router.post("/checkout")
-async def checkout(request: Request, response: Response, current: CurrentSession = Depends(require_user)) -> dict:
+async def checkout(payload: CheckoutRequest, request: Request, response: Response,
+                   current: CurrentSession = Depends(require_user)) -> dict:
     user_id = _account(request, current)
     config = billing_config()
-    if not config or not checkout_enabled():
+    policies = billing_policy_urls()
+    if not config or not checkout_enabled() or policies is None:
         raise HTTPException(503, "Checkout is unavailable.", headers=PRIVATE)
     if request.headers.get("origin") != config.origin:
         raise HTTPException(403, "Invalid request origin.", headers=PRIVATE)
+    if (payload.amountUsdCents != config.amount or payload.testMode != (not config.live)
+            or (payload.termsUrl, payload.refundPolicyUrl) != policies):
+        raise HTTPException(409, "Offer terms changed. Refresh the offer before checkout.", headers=PRIVATE)
     await _limit(user_id, "checkout", 12)
     try:
-        url = await billing_service.checkout(user_id, config)
+        url = await billing_service.checkout(user_id, config, payload.handle)
     except BillingError as exc:
         raise HTTPException(exc.status, exc.message, headers=PRIVATE) from exc
     except ProviderError as exc:
         raise HTTPException(503, "Checkout could not be reached. Try again.", headers=PRIVATE) from exc
     response.headers.update(PRIVATE)
     return {"url": url}
+
+
+@router.get("/readiness/{handle}")
+async def readiness(request: Request, response: Response,
+                    handle: str = Path(..., pattern=r"^[A-Za-z0-9_.-]{1,24}$"),
+                    current: CurrentSession = Depends(require_user)) -> dict:
+    """Preview report evidence for one account-owned synced profile."""
+    user_id = _account(request, current)
+    try:
+        result = await billing_service.preview(user_id, handle)
+    except BillingError as exc:
+        raise HTTPException(exc.status, exc.message, headers=PRIVATE) from exc
+    response.headers.update(PRIVATE)
+    return result
 
 
 async def _report_snapshot(request: Request, handle: str, current: CurrentSession) -> tuple[TrainingSnapshot, BillingConfig | None]:

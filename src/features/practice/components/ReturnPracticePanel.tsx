@@ -20,13 +20,13 @@ interface Props {
   onGrade: (key: string, grade: ReviewGrade, revision: number, dueAt: number) => boolean;
 }
 
-function ProblemLink({ problem }: { problem: ReviewProblem }) {
+function ProblemLink({ problem, topicId }: { problem: ReviewProblem; topicId?: string }) {
   function open(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestSolveNavigation(problem.contestId, problem.index);
+    requestSolveNavigation(problem.contestId, problem.index, topicId, 'review');
   }
-  return <a href={solvePath(problem.contestId, problem.index)} onClick={open}
+  return <a href={solvePath(problem.contestId, problem.index, topicId, 'review')} onClick={open}
     className="font-medium text-[rgb(var(--primary))] underline underline-offset-4">
     {problem.contestId}{problem.index}. {problem.name}
   </a>;
@@ -116,9 +116,9 @@ export function ReturnPracticePanel({ training, plan, completed, submissions, no
         <h3 className="font-semibold">1. Recall a review</h3>
         {rated ? <p role="status" className="text-sm">Review recorded. You can continue with another step or finish here.</p>
           : card ? <>
-            <ProblemLink problem={card.problem} />
+            <ProblemLink problem={card.problem} topicId={card.topicId} />
             <p className="text-sm">Try recalling the approach before rating your memory.</p>
-            <ReviewRecall card={card} renderProblem={problem => <ProblemLink problem={problem} />} />
+            <ReviewRecall card={card} renderProblem={problem => <ProblemLink problem={problem} topicId={card.topicId} />} />
             <p className="text-xs text-[rgb(var(--muted-foreground))]">Rate how easily you recalled the approach. Again means you could not recall it.</p>
             <div role="group" aria-label="Rate this review" className="flex flex-wrap gap-2">
               {(['again', 'hard', 'good', 'easy'] as const).map(value => <Button key={value} type="button" variant="outline"
@@ -136,7 +136,7 @@ export function ReturnPracticePanel({ training, plan, completed, submissions, no
       </div>
       <div className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
         <h3 className="font-semibold">3. Try one problem</h3>
-        {task?.problem ? <ProblemLink problem={task.problem} /> : <p className="text-sm text-[rgb(var(--muted-foreground))]">
+        {task?.problem ? <ProblemLink problem={task.problem} topicId={task.topicId} /> : <p className="text-sm text-[rgb(var(--muted-foreground))]">
           {canUsePreview ? 'No unfinished problem is available in this plan yet.' : 'Problem suggestions are still unavailable or loading.'}
         </p>}
       </div>

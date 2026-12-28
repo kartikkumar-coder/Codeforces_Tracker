@@ -20,7 +20,7 @@ function validatedStore(value: unknown): OpportunityStore | null {
   const parsed = parseOpportunityStore(value);
   if (!parsed || !object(value) || !keysOnly(value, ['version', 'opportunities'])) return null;
   for (const item of parsed.opportunities) {
-    if (!keysOnly(item as unknown as Record<string, unknown>, ['id', 'revision', 'title', 'url', 'deadline', 'topicId', 'steps', 'receipt'])
+    if (!keysOnly(item as unknown as Record<string, unknown>, ['id', 'revision', 'title', 'url', 'deadline', 'deadlineTime', 'deadlineUtcOffset', 'topicId', 'steps', 'receipt'])
       || control(item.id) || control(item.title)
       || (item.receipt && !keysOnly(item.receipt, ['currency', 'minorUnits']))) return null;
   }
@@ -65,7 +65,8 @@ export function parseOpportunityBackup(text: string, profile: BackupProfile): Re
 }
 
 function samePlan(a: Opportunity, b: Opportunity): boolean {
-  return a.title === b.title && a.url === b.url && a.deadline === b.deadline && (a.topicId ?? null) === (b.topicId ?? null)
+  return a.title === b.title && a.url === b.url && a.deadline === b.deadline
+    && a.deadlineTime === b.deadlineTime && a.deadlineUtcOffset === b.deadlineUtcOffset && (a.topicId ?? null) === (b.topicId ?? null)
     && [...a.steps].sort().join(',') === [...b.steps].sort().join(',')
     && (a.receipt?.currency ?? null) === (b.receipt?.currency ?? null)
     && (a.receipt?.minorUnits ?? null) === (b.receipt?.minorUnits ?? null);

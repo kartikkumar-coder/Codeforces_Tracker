@@ -158,6 +158,96 @@ describe('in-site problem solver', () => {
     expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(42)');
   });
 
+  it('does not replace saved drafts with starters when reading storage fails', async () => {
+    const original = { [JSON.stringify(['1801-A', 'cpp17'])]: 'saved source', [JSON.stringify(['1802-B', 'python3'])]: 'other source' };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(original));
+    const read = vi.mocked(localStorage.getItem).getMockImplementation();
+    vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('Storage blocked'); });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    expect(screen.getByText(/Saved drafts or tests could not be read/)).toBeInTheDocument();
+    vi.mocked(localStorage.getItem).mockImplementation(read!);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading locally' }));
+    expect(screen.getByLabelText('Solution code')).toHaveValue('saved source');
+    expect(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY)!)).toEqual(original);
+  });
+
+  it('merges unreadable drafts on recovery and retains the previous conflicting version', async () => {
+    const key = JSON.stringify(['1801-A', 'cpp17']);
+    const other = JSON.stringify(['1802-B', 'python3']);
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ [key]: 'old source', [other]: 'other source' }));
+    const read = vi.mocked(localStorage.getItem).getMockImplementation();
+    vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('Storage blocked'); });
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'new source' } });
+    vi.mocked(localStorage.getItem).mockImplementation(read!);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry saving locally' }));
+    expect(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY)!)).toEqual({ [key]: 'new source', [other]: 'other source' });
+    expect(screen.getByLabelText('Previous saved solution')).toHaveValue('old source');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading locally' }));
+  });
+
+  it('does not roll back another draft changed while local saving was blocked', async () => {
+    const key = JSON.stringify(['1801-A', 'cpp17']);
+    const other = JSON.stringify(['1802-B', 'python3']);
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ [key]: 'old source', [other]: 'old other' }));
+    const save = vi.mocked(localStorage.setItem).getMockImplementation();
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('Storage full'); });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'new source' } });
+    vi.mocked(localStorage.setItem).mockImplementation(save!);
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ [key]: 'old source', [other]: 'updated elsewhere' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry saving locally' }));
+    expect(JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY)!)).toEqual({ [key]: 'new source', [other]: 'updated elsewhere' });
+  });
+
+  it('requires an explicit check before retrying an ambiguous submission', async () => {
+    vi.mocked(extension.probeCodeforcesExtension).mockResolvedValue(true);
+    const queue = vi.spyOn(extension, 'queueCodeforcesSubmission').mockRejectedValue(new Error('Acknowledgement timed out.'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit to Codeforces' })); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Check Codeforces submissions');
+    expect(screen.getByRole('button', { name: 'Submission status unknown' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'I checked, allow another submission' }));
+    expect(screen.getByRole('button', { name: 'Submit to Codeforces' })).toBeEnabled();
+    expect(queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a submission locked across navigation and accepts its late result', async () => {
+    vi.mocked(extension.probeCodeforcesExtension).mockResolvedValue(true);
+    const queue = vi.spyOn(extension, 'queueCodeforcesSubmission').mockResolvedValue();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const first = renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Submit to Codeforces' })); });
+    const requestId = queue.mock.calls[0]![0].requestId;
+    first.unmount();
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    expect(screen.getByRole('button', { name: 'Submission status unknown' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Check Codeforces submissions' })).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: window, origin: window.location.origin,
+      data: { source: 'cf-tracker-companion', type: 'submission-result', requestId, submissionId: 123 } })); });
+    expect(screen.getByRole('button', { name: 'Submit to Codeforces' })).toBeEnabled();
+    expect(screen.getByText(/Codeforces received submission 123/)).toBeInTheDocument();
+    expect(queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('scopes pending submission locks by handle and problem and ignores stale clears', () => {
+    extension.rememberPendingSubmission('Example', 2000, 'A', 'request-one');
+    expect(extension.getPendingSubmission('example', 2000, 'A')).toBe('request-one');
+    expect(extension.getPendingSubmission('another', 2000, 'A')).toBeNull();
+    expect(extension.getPendingSubmission('example', 2000, 'B')).toBeNull();
+    extension.clearPendingSubmission('example', 2000, 'A', 'stale-request');
+    expect(extension.getPendingSubmission('example', 2000, 'A')).toBe('request-one');
+    extension.clearPendingSubmission('example', 2000, 'A', 'request-one');
+    expect(extension.getPendingSubmission('example', 2000, 'A')).toBeNull();
+  });
+
   it('ignores delayed test results and progress after the solution changes', async () => {
     let finish!: (value: runner.LocalTestResult[]) => void;
     let progress!: (message: string) => void;

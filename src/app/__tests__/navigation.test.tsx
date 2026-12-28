@@ -77,9 +77,10 @@ vi.mock('@/features/problems/Problems', () => ({
 }));
 
 vi.mock('@/features/solve/Solve', () => ({
-  Solve: ({ target, onRefreshSubmissions }: { target: { contestId: number; index: string }; onRefreshSubmissions?: () => void }) => (
-    <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`}>
+  Solve: ({ target, onRefreshSubmissions, onBack }: { target: { contestId: number; index: string; topicId?: string; returnTo?: string }; onRefreshSubmissions?: () => void; onBack?: () => void }) => (
+    <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`} data-return={target.returnTo}>
       <button type="button" onClick={onRefreshSubmissions}>Refresh submissions</button>
+      <button type="button" onClick={() => onBack?.()}>Back to Practice</button>
     </div>
   ),
 }));
@@ -252,6 +253,42 @@ describe('history routing', () => {
     expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-problem', '1801A');
     expect(window.location.pathname).toBe('/solve/1801/A');
     expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
+  it('returns a topic-linked solver to the same Practice problem section', async () => {
+    window.history.replaceState({}, '', '/practice');
+    renderApp();
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:solve', {
+      detail: { contestId: 1801, index: 'A', topicId: 'binary-search' },
+    })));
+    expect(await screen.findByTestId('solve-page')).toBeInTheDocument();
+    expect(window.location.search).toBe('?topic=binary-search');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash)
+      .toBe('/practice?topic=binary-search#practice-topic-problems');
+  });
+
+  it('returns to the exact linked level after solving', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A?topic=binary-search&level=foundation');
+    renderApp();
+    expect(await screen.findByTestId('solve-page')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash)
+      .toBe('/practice?topic=binary-search&level=foundation#practice-topic-problems');
+  });
+
+  it('returns a planned problem to the training checklist', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A?topic=binary-search&from=plan');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    renderApp();
+    expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-return', 'plan');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/practice#daily-training-title');
   });
 
   it('keeps newer histories when both older profile histories resolve after a switch', async () => {

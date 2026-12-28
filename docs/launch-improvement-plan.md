@@ -106,3 +106,49 @@ saved preference. Mobile handle search opens on demand and restores focus.
   health, the signed-out response, the application shell, a standalone lesson,
   sitemap and robots file. Browser storage has no cross-tab transaction, and
   account writes already in flight may have committed for their original owner.
+
+## Guided practice and commercial safety follow-up
+
+This release keeps a lesson's topic and level when opening and returning from
+the solver. Public lessons include an exercise that works without JavaScript.
+Problem-list failures offer a retry at the focused section. A failed background
+refresh leaves the cached list usable and labels it as potentially stale.
+Practice review changes retain the card and keyboard focus when storage fails.
+
+The solver preserves recoverable drafts and custom tests after storage errors.
+An uncertain official submission stays locked across editor navigation in the
+same tab until its result arrives or the learner confirms they checked
+Codeforces. Separate tabs do not share that lock. Competition plans can record
+an explicit time and UTC offset, while older date-only plans remain valid.
+Fixed offsets need manual updates when an organizer's time zone changes.
+
+New report checkout requires a report-ready synced profile, the displayed price
+and mode, and configured public terms and refund-policy URLs. Changes to those
+URLs, price or mode require a fresh offer and preview. Use versioned policy URLs
+when policy content changes. Existing purchases and signed
+webhooks remain available independently. Refunds and disputes also recognize
+an existing local purchase when provider metadata has changed.
+
+The anonymous release smoke check now verifies billing mode and support schema.
+The live site was verified with billing disabled and no public support address
+configured. An operator must supply a monitored public mailbox and reviewed
+policy pages before enabling sales. Real demand, payment settlement and profit
+remain unverified. No payment activation is part of this release.
+
+### Verification
+
+- Frontend type checking, architecture, build, operations, runner and public
+  topic checks passed. The full suite passed 879 tests in 120 files, with
+  81.74% statement, 77.45% branch, 79.32% function and 85.37% line coverage.
+- Backend tests passed 517 with one skipped. Ruff and mypy passed across
+  138 source files. Billing tool tests passed 5 and release smoke tests passed
+  4. The local Worker passed 13 isolated parity scenarios.
+- Nine controlled browser reviews passed, including desktop, mobile,
+  keyboard, reduced motion, failure/retry and blocked external writes.
+- Oxlint reported the same 10 pre-existing warnings as the previous release.
+  The backend retained the same 134 warnings. The entry grew from 394,832
+  to 398,364 bytes. The static closure grew from 548,789 to 552,939 bytes,
+  or 166,650 to 168,346 bytes gzipped. No 500 kB chunk warning appeared.
+  The Vite plugin timing notice also appeared in the previous release.
+- The public-topic checker requires a fresh build. Running it against the
+  previous `dist` failed as expected; the check passed after rebuilding.

@@ -12,6 +12,15 @@ reminders. The dates start on the current UTC date and can be moved after
 import. The file contains suggested study tasks and omits journal text.
 Importing a new export can create duplicates in some calendar applications.
 
+Before checkout, select a synced profile and preview the evidence counts. A
+profile qualifies when it has a topic goal, a due review, a review in the last
+28 days, or an unresolved journal entry. Empty snapshots and rating-only goals
+do not qualify. Add evidence in Practice and sync again to make a profile
+eligible. Existing purchasers can still download reports for any synced profile.
+The purchase unlocks reports for the account, including future synced profiles.
+Checkout checks the displayed USD amount and test/live mode again and rejects
+changed terms or policy URLs. Refresh the offer and preview before explicitly retrying.
+
 ## Before activation
 
 The owner must decide whether to sell the offer, set a price and confirm that
@@ -26,6 +35,12 @@ monitors for payment and account issues. The offer and new checkout stay disable
 when this address is missing or invalid. Existing report access, confirmation
 and signed webhooks remain available with valid billing configuration. The
 notification sender address is never used as a fallback.
+
+Publish the owner-reviewed terms and refund policy at public HTTPS URLs and
+configure both links before enabling checkout. The application validates URL
+syntax and presents the links with the offer. It cannot verify policy content,
+availability or legal suitability. Use a new URL when publishing materially
+changed terms so a stale checkout is rejected.
 
 Use a separate test environment and Stripe test keys first. Configure a
 snapshot webhook destination for the following events.
@@ -55,6 +70,8 @@ process. Never commit keys or paste them into logs.
 | `BILLING_AMOUNT_USD_CENTS` | Integer from 100 to 99999 |
 | `BILLING_CHECKOUT_ENABLED` | Set to `true` only when ready to accept checkout |
 | `SUPPORT_PUBLIC_EMAIL` | Public, monitored support mailbox required for new checkout |
+| `BILLING_TERMS_URL` | Public HTTPS URL of the owner-reviewed purchase terms |
+| `BILLING_REFUND_POLICY_URL` | Public HTTPS URL of the owner-reviewed refund policy |
 
 The first two values are secrets. Keep them out of `wrangler.toml`, source control
 and screenshots. Follow the existing release process to set Worker secrets.
@@ -76,7 +93,7 @@ python scripts/check-billing-readiness.py --require test
 The second command exits unsuccessfully unless checkout is enabled with valid
 test-mode settings. `--require configured` checks configuration while checkout
 may remain disabled. `--require live` checks the enabled live configuration and
-valid public support address and should only be used in the intended environment. A passing result cannot verify
+valid public support address and both policy links and should only be used in the intended environment. A passing result cannot verify
 that credentials belong together, the origin is reachable or webhooks arrive.
 Use the sandbox verification below for those checks.
 
@@ -106,7 +123,8 @@ payment mode, amount and account association, and records fulfillment
 idempotently. The browser's return URL never grants access. The confirmation
 endpoint can retrieve an existing checkout from Stripe if delivery was delayed.
 Refund and dispute events are checked against the payment intent's report
-metadata before they are recorded.
+metadata or an existing local purchase, as well as its ID and mode. The
+metadata check also permits a restriction to arrive before fulfillment.
 
 Review the provider dashboard for failed deliveries and unresolved disputes.
 An uncertain checkout may need operator review. Never manually grant access
@@ -119,6 +137,12 @@ deployed Worker must be verified by the owner before launch. No live payment
 or sales activity is implied by the local tests.
 
 See [billing operations](billing-operations.md) for the retained-record aggregate report and its accounting limitations.
+
+The read-only release smoke check expects checkout to be disabled by default.
+For an intentionally enabled environment, specify the expected mode and price
+and require support, for example `python scripts/smoke-public-release.py ORIGIN
+--billing test --amount-usd-cents 499 --support configured`. Update the release
+expectation through the reviewed deployment process before enabling checkout.
 
 ## References
 

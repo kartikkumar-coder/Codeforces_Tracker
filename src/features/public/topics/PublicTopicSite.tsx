@@ -1,5 +1,5 @@
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { beginnerTopics, parseTopicRoute, publicTopic, topicGroups, topicPath } from '@/features/public/topics/publicTopics';
+import { beginnerTopics, parseTopicRoute, publicTopic, topicGroups, topicPath, topicPracticePath } from '@/features/public/topics/publicTopics';
 
 export function PublicTopicSite({ pathname }: { pathname: string }) {
   const route = parseTopicRoute(pathname);
@@ -56,10 +56,15 @@ export function PublicTopicSite({ pathname }: { pathname: string }) {
               <details><summary>Show a hint</summary><p>{lesson.check.hint}</p></details>
               <details><summary>Show the explanation</summary><p>{lesson.check.explanation}</p></details>
             </section>}
+            <section><h2>Apply the foundation lesson</h2>
+              <p><strong>Try this first.</strong> {lesson.study.foundation.practice}</p>
+              <p>Try problems at the Foundation level for this topic.</p>
+              <a className="topic-cta" href={topicPracticePath(lesson.topic.id, 'foundation')}>Practice {lesson.topic.title}</a>
+            </section>
             <section><h2>Continue learning</h2><h3>{lesson.study.developing.title}</h3>
               {lesson.study.developing.theory.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
               <p><strong>Try it.</strong> {lesson.study.developing.practice}</p>
-              <a className="topic-cta" href={`/practice?topic=${lesson.topic.id}#practice-topic-problems`}>Practice {lesson.topic.title}</a>
+              <a className="topic-cta" href={topicPracticePath(lesson.topic.id, 'developing')}>Practice developing {lesson.topic.title}</a>
             </section>
           </article>
           {(prerequisites.length > 0 || next) && <nav className="topic-related" aria-label="Related topics">

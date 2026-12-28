@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { billingApi, isHostedCheckoutUrl, type ReportOffer as Offer, type ReportStatus } from './billingApi';
+import { billingApi, isHostedCheckoutUrl, isPublicPolicyUrl, type ReportOffer as Offer, type ReportPreview, type ReportStatus } from './billingApi';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
 import { toApiError } from '@/shared/api/apiError';
@@ -29,12 +29,13 @@ export function ReportOffer() {
   }, [attempt]);
 
   const available = offer?.available && typeof offer.amountUsdCents === 'number'
-    && Number.isInteger(offer.amountUsdCents) && offer.amountUsdCents >= 100 && offer.amountUsdCents <= 99999;
+    && Number.isInteger(offer.amountUsdCents) && offer.amountUsdCents >= 100 && offer.amountUsdCents <= 99999
+    && isPublicPolicyUrl(offer.termsUrl) && isPublicPolicyUrl(offer.refundPolicyUrl);
   // Existing purchases must remain accessible even if the public offer is
   // unavailable, disabled, or slow to load.
   return <AccountReports key={account?.id ?? 'guest'} accountId={account?.id ?? null}
     accountLoading={accountStatus === 'loading'} offer={available ? offer : null} returned={returned}
-    offerFailed={offerFailed} retryOffer={() => { setOfferFailed(false); setAttempt(value => value + 1); }} />;
+    offerFailed={offerFailed} retryOffer={() => { setOffer(null); setOfferFailed(false); setAttempt(value => value + 1); }} />;
 }
 
 function AccountReports({ accountId, accountLoading, offer, returned, offerFailed, retryOffer }: {
@@ -49,6 +50,12 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
   const [message, setMessage] = useState('');
   const [actionFailed, setActionFailed] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [purchaseHandle, setPurchaseHandle] = useState('');
+  const [otherProfile, setOtherProfile] = useState(false);
+  const [preview, setPreview] = useState<{ handle: string; data: ReportPreview } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
   const operation = useRef<AbortController | null>(null);
   const isCurrent = useCallback(() => useAccountStore.getState().account?.id === accountId, [accountId]);
 
@@ -79,9 +86,44 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
     void check(4);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [accountId, attempt, isCurrent, returned]);
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => () => { operation.current?.abort(); previewRequest.current?.abort(); }, []);
+
+  function clearPreview() {
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setPreview(null);
+    setPreviewLoading(false);
+    setPreviewError(false);
+  }
+
+  function selectProfile(value: string) {
+    clearPreview();
+    setPurchaseHandle(value);
+  }
+
+  async function checkPreview() {
+    const selected = purchaseHandle.trim();
+    if (!accountId || !HANDLE.test(selected) || !isCurrent()) return;
+    clearPreview();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreviewLoading(true);
+    try {
+      const data = await billingApi.preview(accountId, selected, controller.signal);
+      if (!controller.signal.aborted && isCurrent()) setPreview({ handle: selected, data });
+    } catch {
+      if (!controller.signal.aborted && isCurrent()) setPreviewError(true);
+    } finally {
+      if (previewRequest.current === controller) {
+        previewRequest.current = null;
+        setPreviewLoading(false);
+      }
+    }
+  }
 
   function refresh() {
+    clearPreview();
+    retryOffer();
     setStatus(null);
     setStatusError(false);
     setNeedsRefresh(false);
@@ -91,6 +133,8 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
 
   async function act(kind: 'checkout' | 'report' | 'calendar') {
     if (!accountId || operation.current || (kind === 'checkout' && needsRefresh) || !isCurrent()) return;
+    if (kind === 'checkout' && (!offer || offer.amountUsdCents === null || !preview?.data.eligible
+      || preview.handle !== purchaseHandle.trim())) return;
     if (kind !== 'checkout' && !HANDLE.test(handle.trim())) {
       setActionFailed(false);
       setMessage('Enter a valid Codeforces handle.');
@@ -103,7 +147,10 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
     setActionFailed(false);
     try {
       if (kind === 'checkout') {
-        const url = await billingApi.checkout(accountId, controller.signal);
+        const url = await billingApi.checkout(accountId, {
+          amountUsdCents: offer!.amountUsdCents!, testMode: offer!.testMode, handle: preview!.handle,
+          termsUrl: offer!.termsUrl!, refundPolicyUrl: offer!.refundPolicyUrl!,
+        }, controller.signal);
         if (controller.signal.aborted || !isCurrent()) return;
         if (!isHostedCheckoutUrl(url)) throw new Error('Invalid checkout address');
         window.location.assign(url);
@@ -132,7 +179,7 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
           : status === 429
             ? 'Too many requests. Wait a moment before trying again.'
           : kind === 'checkout' && status === 409
-            ? 'Checkout could not continue. Refresh access and check your synced profiles before trying again.'
+            ? 'The offer or selected profile changed. Refresh access and preview the profile again before checkout.'
           : kind === 'checkout'
             ? 'Checkout could not be confirmed. Refresh access before trying again.'
           : status === 409
@@ -146,6 +193,45 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
       if (operation.current === controller) operation.current = null;
       if (!controller.signal.aborted && isCurrent()) setBusy(false);
     }
+  }
+
+  function checkoutControls(label: string) {
+    if (!status || !offer) return null;
+    if (status.profiles.length === 0 && !status.moreProfiles) return <p>Enable account sync in <a className="underline" href="/practice">Practice</a> and save a profile before checkout.</p>;
+    return <div className="space-y-3">
+      <p>Select the synced profile you want to preview. The purchase unlocks reports for this account.</p>
+      <p>Review the{' '}
+        <a className="underline" href={offer.termsUrl} target="_blank" rel="noreferrer">purchase terms (opens in new tab)</a>{' and '}
+        <a className="underline" href={offer.refundPolicyUrl} target="_blank" rel="noreferrer">refund policy (opens in new tab)</a>{' before checkout.'}
+      </p>
+      <label className="block">Profile for report preview
+        <select className="block rounded-lg border px-3 py-2" value={otherProfile ? '__other' : purchaseHandle}
+          onChange={event => {
+            const value = event.target.value;
+            setOtherProfile(value === '__other');
+            selectProfile(value === '__other' ? '' : value);
+          }}>
+          <option value="">Choose a synced profile</option>
+          {status.profiles.map(profile => <option key={profile} value={profile}>{profile}</option>)}
+          {status.moreProfiles && <option value="__other">Enter another synced handle</option>}
+        </select>
+      </label>
+      {otherProfile && <label className="block">Other synced handle
+        <input className="block rounded-lg border px-3 py-2" value={purchaseHandle} maxLength={24}
+          onChange={event => selectProfile(event.target.value)} />
+      </label>}
+      <button className={button} disabled={!HANDLE.test(purchaseHandle.trim()) || previewLoading}
+        onClick={() => void checkPreview()}>Preview profile</button>
+      {previewLoading && <p role="status">Checking report readiness…</p>}
+      {previewError && <p role="alert">This profile could not be previewed. Check its sync and try again.</p>}
+      {preview && <div role="status">
+        {preview.data.eligible ? <p>{preview.handle} has {preview.data.topics} topic(s), {preview.data.dueReviews} due review(s), {preview.data.recentReviews} recent review(s) and {preview.data.unresolvedEntries} unresolved journal entry/entries available for the report.</p>
+          : <p>This profile has no report-ready topic evidence. Add a topic goal, a due review, a recent review or an unresolved journal entry in Practice and sync again.</p>}
+        {preview.data.eligible && <p>First suggested topics {preview.data.focusTopics.map(topic => topic.replaceAll('-', ' ')).join(', ')}.</p>}
+      </div>}
+      {preview?.data.eligible && <button className={button} disabled={busy || needsRefresh}
+        onClick={() => void act('checkout')}>{label}</button>}
+    </div>;
   }
 
   if (!offer && !offerFailed && !statusError && !status?.entitled && !status?.reviewRequired && !status?.pending && !returned) return null;
@@ -182,20 +268,14 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
         <p role="status">A checkout is pending. Refresh access to check payment confirmation.</p>
         <p>If you see a charge, avoid paying again and check support.</p>
         <a className="underline" href="/support">Get help with your payment</a>
-        {!returned && offer && <button className={button} disabled={busy || needsRefresh} onClick={() => void act('checkout')}>
-          Resume existing checkout
-        </button>}
+        {!returned && checkoutControls('Resume existing checkout')}
       </div>
       : returned ? <div className="space-y-3">
         <p role="status">No pending or completed purchase was found for this account. If you see a charge, contact support before purchasing again.</p>
         <a className="underline" href="/support">Get help with your payment</a>
         <a className="underline" href="/pricing">Return to pricing</a>
       </div>
-      : offer && <div className="space-y-3">
-      {status.profiles.length === 0
-        ? <p>Enable account sync in <a className="underline" href="/practice">Practice</a> and save a profile before checkout.</p>
-        : <button className={button} disabled={busy || needsRefresh} onClick={() => void act('checkout')}>Continue to secure checkout</button>}
-    </div>)}
+      : offer && checkoutControls('Continue to secure checkout'))}
     {accountId && status && !status.entitled && (offer || status.pending || status.reviewRequired || returned)
       && <button className="underline" disabled={busy} onClick={refresh}>Refresh access</button>}
     {message && <div><p role="status">{message}</p>

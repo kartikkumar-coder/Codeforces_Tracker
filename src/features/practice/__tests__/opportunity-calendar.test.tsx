@@ -55,6 +55,17 @@ describe('opportunity calendar', () => {
     expect(await calendar.buildOpportunityCalendar({ ...item, deadline: '9999-12-31' }))
       .toContain('DTSTART;VALUE=DATE:99991231\r\nDURATION:P1D');
   });
+
+  it('exports exact organizer times in UTC across midnight and rejects incomplete offsets', async () => {
+    const output = await calendar.buildOpportunityCalendar({ ...item, deadline: '2028-03-01', deadlineTime: '00:15', deadlineUtcOffset: '+05:30' });
+    expect(output).toContain('DTSTART:20280229T184500Z\r\n');
+    expect(output).not.toContain('DTSTART;VALUE=DATE');
+    expect(output).not.toContain('DURATION:P1D');
+    const nextDay = await calendar.buildOpportunityCalendar({ ...item, deadline: '2028-02-29', deadlineTime: '23:30', deadlineUtcOffset: '-08:00' });
+    expect(nextDay).toContain('DTSTART:20280301T073000Z\r\n');
+    await expect(calendar.buildOpportunityCalendar({ ...item, deadlineTime: '12:00' })).rejects.toThrow();
+    await expect(calendar.buildOpportunityCalendar({ ...item, deadlineTime: '12:00', deadlineUtcOffset: '+14:30' })).rejects.toThrow();
+  });
 });
 
 describe('calendar download workflow', () => {
@@ -97,6 +108,21 @@ describe('calendar download workflow', () => {
     render(<OpportunityPlanner accountId="private-account" handle="Learner" />);
     fireEvent.click(screen.getByRole('button', { name: /Download deadline for Example contest/ }));
     storage.set(key, JSON.stringify({ version: 1, opportunities: [{ ...item, deadline: '2028-03-01', revision: 1 }] }));
+    await act(async () => resolve('calendar'));
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('opportunity changed');
+  });
+
+  it('does not export a stale exact time when another tab changes the offset', async () => {
+    const timed = { ...item, deadlineTime: '00:15', deadlineUtcOffset: '+05:30' };
+    storage.set(key, JSON.stringify({ version: 1, opportunities: [timed] }));
+    let resolve!: (value: string) => void;
+    vi.spyOn(calendar, 'buildOpportunityCalendar').mockReturnValue(new Promise(r => { resolve = r; }));
+    const create = vi.fn();
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: create }));
+    render(<OpportunityPlanner accountId="private-account" handle="Learner" />);
+    fireEvent.click(screen.getByRole('button', { name: /Download deadline for Example contest/ }));
+    storage.set(key, JSON.stringify({ version: 1, opportunities: [{ ...timed, deadlineUtcOffset: '+04:00' }] }));
     await act(async () => resolve('calendar'));
     expect(create).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('opportunity changed');

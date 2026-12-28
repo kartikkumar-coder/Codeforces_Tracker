@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button } from '@/shared/components/ui/Button';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { dueReviews, reviewKey, type ReviewCard, type ReviewGrade, type ReviewProblem, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
@@ -23,20 +23,20 @@ interface Props {
   onStart: () => void;
   onToggle: (id: string) => void;
   onLesson: (topicId: string, level: MasteryLevel) => void;
-  onGrade: (key: string, grade: ReviewGrade, revision: number) => void;
-  onRemove: (key: string) => void;
+  onGrade: (key: string, grade: ReviewGrade, revision: number, dueAt: number) => boolean;
+  onRemove: (key: string, revision: number) => boolean;
   problems?: readonly CFProblem[];
   submissions?: readonly CFSubmission[] | null;
-  onSchedule?: (key: string, action: ReviewScheduleAction, revision: number) => void;
+  onSchedule?: (key: string, action: ReviewScheduleAction, revision: number) => boolean;
 }
 
-function ProblemLink({ problem }: { problem: ReviewProblem }) {
+function ProblemLink({ problem, topicId, returnTo, level }: { problem: ReviewProblem; topicId: string; returnTo: 'plan' | 'queue'; level?: MasteryLevel }) {
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestSolveNavigation(problem.contestId, problem.index);
+    requestSolveNavigation(problem.contestId, problem.index, topicId, returnTo, level);
   };
-  return <a href={solvePath(problem.contestId, problem.index)} onClick={open} target="_blank" rel="noreferrer"
+  return <a href={solvePath(problem.contestId, problem.index, topicId, returnTo, level)} onClick={open} target="_blank" rel="noreferrer"
     className="font-medium text-[rgb(var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
     {problem.contestId}{problem.index}. {problem.name}
   </a>;
@@ -46,7 +46,7 @@ function Grades({ card, onGrade }: { card: ReviewCard; onGrade: Props['onGrade']
   const grades: ReviewGrade[] = ['again', 'hard', 'good', 'easy'];
   return <div role="group" aria-label={'Rate review of ' + card.problem.contestId + card.problem.index} className="flex flex-wrap gap-2">
     {grades.map(grade => <Button key={grade} type="button" variant="outline" size="sm" className="min-h-11 capitalize"
-      onClick={() => onGrade(reviewKey(card.problem), grade, card.revision)}>{grade[0].toUpperCase() + grade.slice(1)}</Button>)}
+      onClick={() => onGrade(reviewKey(card.problem), grade, card.revision, card.dueAt)}>{grade[0].toUpperCase() + grade.slice(1)}</Button>)}
   </div>;
 }
 
@@ -57,6 +57,33 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
   const [page, setPage] = useState(0);
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
+  const [reviewError, setReviewError] = useState<{ key: string; origin: 'plan' | 'queue' } | null>(null);
+  const [notice, setNotice] = useState('');
+  const focusDestination = useRef<string | null>(null);
+  const queueHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const destination = focusDestination.current;
+    if (!destination) return;
+    focusDestination.current = null;
+    const element = destination === 'queue' ? queueHeading.current : document.getElementById(destination);
+    element?.focus();
+    element?.scrollIntoView?.({ block: 'nearest' });
+  });
+  function reviewAction(key: string, origin: 'plan' | 'queue', message: string, action: () => boolean) {
+    if (!action()) {
+      setNotice('');
+      setReviewError({ key, origin });
+      return false;
+    }
+    setReviewError(null);
+    focusDestination.current = 'queue';
+    setNotice(message);
+    return true;
+  }
+  const gradeFor = (origin: 'plan' | 'queue'): Props['onGrade'] => (key, grade, revision, dueAt) =>
+    reviewAction(key, origin, `${key} review recorded.`, () => onGrade(key, grade, revision, dueAt));
+  const errorFor = (key: string, origin: 'plan' | 'queue') => reviewError?.key === key && reviewError.origin === origin
+    ? <p role="alert" className="text-sm text-[rgb(var(--destructive-text))]">This review change could not be confirmed. Check browser storage or refresh the review and try again.</p> : null;
   const topic = PRACTICE_TOPICS.find(item => item.id === plan.topicId);
   const levelTarget = plan.effectiveTarget ?? (topic ? masteryTarget(topic, plan.level, plan.target) : plan.target);
   const due = dueReviews(cards, now);
@@ -65,6 +92,13 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
   const visible = view === 'scheduled' ? scheduled : view === 'paused' ? paused : showAll ? due : due.slice(0, 5);
   const pages = Math.max(1, Math.ceil(visible.length / 8));
   const currentPage = Math.min(page, pages - 1);
+  const hasInlineError = !reviewError || (reviewError.origin === 'queue'
+    ? visible.slice(currentPage * 8, currentPage * 8 + 8).some(card => reviewKey(card.problem) === reviewError.key)
+    : plan.tasks.some(task => task.kind === 'review' && task.problem && reviewKey(task.problem) === reviewError.key
+      && cards.some(card => reviewKey(card.problem) === reviewError.key)));
+  useEffect(() => {
+    if (reviewError && !hasInlineError) queueHeading.current?.focus();
+  }, [reviewError, hasInlineError]);
   const completedCount = plan.tasks.filter(task => completed.includes(task.id)).length;
   return <div className="space-y-5">
     <section aria-labelledby="daily-training-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
@@ -88,10 +122,11 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
         const card = task.kind === 'review' && task.problem ? cards.find(item => reviewKey(item.problem) === reviewKey(task.problem!)) : undefined;
         return <li key={task.id} id={'training-task-' + task.id} tabIndex={-1} className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
           <p className="text-sm font-semibold capitalize text-[rgb(var(--foreground))]">{task.kind} · {task.minutes} min{started && done ? ' · Complete' : ''}</p>
-          {task.problem && <ProblemLink problem={task.problem} />}
+          {task.problem && <ProblemLink problem={task.problem} topicId={task.topicId} returnTo="plan" level={task.level} />}
           <p className="text-sm text-[rgb(var(--muted-foreground))]">{task.reason}</p>
           {task.kind === 'study' && <Button type="button" variant="outline" size="sm" onClick={() => onLesson(task.topicId, task.level)}>Go to lesson</Button>}
-          {started && !done && card && <Grades card={card} onGrade={onGrade} />}
+          {started && !done && card && <Grades card={card} onGrade={gradeFor('plan')} />}
+          {card && errorFor(reviewKey(card.problem), 'plan')}
           {started && !automatic.includes(task.id) && (!card || done) && <Button type="button" variant="ghost" size="sm"
             onClick={() => onToggle(task.id)}>{done ? 'Undo done' : 'Mark done'}</Button>}
         </li>;
@@ -105,12 +140,14 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
     </section>
 
     <section aria-labelledby="review-queue-title" className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
-      <div><h2 id="review-queue-title" className="text-xl font-semibold">Spaced review</h2>
+      <div><h2 ref={queueHeading} tabIndex={-1} id="review-queue-title" className="text-xl font-semibold">Spaced review</h2>
         <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">{due.length} due · {scheduled.length} scheduled · {paused.length} paused. Recall the approach, then rate how well you remembered it.</p></div>
+      <p role="status" aria-live="polite" className="text-sm">{notice}</p>
+      {!hasInlineError && <p role="alert" className="text-sm text-[rgb(var(--destructive-text))]">This review changed or could not be confirmed. Check browser storage and try again.</p>}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Review queue view">
         {([['due', 'Due now'], ['scheduled', 'Scheduled'], ['paused', 'Paused']] as const).map(([value, label]) =>
           <Button key={value} type="button" variant={view === value ? 'secondary' : 'outline'} aria-pressed={view === value}
-            onClick={() => { setView(value); setPage(0); setRemoveKey(null); }}>{label}</Button>)}
+            onClick={() => { setView(value); setPage(0); setRemoveKey(null); setReviewError(null); }}>{label}</Button>)}
       </div>
       {view === 'due' && due.length > 5 && <Button type="button" variant="outline" onClick={() => { setShowAll(!showAll); setPage(0); }}>
         {showAll ? 'Show manageable queue' : `Show all ${due.length} due reviews`}</Button>}
@@ -118,23 +155,28 @@ export function TrainingDashboard({ plan, started, canStart, changed, minutes, c
       <ul className="space-y-3">{visible.slice(currentPage * 8, currentPage * 8 + 8).map(card => {
         const key = reviewKey(card.problem);
         return <li key={key} className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
-          <ProblemLink problem={card.problem} />
+          <ProblemLink problem={card.problem} topicId={card.topicId} returnTo="queue" />
           <p className="text-sm text-[rgb(var(--muted-foreground))]">{card.source === 'accepted' ? 'Codeforces accepted' : card.source === 'self-reported' ? 'Self-reported practice' : 'Added manually'} · Due {new Date(card.dueAt).toLocaleString()}</p>
           {view !== 'paused' && <>
             <ReviewRecall key={key + ':' + card.revision} card={card} problems={problems} submissions={submissions}
-              renderProblem={problem => <ProblemLink problem={problem} />} />
-            <Grades card={card} onGrade={onGrade} />
+              renderProblem={problem => <ProblemLink problem={problem} topicId={card.topicId} returnTo="queue" />} />
+            <Grades card={card} onGrade={gradeFor('queue')} />
           </>}
           {onSchedule && <div className="flex flex-wrap gap-2" role="group" aria-label={'Schedule review of ' + key}>
-            {view === 'paused' ? <Button type="button" variant="outline" onClick={() => onSchedule(key, { type: 'resume' }, card.revision)}>Resume review</Button>
-              : <Button type="button" variant="outline" onClick={() => onSchedule(key, { type: 'pause' }, card.revision)}>Pause review</Button>}
+            {view === 'paused' ? <Button type="button" variant="outline" onClick={() => reviewAction(key, 'queue', `${key} review resumed.`, () => onSchedule(key, { type: 'resume' }, card.revision))}>Resume review</Button>
+              : <Button type="button" variant="outline" onClick={() => reviewAction(key, 'queue', `${key} review paused.`, () => onSchedule(key, { type: 'pause' }, card.revision))}>Pause review</Button>}
             {([1, 3, 7] as const).map(days => <Button key={days} type="button" variant="outline"
-              onClick={() => onSchedule(key, { type: 'reschedule', days }, card.revision)}>Reschedule in {days} {days === 1 ? 'day' : 'days'}</Button>)}
+              onClick={() => reviewAction(key, 'queue', `${key} review rescheduled.`, () => onSchedule(key, { type: 'reschedule', days }, card.revision))}>Reschedule in {days} {days === 1 ? 'day' : 'days'}</Button>)}
           </div>}
           {removeKey === key ? <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Remove this review?</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => { onRemove(key); setRemoveKey(null); }}>Confirm removal</Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setRemoveKey(null)}>Cancel</Button></div>
-            : <button type="button" className="min-h-11 text-sm text-[rgb(var(--primary))] underline" onClick={() => setRemoveKey(key)}>Remove review</button>}
+            <Button id={'confirm-review-remove-' + key} type="button" variant="outline" size="sm" onClick={() => {
+              if (reviewAction(key, 'queue', `${key} review removed.`, () => onRemove(key, card.revision))) setRemoveKey(null);
+            }}>Confirm removal</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { focusDestination.current = 'review-remove-' + key; setRemoveKey(null); }}>Cancel</Button></div>
+            : <button id={'review-remove-' + key} type="button" className="min-h-11 text-sm text-[rgb(var(--primary))] underline" onClick={() => {
+              focusDestination.current = 'confirm-review-remove-' + key; setRemoveKey(key);
+            }}>Remove review</button>}
+          {errorFor(key, 'queue')}
         </li>;
       })}</ul>
       {pages > 1 && <nav aria-label="Review pages" className="flex flex-wrap items-center gap-3">

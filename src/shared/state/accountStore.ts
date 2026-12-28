@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { cfApi } from '@/shared/api/api';
 import { isApiError } from '@/shared/api/apiError';
-import { subscribeUnauthorized } from '@/shared/api/unauthorized';
+import { advanceSession, getSessionSnapshot, isCurrentSession, subscribeUnauthorized } from '@/shared/api/unauthorized';
 import type { AccountUser } from '@/shared/types/account';
 
 /** The browser-local key that holds the last handle the visitor looked up. */
@@ -111,12 +111,17 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
 
   bootstrapAccount: () => {
     if (bootstrapPromise) return bootstrapPromise;
+    const session = getSessionSnapshot();
     bootstrapPromise = (async () => {
       set({ status: 'loading', error: null });
       try {
         const account = await cfApi.getAccountUser();
+        if (!isCurrentSession(session)) return;
+        advanceSession(account.id);
         set({ account, status: 'authenticated', error: null });
       } catch {
+        if (!isCurrentSession(session)) return;
+        advanceSession(null);
         set({ account: null, status: 'anonymous', error: null });
       }
     })();
@@ -124,9 +129,11 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
   },
 
   registerAccount: async (email, password) => {
+    const session = getSessionSnapshot();
     set({ error: null });
     try {
       const account = await cfApi.registerAccount(email, password);
+      advanceSession(account.id);
       set({ account, status: 'authenticated', error: null });
       try {
         await adoptGuestState(account.id);
@@ -135,36 +142,39 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
       }
       return account;
     } catch (error) {
-      const message = describeError(error);
-      set({ error: message });
+      if (isCurrentSession(session)) set({ error: describeError(error) });
       throw error;
     }
   },
 
   loginAccount: async (email, password) => {
+    const session = getSessionSnapshot();
     set({ error: null });
     try {
       const account = await cfApi.loginAccount(email, password);
+      advanceSession(account.id);
       set({ account, status: 'authenticated', error: null });
       return account;
     } catch (error) {
-      const message = describeError(error);
-      set({ error: message });
+      if (isCurrentSession(session)) set({ error: describeError(error) });
       throw error;
     }
   },
 
   signOut: async () => {
+    const session = getSessionSnapshot();
     const account = get().account;
     await cfApi.logoutAccount();
     // A newer sign-in may have completed while the logout request was pending.
-    if (get().account === account) {
+    if (isCurrentSession(session) && get().account === account) {
+      advanceSession(null);
       set({ account: null, status: 'anonymous', error: null });
     }
   },
 
   clearAccount: () => {
     if (get().account === null && get().status === 'anonymous') return;
+    advanceSession(null);
     set({ account: null, status: 'anonymous', error: null });
   },
 
@@ -177,5 +187,6 @@ subscribeUnauthorized(() => {
 
 export function resetAccountStoreForTests(): void {
   bootstrapPromise = null;
+  advanceSession(null);
   useAccountStore.setState({ account: null, status: 'loading', error: null });
 }

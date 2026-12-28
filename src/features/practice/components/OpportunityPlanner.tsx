@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { createOpportunity, formatPrizeAmount, OPPORTUNITY_STEPS, opportunityStorageKey, opportunityUrl, parsePrizeAmount,
-  PRIZE_CURRENCIES, validDeadline, type Opportunity, type OpportunityStep, type PrizeCurrency } from '@/features/practice/model/opportunityPlanner';
+import { createOpportunity, deadlineDescription, formatPrizeAmount, isDeadlineUpcoming, OPPORTUNITY_STEPS, opportunityStorageKey, opportunityUrl, parsePrizeAmount,
+  PRIZE_CURRENCIES, validDeadlineDetails, type Opportunity, type OpportunityStep, type PrizeCurrency } from '@/features/practice/model/opportunityPlanner';
 import { readOpportunityStore, useOpportunityPlanner } from '@/features/practice/model/useOpportunityPlanner';
 import { buildOpportunityCalendar } from '@/features/practice/model/opportunityCalendar';
 import { localDay } from '@/features/practice/model/trainingStore';
@@ -19,7 +19,7 @@ const directories = [
 ] as const;
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-interface Draft { id: string | null; revision: number; title: string; url: string; deadline: string; topicId: string | null }
+interface Draft { id: string | null; revision: number; title: string; url: string; deadline: string; deadlineTime: string; deadlineUtcOffset: string; topicId: string | null }
 
 function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; profile: BackupProfile; onOpenTopic?: (id: string) => void }) {
   const { store, error, update, reload } = useOpportunityPlanner(storageKey);
@@ -27,7 +27,8 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
   const [message, setMessage] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
   const exportGeneration = useRef(0);
-  const [today, setToday] = useState(() => localDay(Date.now()));
+  const [now, setNow] = useState(() => Date.now());
+  const today = localDay(now);
   const [receiptDraft, setReceiptDraft] = useState<{ id: string; revision: number; currency: PrizeCurrency; amount: string } | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
@@ -38,7 +39,7 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
   useEffect(() => { if (receiptId) amountInput.current?.focus(); }, [receiptId]);
   useEffect(() => () => { exportGeneration.current++; }, []);
   useEffect(() => {
-    const refreshDay = () => setToday(localDay(Date.now()));
+    const refreshDay = () => setNow(Date.now());
     const timer = window.setInterval(refreshDay, 60_000);
     window.addEventListener('focus', refreshDay);
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshDay); };
@@ -55,6 +56,7 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
       const latest = readOpportunityStore(storageKey);
       const current = latest.store.opportunities.find(entry => entry.id === item.id);
       if (latest.error || !current || current.revision !== item.revision || current.deadline !== item.deadline
+        || current.deadlineTime !== item.deadlineTime || current.deadlineUtcOffset !== item.deadlineUtcOffset
         || current.title !== item.title || current.url !== item.url) {
         setMessage('The opportunity changed or could not be read. Review it and try the download again.');
         return;
@@ -90,13 +92,14 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
   function saveDraft(event: FormEvent) {
     event.preventDefault();
     if (!draft) return;
-    const item = createOpportunity(draft.id ?? newId(), draft.title, draft.url, draft.deadline, draft.topicId);
-    if (!item) { setMessage('Enter a title, an HTTPS link on a listed organizer domain, and a valid optional date.'); return; }
+    const item = createOpportunity(draft.id ?? newId(), draft.title, draft.url, draft.deadline, draft.topicId, draft.deadlineTime, draft.deadlineUtcOffset);
+    if (!item) { setMessage('Enter a title, an HTTPS link on a listed organizer domain, and a valid optional deadline.'); return; }
     const existing = store.opportunities.find(entry => entry.id === draft.id);
     if (existing && existing.url !== item.url && (existing.steps.length || existing.receipt)
       && !window.confirm('Changing the competition link clears its checklist and recorded prize. Continue?')) return;
     const saved = draft.id ? changeItem(draft.id, draft.revision, current => ({ ...current, title: item.title, url: item.url,
-      deadline: item.deadline, topicId: item.topicId, ...(current.url !== item.url ? { steps: [], receipt: null } : {}) }))
+      deadline: item.deadline, deadlineTime: item.deadlineTime, deadlineUtcOffset: item.deadlineUtcOffset,
+      topicId: item.topicId, ...(current.url !== item.url ? { steps: [], receipt: null } : {}) }))
       : update(current => current.opportunities.length >= 20 || current.opportunities.some(entry => entry.url === item.url)
         ? null : { ...current, opportunities: [...current.opportunities, item] });
     if (saved) { setDraft(null); setMessage('Plan saved in this browser.'); focusHeading(); }
@@ -125,7 +128,7 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
     <OpportunityBackupPanel profile={profile} storageKey={storageKey} store={store} blocked={!!error} update={update} reload={reload} />
     {message && <p role="status" className="text-sm">{message}</p>}
     {!draft && <button type="button" className={button} disabled={!!error || store.opportunities.length >= 20}
-      onClick={() => { setMessage(''); setDraft({ id: null, revision: 0, title: '', url: '', deadline: '', topicId: null }); }}>Add an opportunity</button>}
+      onClick={() => { setMessage(''); setDraft({ id: null, revision: 0, title: '', url: '', deadline: '', deadlineTime: '', deadlineUtcOffset: '', topicId: null }); }}>Add an opportunity</button>}
     {store.opportunities.length >= 20 && <p className="text-sm">Remove a plan to add another.</p>}
     {draft && <form onSubmit={saveDraft} className="space-y-3 rounded-xl border border-[rgb(var(--card-border))] p-4">
       <h4 className="font-semibold">{draft.id ? 'Edit opportunity' : 'New opportunity'}</h4>
@@ -135,21 +138,32 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
         onChange={event => setDraft({ ...draft, url: event.target.value })} /></label>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Use a link on codeforces.com, devpost.com or icpc.global.</p>
       <label className="block text-sm">Deadline date (optional)<input className={field} type="date" min="1900-01-01" max="9999-12-31" value={draft.deadline}
-        onChange={event => setDraft({ ...draft, deadline: event.target.value })} /></label>
+        onChange={event => setDraft({ ...draft, deadline: event.target.value,
+          ...(!event.target.value ? { deadlineTime: '', deadlineUtcOffset: '' } : {}) })} /></label>
+      {draft.deadline && <div className="space-y-2">
+        <label className="block text-sm">Organizer time (optional)<input className={field} type="time" value={draft.deadlineTime}
+          onChange={event => setDraft({ ...draft, deadlineTime: event.target.value })} /></label>
+        <label className="block text-sm">Organizer UTC offset (optional)<input className={field} type="text" maxLength={6} placeholder="+05:30"
+          value={draft.deadlineUtcOffset} onChange={event => setDraft({ ...draft, deadlineUtcOffset: event.target.value })} /></label>
+        <p className="text-xs text-[rgb(var(--muted-foreground))]">Enter both the organizer’s time and its fixed UTC offset, for example 17:00 and +05:30. Leave both blank for a date-only deadline.</p>
+        {(draft.deadlineTime || draft.deadlineUtcOffset) && <button type="button" className={button}
+          onClick={() => setDraft({ ...draft, deadlineTime: '', deadlineUtcOffset: '' })}>Use date only</button>}
+        {!validDeadlineDetails(draft.deadline, draft.deadlineTime, draft.deadlineUtcOffset) && <p role="alert" className="text-sm">Enter a valid time and UTC offset from −14:00 to +14:00, such as +05:30.</p>}
+      </div>}
       <label className="block text-sm">Study focus (optional)<select className={field} value={draft.topicId ?? ''}
         onChange={event => setDraft({ ...draft, topicId: event.target.value || null })}>
         <option value="">No study focus</option>{PRACTICE_TOPICS.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
       </select></label>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Choose a topic you want to practice for this event. Check the organizer’s requirements separately.</p>
-      <div className="flex flex-wrap gap-2"><button type="submit" className={button} disabled={!!error || !opportunityUrl(draft.url.trim()) || !validDeadline(draft.deadline)}>Save opportunity</button>
+      <div className="flex flex-wrap gap-2"><button type="submit" className={button} disabled={!!error || !opportunityUrl(draft.url.trim()) || !validDeadlineDetails(draft.deadline, draft.deadlineTime, draft.deadlineUtcOffset)}>Save opportunity</button>
         <button type="button" className={button} onClick={() => { setDraft(null); setMessage(''); focusHeading(); }}>Cancel edit</button></div>
     </form>}
     {!store.opportunities.length && !error && <p className="text-sm">No saved opportunities yet. Browse a directory, then add a competition to plan your entry.</p>}
     <ul className="space-y-3" aria-label="Saved opportunities">
       {store.opportunities.map(item => <li key={item.id} className="space-y-3 rounded-xl border border-[rgb(var(--card-border))] p-4">
         <h4 className="font-semibold">{item.title}</h4>
-        <p className="text-sm">{item.deadline ? `Deadline date ${item.deadline}${item.deadline < today ? ' (past date)' : ''}` : 'No deadline recorded'}</p>
-        {item.deadline && <p className="text-xs text-[rgb(var(--muted-foreground))]">Calendar downloads use an all-day date. Confirm the exact time and time zone with the organizer.</p>}
+        <p className="text-sm">{item.deadline ? `${item.deadlineTime ? 'Deadline' : 'Deadline date'} ${deadlineDescription(item)}${!isDeadlineUpcoming(item, now, today) ? ' (past deadline)' : ''}` : 'No deadline recorded'}</p>
+        {item.deadline && <p className="text-xs text-[rgb(var(--muted-foreground))]">{item.deadlineTime ? 'Calendar downloads convert your entered time and offset to UTC.' : 'Calendar downloads use an all-day date. Confirm the exact time and time zone with the organizer.'}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-[rgb(var(--primary))] underline focus-visible:outline-2">Open official link (opens new tab)</a>
           {item.deadline && <button type="button" className={button} disabled={exporting !== null}
@@ -166,7 +180,7 @@ function Planner({ storageKey, profile, onOpenTopic }: { storageKey: string; pro
         {item.receipt && <p className="text-sm">Prize received (self-reported) {item.receipt.currency} {formatPrizeAmount(item.receipt.minorUnits)}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} disabled={!!error || !!draft} onClick={() => { setDraft({ id: item.id, revision: item.revision,
-            title: item.title, url: item.url, deadline: item.deadline, topicId: item.topicId ?? null }); setMessage(''); }}>Edit opportunity</button>
+            title: item.title, url: item.url, deadline: item.deadline, deadlineTime: item.deadlineTime ?? '', deadlineUtcOffset: item.deadlineUtcOffset ?? '', topicId: item.topicId ?? null }); setMessage(''); }}>Edit opportunity</button>
           {item.steps.includes('submission') && <button type="button" className={button} disabled={!!error || !!receiptDraft} onClick={() => {
             setReceiptDraft({ id: item.id, revision: item.revision, currency: item.receipt?.currency ?? 'INR',
               amount: item.receipt ? formatPrizeAmount(item.receipt.minorUnits) : '' }); setMessage('');

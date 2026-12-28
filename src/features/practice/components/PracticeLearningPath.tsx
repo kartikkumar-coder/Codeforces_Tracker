@@ -52,6 +52,7 @@ import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeLearningPathProps {
   initialTopic?: string | null;
+  initialLevel?: MasteryLevel | null;
   accountId: string | null;
   handle: string;
   hasProfile: boolean;
@@ -61,6 +62,10 @@ interface PracticeLearningPathProps {
   problems: readonly CFProblem[];
   problemsLoading: boolean;
   problemsFailed: boolean;
+  problemsStale?: boolean;
+  problemsFetching?: boolean;
+  problemError?: string | null;
+  onRetryProblems?: () => Promise<boolean>;
   submissions: readonly CFSubmission[] | null;
   submissionsLoading: boolean;
   onRetryHistory?: () => void;
@@ -112,10 +117,10 @@ function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, ad
   );
 }
 
-function openProblem(event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string) {
+function openProblem(event: MouseEvent<HTMLAnchorElement>, contestId: number, index: string, topicId: string, level: MasteryLevel) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  requestSolveNavigation(contestId, index);
+  requestSolveNavigation(contestId, index, topicId, undefined, level);
 }
 
 function sameEntry(a: MistakeEntry | undefined, b: MistakeEntry | null): boolean {
@@ -161,7 +166,8 @@ function SyncRecoveryBoundary(props: PracticeLearningPathProps & { storageKey: s
 }
 
 function LearningPath({
-  storageKey, initialTopic = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed, submissions,
+  storageKey, initialTopic = null, initialLevel = null, target, customTarget, onTargetChange, problems, problemsLoading, problemsFailed,
+  problemsStale = false, problemsFetching = false, problemError, onRetryProblems, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
@@ -234,12 +240,29 @@ function LearningPath({
   const focusLesson = useRef(Boolean(initialTopic && !window.location.hash));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
-  const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
+  const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(
+    () => initialTopic && initialLevel ? { topicId: initialTopic, level: initialLevel } : null);
   const guestPreferences = useMemo(() => hasProfile ? readLearningPreferences(learningStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestProgress = guestPreferences && (guestPreferences.selectedTopic !== null
     || guestPreferences.read.length > 0 || guestPreferences.skipped.length > 0 || guestPreferences.practiced.length > 0
     || (guestPreferences.studied?.length ?? 0) > 0);
   const practiceHeading = useRef<HTMLHeadingElement>(null);
+  const retryProblemButton = useRef<HTMLButtonElement>(null);
+  const retryProblemFocus = useRef(false);
+  const [problemRetryResult, setProblemRetryResult] = useState<'success' | 'failure' | null>(null);
+  useEffect(() => {
+    if (!retryProblemFocus.current || !problemRetryResult || problemsFetching) return;
+    retryProblemFocus.current = false;
+    if (problemRetryResult === 'success') practiceHeading.current?.focus();
+    else (retryProblemButton.current ?? practiceHeading.current)?.focus();
+  }, [problemRetryResult, problemsFetching]);
+  const retryProblems = async () => {
+    if (!onRetryProblems || problemsFetching) return;
+    retryProblemFocus.current = true;
+    setProblemRetryResult(null);
+    try { setProblemRetryResult(await onRetryProblems() ? 'success' : 'failure'); }
+    catch { setProblemRetryResult('failure'); }
+  };
   const masteries = useMemo(() => new Map(PRACTICE_TOPICS.map(topic => [topic.id,
     getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
   const availableTopicIds = useMemo(() => {
@@ -339,7 +362,7 @@ function LearningPath({
 
   const selectTopic = (id: string | null) => {
     setPracticeFeedback(null);
-    updateTopicRequest(id);
+    updateTopicRequest(id, null);
     setLevelChoice(null);
     setPreferences(current => ({ ...current, selectedTopic: id }));
   };
@@ -447,17 +470,34 @@ function LearningPath({
       return { ...current, cards: current.cards.map(item => item === card ? gradeReview(item, value, time, revision) : item),
         reviewHistory: recordReview(current.reviewHistory, card, value, time),
         plan: plan && task && !plan.done.includes(task.id) ? { ...plan, done: [...plan.done, task.id] } : plan };
-    });
+    }, true);
     return applied && saved;
   };
   const scheduleReview = (key: string, action: ReviewScheduleAction, revision: number) => {
     const time = Date.now();
     setNow(time);
-    training.update(current => ({ ...current, cards: current.cards.map(card =>
-      reviewKey(card.problem) === key ? updateReviewSchedule(card, action, time, revision) : card) }));
+    let applied = false;
+    const saved = training.update(current => {
+      const cards = current.cards.map(card => {
+        if (reviewKey(card.problem) !== key) return card;
+        const next = updateReviewSchedule(card, action, time, revision);
+        applied = next !== card;
+        return next;
+      });
+      return applied ? { ...current, cards } : current;
+    }, true);
+    return applied && saved;
   };
-  const removeReview = (key: string) => training.update(current => ({ ...current,
-    cards: current.cards.filter(card => reviewKey(card.problem) !== key), dismissed: [...new Set([...current.dismissed, key])] }));
+  const removeReview = (key: string, revision: number) => {
+    let applied = false;
+    const saved = training.update(current => {
+      if (!current.cards.some(card => reviewKey(card.problem) === key && card.revision === revision)) return current;
+      applied = true;
+      return { ...current, cards: current.cards.filter(card => reviewKey(card.problem) !== key),
+        dismissed: [...new Set([...current.dismissed, key])] };
+    }, true);
+    return applied && saved;
+  };
   const startPlan = (lessonOnly: boolean) => {
     const time = Date.now();
     setNow(time);
@@ -494,7 +534,7 @@ function LearningPath({
   };
   const openLesson = (topicId: string, nextLevel: MasteryLevel) => {
     setPracticeFeedback(null);
-    updateTopicRequest(topicId);
+    updateTopicRequest(topicId, nextLevel);
     setPreferences(current => ({ ...current, selectedTopic: topicId }));
     setLevelChoice({ topicId, level: nextLevel });
     focusLesson.current = true;
@@ -707,7 +747,7 @@ function LearningPath({
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
-            onLevel={next => { setPracticeFeedback(null); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
+            onLevel={next => { setPracticeFeedback(null); updateTopicRequest(topic.id, next); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
             <Button type="button" onClick={goToPractice}>
@@ -735,6 +775,17 @@ function LearningPath({
           customTarget={customTarget} adaptive={adaptive} recommendation={adaptiveRecommendation}
           savedTarget={adaptivePreference.preference.manualTarget} onModeChange={changeDifficulty} />
         <p role="status" aria-live="polite" className="text-sm">{practiceFeedback?.source === 'recommendation' ? practiceFeedback.message : ''}</p>
+        {problemsFailed && <div role="alert" className="space-y-2 rounded-xl border border-[rgb(var(--destructive))]/30 p-4 text-sm">
+          <p>Practice problems could not be loaded. {problemError ?? 'Try again or continue with the lesson.'}</p>
+          {onRetryProblems && <Button ref={retryProblemButton} type="button" variant="outline" size="sm" disabled={problemsFetching}
+            onClick={() => void retryProblems()}>{problemsFetching ? 'Retrying problems…' : 'Retry problems'}</Button>}
+        </div>}
+        {problemsStale && <div role="status" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
+          <p>Showing a previously cached problem list. Recent problems may be missing.</p>
+          {onRetryProblems && <Button ref={retryProblemButton} type="button" variant="outline" size="sm" disabled={problemsFetching}
+            onClick={() => void retryProblems()}>{problemsFetching ? 'Retrying problems…' : 'Retry problems'}</Button>}
+        </div>}
+        <p role="status" className="text-sm">{problemRetryResult === 'success' && !problemsStale && !problemsFailed ? 'Practice problems refreshed.' : ''}</p>
         {problemsLoading && <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading practice problems…</p>}
         {!problemsLoading && !problemsFailed && suggestions.length === 0 && <p className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm text-[rgb(var(--muted-foreground))]">
           No unsolved recommendations match this level near the target. Browse the bank below or choose another level.
@@ -747,8 +798,8 @@ function LearningPath({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[rgb(var(--primary))]">{step}{prior === 'saved' ? ' · Saved' : prior === 'attempted' ? ' · Retry an attempt' : ''}</p>
-                <a href={solvePath(problem.contestId, problem.index)} target="_blank" rel="noreferrer"
-                  onClick={event => openProblem(event, problem.contestId, problem.index)}
+                <a href={solvePath(problem.contestId, problem.index, topic.id, undefined, level)} target="_blank" rel="noreferrer"
+                  onClick={event => openProblem(event, problem.contestId, problem.index, topic.id, level)}
                   className="mt-1 inline-flex items-center gap-1 font-semibold text-[rgb(var(--foreground))] underline underline-offset-4">
                   {problem.index}. {problem.name} <ChevronRight aria-hidden="true" className="size-4" />
                 </a>
@@ -800,8 +851,8 @@ function LearningPath({
           <ul className="mt-2 space-y-2">
             {preferences.practiced.filter(record => record.topicId === topic.id).map(record =>
               <li key={record.contestId + '/' + record.index} className="flex flex-wrap items-center gap-3">
-                <a href={solvePath(record.contestId, record.index)} target="_blank" rel="noreferrer"
-                  onClick={event => openProblem(event, record.contestId, record.index)}
+                <a href={solvePath(record.contestId, record.index, topic.id, undefined, level)} target="_blank" rel="noreferrer"
+                  onClick={event => openProblem(event, record.contestId, record.index, topic.id, level)}
                   className="text-[rgb(var(--foreground))] underline">{record.contestId}{record.index}. {record.name}</a>
                 <button type="button" onClick={() => undoPractice(record.contestId, record.index)}
                   className="text-[rgb(var(--primary))] underline">Undo record</button>

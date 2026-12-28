@@ -23,6 +23,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
         status, body = {
             "/api/general/health": (200, '{"status":"healthy"}'),
             "/api/auth/me": (401, '{"detail":"Not authenticated"}'),
+            "/api/billing/offer": (200, '{"available":false,"amountUsdCents":null,"testMode":false}'),
+            "/api/support": (200, '{"email":null}'),
             "/topics/implementation/": (200, '<h1>Implementation</h1>Worked example'),
             "/sitemap.xml": (200, SITEMAP),
             "/robots.txt": (200, 'Sitemap: https://example.com/sitemap.xml'),
@@ -47,7 +49,7 @@ class ReleaseSmokeTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
-        self.assertEqual(len(server.requests), 11)
+        self.assertEqual(len(server.requests), 13)
         self.assertTrue(all(method == "GET" for method, _ in server.requests))
 
     def test_rejects_invalid_origins(self):
@@ -61,6 +63,32 @@ class ReleaseSmokeTests(unittest.TestCase):
                            ("/api/auth/me", '{}'), ("/sitemap.xml", '<html/>')):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 smoke.check_response(path, 200, body)
+
+    def test_billing_and_support_expectations(self):
+        import json
+
+        offer = {"available": True, "amountUsdCents": 499, "testMode": True,
+                 "termsUrl": "https://tracker.example.com/terms",
+                 "refundPolicyUrl": "https://tracker.example.com/refunds"}
+        body = json.dumps(offer)
+        smoke.check_response("/api/billing/offer", 200, body, "test", 499)
+        for mode, amount in (("disabled", None), ("live", 499), ("test", 699)):
+            with self.subTest(mode=mode, amount=amount), self.assertRaises(ValueError):
+                smoke.check_response("/api/billing/offer", 200, body, mode, amount)
+        for changes in ({"termsUrl": "http://example.com/terms"}, {"refundPolicyUrl": "https://user@example.com"},
+                        {"amountUsdCents": True}, {"extra": "private"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                smoke.check_response("/api/billing/offer", 200, json.dumps({**offer, **changes}), "test", 499)
+        smoke.check_response("/api/support", 200, '{"email":"help@example.com"}', "test", 499)
+        for body in ('{"email":null}', '{"email":"bad"}', '{"email":"help@example.com","secret":"x"}'):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                smoke.check_response("/api/support", 200, body, "test", 499)
+        with self.assertRaises(ValueError):
+            smoke.check_response("/api/support", 200, '{"email":null}', support="configured")
+        with self.assertRaises(ValueError):
+            smoke.smoke("http://127.0.0.1", billing="live")
+        with self.assertRaises(ValueError):
+            smoke.smoke("http://127.0.0.1", billing="live", amount=499, support="unconfigured")
 
 
 if __name__ == "__main__":

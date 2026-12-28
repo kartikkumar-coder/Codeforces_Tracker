@@ -9,12 +9,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anyio
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.routes.billing as routes
 import backend.services.billing as billing
+import backend.services.billing_provider as billing_provider
 from backend.middleware import CurrentSession, require_user
 from backend.services.auth import Account, Session
 from backend.services.billing import BillingError, BillingService
@@ -22,11 +24,93 @@ from backend.services.billing_provider import BillingConfig, billing_config, che
 from backend.services import support_contact
 from backend.services.practice_report import _calendar_text, _fold_calendar_line, practice_calendar, practice_report
 from backend.services.training_sync import TrainingSyncService
-from backend.storage import Database, SqliteDatabase
+from backend.storage import Database, SqliteDatabase, get_request_environment
 from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from test_training_sync import goal, review_history, state
 
 CONFIG = BillingConfig("sk_test_example", "whsec_example", "https://tracker.example", 499, False)
+POLICIES = {"termsUrl": "https://tracker.example.com/terms", "refundPolicyUrl": "https://tracker.example.com/refunds"}
+
+
+def configure_policies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BILLING_TERMS_URL", POLICIES["termsUrl"])
+    monkeypatch.setenv("BILLING_REFUND_POLICY_URL", POLICIES["refundPolicyUrl"])
+
+
+@pytest.mark.anyio
+async def test_checkout_terms_and_profile_readiness_on_sqlite_and_d1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict] = []
+
+    async def provider(config, method, path, fields=None, idempotency=None):
+        calls.append(fields)
+        return {"id": "cs_test_ready", "url": "https://checkout.stripe.com/c/pay/test", "livemode": config.live}
+
+    monkeypatch.setattr(billing, "stripe_request", provider)
+    monkeypatch.setattr(routes, "billing_config", lambda: CONFIG)
+    monkeypatch.setattr(routes, "checkout_enabled", lambda: True)
+    configure_policies(monkeypatch)
+    account = Account(id="a", email="a@example.test", is_admin=False, created_at=0)
+    session = Session(id="s", account=account, expires_at=100)
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[require_user] = lambda: CurrentSession(session=session, account=account)
+
+    async def exercise(db: Database) -> None:
+        calls.clear()
+        monkeypatch.setattr(billing, "stripe_request", provider)
+        await seed_accounts(db, "a", "b", "c")
+        service = BillingService(db)
+        await service.init_db()
+        sync = TrainingSyncService(db)
+        await sync.replace("a", "empty", state(), 0)
+        ready = {**state(), "goal": goal(kind="topic", rating=None, topicId="graphs")}
+        await sync.replace("a", "ready", ready, 0)
+        await sync.replace("b", "private", ready, 0)
+        monkeypatch.setattr(routes, "billing_service", service)
+        headers = {"X-Billing-Account": "a", "Origin": CONFIG.origin}
+        terms = {"amountUsdCents": 499, "testMode": True, "handle": "ready", **POLICIES}
+        transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            assert (await client.get("/billing/readiness/empty", headers=headers)).json()["eligible"] is False
+            preview = (await client.get("/billing/readiness/ready", headers=headers)).json()
+            assert preview["topics"] == 1 and preview["focusTopics"] == ["graphs"]
+            assert (await client.get("/billing/readiness/private", headers=headers)).status_code == 404
+            assert (await client.get("/billing/readiness/ready", headers={"X-Billing-Account": "b"})).status_code == 412
+            for changes in ({"amountUsdCents": 699}, {"testMode": False}, {"handle": "empty"}, {"handle": "private"},
+                            {"termsUrl": "https://tracker.example.com/old-terms"},
+                            {"refundPolicyUrl": "https://tracker.example.com/old-refunds"}):
+                response = await client.post("/billing/checkout", headers=headers, json={**terms, **changes})
+                assert response.status_code == 409
+            assert calls == []
+            assert (await client.post("/billing/checkout", headers=headers, json=terms)).status_code == 200
+            assert len(calls) == 1
+            await sync.replace("a", "ready", None, 1)
+            assert (await client.post("/billing/checkout", headers=headers, json=terms)).status_code == 409
+            assert len(calls) == 1
+            # Existing purchasers may download even an empty synced profile.
+            await db.execute("INSERT INTO billing_purchases VALUES (?,?,?,?,?)", ("pi_seed", "a", "cs_seed", 499, 0))
+            assert (await client.get("/billing/reports/empty", headers=headers)).status_code == 200
+
+        await sync.replace("c", "ready", ready, 0)
+
+        async def profile_removed_during_provider(config, method, path, fields=None, idempotency=None):
+            await sync.replace("c", "ready", None, 1)
+            return {"id": "cs_test_race", "url": "https://checkout.stripe.com/c/pay/test", "livemode": False}
+
+        monkeypatch.setattr(billing, "stripe_request", profile_removed_during_provider)
+        with pytest.raises(BillingError) as error:
+            await service.checkout("c", CONFIG, "ready")
+        assert error.value.status == 409
+
+    await exercise(SqliteDatabase(str(tmp_path / "readiness.db")))
+    async with d1_environment(migrated_connection()) as d1:
+        environment = get_request_environment()
+        assert environment is not None
+        monkeypatch.setattr(environment, "BILLING_TERMS_URL", POLICIES["termsUrl"], raising=False)
+        monkeypatch.setattr(environment, "BILLING_REFUND_POLICY_URL", POLICIES["refundPolicyUrl"], raising=False)
+        await exercise(d1)
 
 
 def signed(raw: bytes, timestamp: int = 1000) -> str:
@@ -74,18 +158,22 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     assert (await service.allow_action("b", "confirm", 2))[0]
     assert (await service.allow_action("a", "checkout", 2))[0]
     sync = TrainingSyncService(database)
-    await sync.replace("a", "Tourist", {**state(reviewHistory=review_history()), "goal": goal()}, 0)
-    await sync.replace("b", "Other", state(), 0)
+    ready_goal = goal(kind="topic", rating=None, topicId="graphs")
+    await sync.replace("a", "Tourist", {**state(reviewHistory=review_history()), "goal": ready_goal}, 0)
+    await sync.replace("b", "Other", {**state(), "goal": ready_goal}, 0)
     calls: dict[str, dict] = {}
     sessions: dict[str, dict] = {}
+    omit_metadata = False
+    wrong_mode = False
 
     async def provider(config: BillingConfig, method: str, path: str,
                        fields: dict[str, str] | None = None, idempotency: str | None = None) -> dict:
         if method == "GET":
             if "/payment_intents/" in path:
                 intent = path.rsplit("/", 1)[1]
-                return {"id": intent, "livemode": config.live,
-                        "metadata": {"cf_tracker_report": "v1"} if intent == "pi_test_123" else {}}
+                return {"id": intent, "livemode": not config.live if wrong_mode else config.live,
+                        "metadata": {"cf_tracker_report": "v1"}
+                        if intent in ("pi_test_123", "pi_early_123") and not omit_metadata else {}}
             return sessions[path.rsplit("/", 1)[1]]
         assert fields and idempotency
         await anyio.sleep(0)
@@ -100,7 +188,7 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     urls: list[str] = []
 
     async def checkout() -> None:
-        urls.append(await service.checkout("a", CONFIG))
+        urls.append(await service.checkout("a", CONFIG, "tourist"))
 
     async with anyio.create_task_group() as group:
         group.start_soon(checkout)
@@ -126,9 +214,9 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     assert not await service.entitled("b", False)
     assert await service.profiles("a") == ["tourist"]
     with pytest.raises(BillingError):
-        await service.checkout("a", CONFIG)
+        await service.checkout("a", CONFIG, "tourist")
     with pytest.raises(BillingError):
-        await service.checkout("unknown", CONFIG)
+        await service.checkout("unknown", CONFIG, "tourist")
 
     async def restriction(kind: str, created: int, status: str = "", dispute: str = "dp_test_1",
                           refunded: bool = False, intent: str = "pi_test_123") -> None:
@@ -137,13 +225,23 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
                                                        "payment_intent": intent, "status": status,
                                                        "amount_refunded": 1, "refunded": refunded}}}, CONFIG)
 
+    # A tagged event can precede fulfillment, even without a local purchase.
+    await restriction("charge.refunded", 11, refunded=True, intent="pi_early_123")
+    assert await database.fetch_one("SELECT payment_intent FROM billing_restrictions WHERE payment_intent=?",
+                                    ("pi_early_123",)) is not None
+    # A recorded purchase remains associated when provider metadata is edited.
+    omit_metadata = True
+    wrong_mode = True
+    await restriction("charge.refunded", 12, refunded=True)
+    assert await service.entitled("a", False)
+    wrong_mode = False
     await restriction("charge.dispute.closed", 20, "won")
     await restriction("charge.dispute.created", 19)
     assert await service.entitled("a", False)
     await restriction("charge.dispute.created", 21)
     assert not await service.entitled("a", False)
     with pytest.raises(BillingError):
-        await service.checkout("a", CONFIG)
+        await service.checkout("a", CONFIG, "tourist")
     await restriction("charge.dispute.closed", 22, "won")
     assert await service.entitled("a", False)
     await restriction("charge.dispute.created", 23, dispute="du_test_2")
@@ -163,9 +261,9 @@ async def exercise(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     assert not await service.entitled("a", False)
     assert not await service.purchase_exists("a", False)
     # A pending test checkout never blocks a live checkout for the same account.
-    await service.checkout("b", CONFIG)
+    await service.checkout("b", CONFIG, "other")
     live_config = BillingConfig("sk_live_example", "whsec_example", "https://tracker.example", 499, True)
-    await service.checkout("b", live_config)
+    await service.checkout("b", live_config, "other")
     assert await service.has_pending("b", False) and await service.has_pending("b", True)
     # A refund delivered before completion must still prevent later access.
     await restriction("charge.refunded", 31, refunded=True)
@@ -196,7 +294,7 @@ async def checkout_changes_during_provider_call(database: Database, monkeypatch:
     service = BillingService(database)
     sync = TrainingSyncService(database)
     for user in ("deleted", "expired"):
-        await sync.replace(user, "tourist", state(), 0)
+        await sync.replace(user, "tourist", {**state(), "goal": goal(kind="topic", rating=None, topicId="graphs")}, 0)
 
     async def provider(config: BillingConfig, method: str, path: str,
                        fields: dict[str, str] | None = None, idempotency: str | None = None) -> dict:
@@ -211,7 +309,7 @@ async def checkout_changes_during_provider_call(database: Database, monkeypatch:
     monkeypatch.setattr(billing, "stripe_request", provider)
     for user in ("deleted", "expired"):
         with pytest.raises(BillingError) as error:
-            await service.checkout(user, CONFIG)
+            await service.checkout(user, CONFIG, "tourist")
         assert error.value.status == 409
 
 
@@ -288,6 +386,7 @@ def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, mon
     monkeypatch.setattr(routes, "billing_service", service)
     monkeypatch.setattr(routes, "billing_config", lambda: CONFIG)
     monkeypatch.setattr(routes, "checkout_enabled", lambda: True)
+    configure_policies(monkeypatch)
     monkeypatch.setattr(routes, "verify_webhook", lambda raw, signature, secret: signature == "valid")
     app = FastAPI()
     app.include_router(routes.router)
@@ -295,10 +394,15 @@ def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, mon
     session = Session(id="s", account=account, expires_at=100)
     app.dependency_overrides[require_user] = lambda: CurrentSession(session=session, account=account)
     with TestClient(app) as client:
-        assert client.get("/billing/offer").json() == {"available": True, "amountUsdCents": 499, "testMode": True}
+        assert client.get("/billing/offer").json() == {
+            "available": True, "amountUsdCents": 499, "testMode": True,
+            "termsUrl": "https://tracker.example.com/terms", "refundPolicyUrl": "https://tracker.example.com/refunds",
+        }
         assert client.get("/billing/status").status_code == 412
         assert client.get("/billing/status", headers={"X-Billing-Account": "b"}).status_code == 412
-        assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": "https://evil.test"}).status_code == 403
+        terms = {"amountUsdCents": 499, "testMode": True, "handle": "tourist", **POLICIES}
+        assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": "https://evil.test"},
+                           json=terms).status_code == 403
         assert client.get("/billing/reports/tourist", headers={"X-Billing-Account": "a"}).status_code == 403
         assert client.get("/billing/reports/tourist/calendar", headers={"X-Billing-Account": "a"}).status_code == 403
         assert client.get("/billing/reports/tourist/calendar", headers={"X-Billing-Account": "b"}).status_code == 412
@@ -352,9 +456,10 @@ def test_new_checkout_requires_public_support_without_blocking_existing_access(
     monkeypatch.setattr(routes, "verify_webhook", lambda raw, signature, secret: True)
     monkeypatch.setattr(support_contact, "get_request_environment", lambda: None)
     monkeypatch.setenv("BILLING_CHECKOUT_ENABLED", "true")
+    configure_policies(monkeypatch)
     checkout_calls: list[str] = []
 
-    async def fixture_checkout(user_id: str, config: BillingConfig) -> str:
+    async def fixture_checkout(user_id: str, config: BillingConfig, handle: str) -> str:
         checkout_calls.append(user_id)
         return "https://checkout.stripe.com/c/pay/fixture"
 
@@ -368,7 +473,8 @@ def test_new_checkout_requires_public_support_without_blocking_existing_access(
         for email in ("", "invalid", "help@example.com?subject=bad"):
             monkeypatch.setattr(support_contact, "get_settings", lambda email=email: SimpleNamespace(support_public_email=email))
             assert client.get("/billing/offer").json()["available"] is False
-            assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin}).status_code == 503
+            assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin},
+                               json={"amountUsdCents": 499, "testMode": True, "handle": "tourist", **POLICIES}).status_code == 503
             headers = {"X-Billing-Account": "a"}
             assert client.get("/billing/status", headers=headers).json()["entitled"] is True
             assert client.get("/billing/reports/tourist", headers=headers).status_code == 200
@@ -376,7 +482,21 @@ def test_new_checkout_requires_public_support_without_blocking_existing_access(
             assert client.post("/billing/webhook", json={"livemode": False, "type": "ignored"}).status_code == 200
         assert checkout_calls == []
         monkeypatch.setattr(support_contact, "get_settings", lambda: SimpleNamespace(support_public_email="help@example.com"))
+        for key in ("BILLING_TERMS_URL", "BILLING_REFUND_POLICY_URL"):
+            for value in ("", "http://tracker.example.com/policy", "https://user@tracker.example.com/policy",
+                          "https://127.0.0.1/policy", "https://localhost/policy", "https://tracker.local/policy",
+                          "https://tracker.example.com:444/policy", "https://tracker.example.com/\\evil"):
+                with monkeypatch.context() as override:
+                    override.setenv(key, value)
+                    assert billing_provider.billing_policy_urls() is None
+                    assert client.get("/billing/offer").json() == {
+                        "available": False, "amountUsdCents": None, "testMode": False,
+                    }
+                    assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin},
+                                       json={"amountUsdCents": 499, "testMode": True, "handle": "tourist", **POLICIES}).status_code == 503
+                    assert client.get("/billing/reports/tourist", headers={"X-Billing-Account": "a"}).status_code == 200
         assert client.get("/billing/offer").json()["available"] is True
-        response = client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin})
+        response = client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin},
+                               json={"amountUsdCents": 499, "testMode": True, "handle": "tourist", **POLICIES})
         assert response.status_code == 200
         assert checkout_calls == ["a"]
