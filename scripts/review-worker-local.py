@@ -141,6 +141,10 @@ def stage_sources(stage: Path, upstream_port: int, marker: str) -> None:
     worker_path.write_text(worker, encoding="utf-8")
     (stage / "dist").mkdir()
     (stage / "dist/index.html").write_text("<!doctype html><title>Local review</title>", encoding="utf-8")
+    (stage / "dist/_redirects").write_text(
+        "/solve/ / 200\n/solve/:contest/:index / 200\n/solve/:contest/:index/ / 200\n", encoding="utf-8",
+    )
+    (stage / "dist/404.html").write_text("<!doctype html><title>Not found</title>", encoding="utf-8")
 
 
 def isolated_env(stage: Path) -> dict[str, str]:
@@ -193,6 +197,14 @@ def compare(port: int, marker: str) -> None:
         response = probe.get(f"/api/__local_review/{marker}", timeout=30)
         if response.status_code != 200 or response.json().get("marker") != marker:
             raise RuntimeError("The endpoint is not the isolated review Worker.")
+        for path in ("/solve/1801/A", "/solve/1801/A1/?topic=sorting", "/solve/"):
+            page = probe.get(path, timeout=30)
+            assert page.status_code == 200 and "Local review" in page.text, (path, page.status_code)
+        for path in ("/solve/nope/A", "/solve/0/A", "/solve/1801/a", "/solve/1801/A/extra",
+                     "/solve/9007199254740992/A", "/solve/1801/A1234"):
+            page = probe.get(path, timeout=30)
+            assert page.status_code == 404, (path, page.status_code)
+        print("PASS local Worker solver route status and asset forwarding", flush=True)
     sys.path.insert(0, str(Path.cwd()))
     sys.path.insert(0, str(Path.cwd() / "backend/tests"))
     logging.disable(logging.CRITICAL)

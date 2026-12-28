@@ -7,7 +7,7 @@ import json
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final, cast
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from fastapi import Request
@@ -32,6 +32,7 @@ _WORKER_DB_PATH: Final = "/tmp/cf_tracker.db"
 os.environ.setdefault("DB_PATH", _WORKER_DB_PATH)
 
 from backend.config import get_settings  # noqa: E402
+from backend.site_routes import is_solve_detail_path  # noqa: E402
 from backend.services.pacer_retention import PacerResultRetention, RETENTION_SECONDS  # noqa: E402
 from backend.services.pacer_state import (  # noqa: E402
     GLOBAL_PACER_NAME,
@@ -342,6 +343,20 @@ async def reject_exact_api_root(
 
 class Default(asgi.entrypoint(app)):
     """Serve the ASGI app and run scheduled notification checks."""
+
+    async def fetch(self, request: WorkerRequest) -> object:
+        """Validate solver URLs before the static asset wildcard rewrite."""
+        path = urlsplit(request.url).path
+        if path.startswith("/solve/"):
+            if path != "/solve/" and not is_solve_detail_path(path):
+                return WorkerResponse(
+                    '<!doctype html><html lang="en"><head><meta name="robots" content="noindex">'
+                    '<title>Page not found</title></head><body><h1>Page not found</h1>'
+                    '<p><a href="/practice">Return to Practice</a></p></body></html>',
+                    status=404, headers={"Content-Type": "text/html; charset=utf-8"},
+                ).js_object
+            return await self.env.ASSETS.fetch(request.js_object if isinstance(request, WorkerRequest) else request)
+        return await super().fetch(request)
 
     async def scheduled(self, controller: object, env: object, ctx: object) -> None:
         token = set_request_environment(cast(RequestScope, {"env": self.env}))

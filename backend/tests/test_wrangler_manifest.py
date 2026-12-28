@@ -7,8 +7,8 @@ from pathlib import Path
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "wrangler.toml"
 
 
-def test_worker_assets_send_api_paths_to_worker_before_static_assets() -> None:
-    """Only API paths are routed through the quota-metered Python Worker."""
+def test_worker_assets_route_only_api_and_solver_details_through_worker() -> None:
+    """Keep other static pages off the quota-metered Python Worker."""
     with MANIFEST_PATH.open("rb") as manifest_file:
         manifest = tomllib.load(manifest_file)
 
@@ -16,7 +16,8 @@ def test_worker_assets_send_api_paths_to_worker_before_static_assets() -> None:
 
     assert isinstance(run_worker_first, list)
     assert run_worker_first is not True
-    assert set(run_worker_first) == {"/api", "/api/*"}
+    assert set(run_worker_first) == {"/api", "/api/*", "/solve/*"}
+    assert manifest["assets"]["binding"] == "ASSETS"
 
 
 def test_worker_manifest_includes_the_javascript_helper_module() -> None:

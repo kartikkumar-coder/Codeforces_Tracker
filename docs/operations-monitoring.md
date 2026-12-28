@@ -19,6 +19,13 @@ scheduled run, and route alerts to the assigned operator. Check platform
 retention and sampling before interpreting counts. The application does not
 provision external alerts or guarantee log delivery.
 
+The [public availability workflow](../.github/workflows/public-availability.yml)
+runs the anonymous release smoke checks every six hours and can also be run
+manually. Failures appear in GitHub Actions and use the repository's existing
+notification settings. It does not measure upstream queue percentiles or
+provide an on-call paging service. Confirm alert recipients and delivery in
+the hosting dashboard before relying on incident notifications.
+
 Compare these signals with Worker errors and CPU, D1 rows read and written,
 and scheduled invocation failures. Review actual plan quotas and costs.
 When upstream traffic is degraded, preserve the global pacer and use stale
