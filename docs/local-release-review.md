@@ -7,10 +7,23 @@ No deployment, merge, real account mutation or payment was performed.
 
 - The production build generates 20 standalone lessons, a topic index and 22
   sitemap URLs.
-- The full frontend suite passed 745 tests in 107 files without coverage.
-- The isolated native backend suite passed 451 tests with one skip. Worker
-  parity requires `CF_WORKER_BASE_URL` and was not run against a deployed Worker.
-  Ruff and MyPy passed, with MyPy checking 122 source files.
+- The full frontend suite passed 745 tests in 107 files with V8 coverage.
+  Statements were 79.41%, branches 75.13%, functions 77.08% and lines 82.96%.
+- The focused navigation, profile freshness, metrics, rating and Practice
+  regressions passed 84 tests. The local motion browser review passed empty,
+  single-point and dense histories, keyboard sorting, target restoration and
+  reduced motion, with no API writes. At 1024 and 390 px, the dense chart had
+  6 and 3 ticks respectively, with no horizontal overflow or clipped ticks.
+- The native backend suite passed 458 tests with one skip using isolated stores.
+  A separate local Worker review applies all 14 migrations to a fresh local D1
+  database and compares 13
+  scenarios with SQLite, including training revisions, account isolation and
+  rate limiting. It also checks consent withdrawal, feedback validation and
+  disabled billing. The two injected upstream-failure scenarios run natively only.
+  The local review runner never contacts a deployed Worker.
+- The Worker dry run built 603 modules, totaling 11,184.06 KiB uncompressed
+  and 2,823.58 KiB gzip, without deploying.
+  Ruff and MyPy passed, with MyPy checking 123 source files.
 - The Practice profile summary is compact, and the primary session action
   appears before the optional measurement controls. The selected difficulty
   remains visible in the profile summary.
@@ -40,7 +53,12 @@ entry dependency closure is approximately 544 kB uncompressed and 165 kB
 gzip. Run `node scripts/report-bundle-chunks.mjs` for the module breakdown.
 
 The native backend test run emits a Starlette test-client deprecation warning
-about its `httpx` adapter. It is limited to the test client. The locally resolved
+about its `httpx` adapter. A network-blocked run of the unchanged prior revision
+also produced 126 warnings, matching the current run. These include the
+Starlette and httpx test-client deprecations and the existing pytest warning
+about an unrecognized asyncio configuration option. The build also reported
+Vite plugin timing information for asset and CSS transforms. These timings vary
+with machine load. The locally resolved
 runtime dependency audit found no known advisories at review time. The unchanged
 npm lock reported 14 vulnerabilities across all dependencies, including one in
 the production dependency audit. The updated lock reported zero. Audit results
@@ -59,10 +77,18 @@ tax and refund ownership before enabling sales. Use the
 Real demand, retention and profit require consenting users and reconciled
 financial records. No revenue or learning gain has been established here.
 
-The Cloudflare Worker bundle and deployed D1 parity were not run locally.
 Native tests used Python 3.12, while CI specifies Python 3.11 and the Worker
-uses Python 3.14. Review those checks in the release environment.
+uses Python 3.14. The local workerd run exercises the Worker runtime and local
+D1, including a loopback Codeforces fixture. It does not verify a deployed
+Worker, production bindings, edge routing or production secrets.
 
-The coverage run could not complete because the local drive ran out of space.
-The full frontend suite was run without coverage. CI coverage remains to be
-verified in an environment with sufficient space.
+## Repeat the local Worker review
+
+With Node dependencies and the Python test dependencies installed, run
+`python scripts/review-worker-local.py` from the repository root. The script
+copies source into a new temporary directory, pins the upstream to a loopback
+fixture, applies migrations with `--local`, and creates synthetic accounts in
+that local database. It checks a random readiness marker before sending any
+account requests. The script requires network access to download the locked
+Python wheels and any uncached local runtime files. It stops its own server
+process and removes its temporary directory after the run. It never deploys.

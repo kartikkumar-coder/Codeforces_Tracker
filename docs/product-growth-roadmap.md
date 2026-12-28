@@ -63,10 +63,11 @@ histories, legacy records and repeated attempts.
 
 ### Phase 23 — Retention and recovery
 
-The optional short return session is implemented locally and preserves existing
-plans and targets. Practice-specific reminders and evaluation against actual
-return rates remain future work. Review existing notification controls before
-adding any new delivery mechanism.
+The optional short return session preserves existing plans and targets.
+Weekly in-app Practice reminders are opt-in, respect local time and quiet
+hours, and deduplicate retries. Evaluation against actual return rates still
+requires a consented study. Review existing notification controls before adding
+any new delivery mechanism.
 
 ### Phase 24 — Commercial operations
 

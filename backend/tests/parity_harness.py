@@ -1,18 +1,16 @@
 """Parity harness: one scenario list, two adapters, identical normalised results.
 
-The module is importable on its own. The pytest driver that consumes it lives
-in a later task and needs nothing but the names exported here.
+The pytest driver consumes the names exported here.
 
-Two adapters drive the same fourteen scenarios:
+Two adapters drive the same fifteen scenarios:
 
 * ``NativeAdapter`` runs the FastAPI app in-process, against isolated
   temporary stores and a mocked Codeforces upstream.
 * ``WorkerAdapter`` drives the deployed Cloudflare Worker over HTTP.
 
-The scenarios never branch on the adapter's type: they only speak the
-``ParityAdapter`` protocol. The two scenarios that need an upstream fault a
-deployed Worker cannot produce are declared in ``NON_DRIVABLE_ON_WORKER`` and
-are reported as not drivable there, so the gap can never grow silently.
+The scenarios use only the ``ParityAdapter`` protocol. Cases that need injected
+upstream faults or a controlled rate-limit budget are declared in
+``NON_DRIVABLE_ON_WORKER``. The local Worker review also tests the rate limiter.
 """
 from __future__ import annotations
 
@@ -50,6 +48,8 @@ from backend.services.auth import AuthService
 from backend.services.cache import CacheService
 from backend.services.friends import FriendsService
 from backend.services.pacing import NoOpPacer, PacerQuotaExhausted
+from backend.services.training_sync import TrainingSyncService
+from backend.storage import SqliteDatabase
 
 __all__ = [
     "NON_DRIVABLE_ON_WORKER",
@@ -85,6 +85,7 @@ class ParityAdapter(Protocol):
         path: str,
         *,
         payload: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse: ...
 
     def signed_in(self, email: str, password: str) -> None: ...
@@ -359,6 +360,41 @@ def _practice_queue_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     return {"saved": True, "solved": True, "isolated": True, "removed": True, "progress_retained": True}
 
 
+def _training_snapshot_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
+    """Exercise revision conflicts, account changes and deletion on synced training."""
+    email, account, _ = _register(adapter, "training")
+    headers = {"X-Training-Account": account}
+    path = "/api/auth/training/Tourist"
+    state = {
+        "version": 1,
+        "training": {"version": 1, "minutes": 60, "cards": [], "dismissed": [], "journal": [], "plan": None},
+        "target": None,
+        "adaptive": False,
+        "goal": {"kind": "rating", "rating": 1400, "topicId": None, "weeklyMinutes": 120, "updatedAt": 123},
+    }
+    initial = adapter.call("GET", path, headers=headers)
+    assert initial.status == 200 and initial.body == {"state": None, "revision": 0}
+    written = adapter.call("PUT", path, headers=headers, payload={"state": state, "expected_revision": 0})
+    assert written.status == 200 and written.body["revision"] == 1
+    assert written.headers.get("cache-control") == "no-store"
+    restored = adapter.call("GET", "/api/auth/training/TOURIST", headers=headers)
+    assert restored.body == written.body
+    conflict = adapter.call("PUT", path, headers=headers, payload={"state": state, "expected_revision": 0})
+    assert conflict.status == 409
+    deleted = adapter.call("DELETE", path, headers=headers, payload={"expected_revision": 1})
+    assert deleted.status == 200 and deleted.body == {"state": None, "revision": 2}
+    assert adapter.call("DELETE", path, headers=headers, payload={"expected_revision": 1}).status == 409
+    _, other, _ = _register(adapter, "training-other")
+    assert adapter.call("GET", path, headers=headers).status == 412
+    isolated = adapter.call("GET", path, headers={"X-Training-Account": other})
+    assert isolated.status == 200 and isolated.body == {"state": None, "revision": 0}
+    adapter.signed_in(email, _PASSWORD)
+    tombstone = adapter.call("GET", path, headers=headers)
+    assert tombstone.body == deleted.body
+    return {"initial_revision": 0, "written_revision": 1, "deleted_revision": 2,
+            "conflict": conflict.status, "account_mismatch": 412, "other_account_empty": True}
+
+
 def _appearance_preference_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     """The four appearance values survive a write and a read."""
     _register(adapter, "preferences")
@@ -551,6 +587,11 @@ SCENARIOS: Final[tuple[ParityScenario, ...]] = (
         run=_practice_queue_round_trip,
     ),
     ParityScenario(
+        id="training_snapshot_round_trip",
+        intent="Training snapshots retain revisions and remain isolated across account switches.",
+        run=_training_snapshot_round_trip,
+    ),
+    ParityScenario(
         id="appearance_preference_round_trip",
         intent="The four appearance values survive a write and a read.",
         run=_appearance_preference_round_trip,
@@ -730,6 +771,7 @@ class NativeAdapter:
         self._auth = AuthService(str(self._directory / "auth.db"))
         self._friends = FriendsService(str(self._directory / "friends.db"))
         self._account_data = AccountDataService(str(self._directory / "account-data.db"))
+        self._training = TrainingSyncService(SqliteDatabase(str(self._directory / "training.db")))
         self._cache = CacheService(str(self._directory / "cache.db"))
         anyio.run(self._auth.init_db)
         anyio.run(self._friends.init_db)
@@ -740,6 +782,7 @@ class NativeAdapter:
         self._original_middleware_auth = middleware_module.auth_service
         self._original_friends = auth_routes.friends_service
         self._original_account_data = auth_routes.account_data_service
+        self._original_training = auth_routes.training_sync_service
         self._original_cache = cache_module.cache_service
         self._original_cf_cache = cf_api_module.cache_service
         self._original_main_auth = main_module.auth_service
@@ -752,6 +795,7 @@ class NativeAdapter:
         middleware_module.auth_service = self._auth
         auth_routes.friends_service = self._friends
         auth_routes.account_data_service = self._account_data
+        auth_routes.training_sync_service = self._training
         cache_module.cache_service = self._cache
         cf_api_module.cache_service = self._cache
         main_module.auth_service = self._auth
@@ -801,6 +845,7 @@ class NativeAdapter:
         middleware_module.auth_service = self._original_middleware_auth
         auth_routes.friends_service = self._original_friends
         auth_routes.account_data_service = self._original_account_data
+        auth_routes.training_sync_service = self._original_training
         cache_module.cache_service = self._original_cache
         cf_api_module.cache_service = self._original_cf_cache
         main_module.auth_service = self._original_main_auth
@@ -816,21 +861,23 @@ class NativeAdapter:
         path: str,
         *,
         payload: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse:
         """Perform one request against the in-process app."""
         handle = _probe_handle(path)
         if handle is None:
-            return self._perform(method, path, payload)
-        return self._perform_with_fault(handle, method, path, payload)
+            return self._perform(method, path, payload, headers)
+        return self._perform_with_fault(handle, method, path, payload, headers)
 
     def _perform(
         self,
         method: str,
         path: str,
         payload: Mapping[str, object] | None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse:
         """Send one request and reduce the answer."""
-        response = self._client.request(method.upper(), path, json=payload)
+        response = self._client.request(method.upper(), path, json=payload, headers=headers)
         return _to_parity_response(
             response.status_code,
             dict(response.headers),
@@ -843,6 +890,7 @@ class NativeAdapter:
         method: str,
         path: str,
         payload: Mapping[str, object] | None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse:
         """Seed an expired row, break the upstream and read the stale answer."""
         kind = _NATIVE_FAULTS[handle]
@@ -867,7 +915,7 @@ class NativeAdapter:
                 cf_api_module.cf_api_service.client = refusing_client
             else:
                 cf_api_module.cf_api_service.pacer = _ExhaustedPacer()
-            return self._perform(method, path, payload)
+            return self._perform(method, path, payload, headers)
         finally:
             cf_api_module.cf_api_service.client = original_client
             cf_api_module.cf_api_service.pacer = original_pacer
@@ -958,17 +1006,19 @@ class WorkerAdapter:
         path: str,
         *,
         payload: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse:
         """Perform one request against the deployed Worker."""
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {
+        request_headers = {
             "Accept": "application/json",
             "User-Agent": _BROWSER_USER_AGENT,
+            **(headers or {}),
         }
         if body is not None:
-            headers["Content-Type"] = "application/json"
+            request_headers["Content-Type"] = "application/json"
         if self._cookie is not None:
-            headers["Cookie"] = self._cookie
+            request_headers["Cookie"] = self._cookie
 
         connection = self._connect()
         try:
@@ -976,7 +1026,7 @@ class WorkerAdapter:
                 method.upper(),
                 f"{self._prefix}{path}",
                 body=body,
-                headers=headers,
+                headers=request_headers,
             )
             answer = connection.getresponse()
             raw = answer.read()

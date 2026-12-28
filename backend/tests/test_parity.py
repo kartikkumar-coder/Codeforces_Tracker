@@ -44,9 +44,10 @@ class TamperedAdapter:
         path: str,
         *,
         payload: Mapping[str, object] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> ParityResponse:
         """Answer like the wrapped adapter, except for the friend list."""
-        response = self._inner.call(method, path, payload=payload)
+        response = self._inner.call(method, path, payload=payload, headers=headers)
         if method == "GET" and path.endswith("/auth/friends"):
             return ParityResponse(
                 status=response.status,
@@ -69,20 +70,20 @@ class TamperedAdapter:
 
 
 def _native_results() -> dict[str, object]:
-    """Run the suite natively. Every scenario runs here, including the two faults."""
+    """Run every scenario natively, including the injected failures and rate limit."""
     with NativeAdapter() as adapter:
         return run_scenarios(adapter, drivable=drivable_ids())
 
 
-def test_the_non_drivable_set_is_exactly_the_two_faults() -> None:
+def test_the_non_drivable_set_is_exactly_the_declared_cases() -> None:
     """The gap between the runtimes can never grow silently."""
     assert_non_drivable_set_is_exact()
 
 
 def test_every_scenario_is_defined() -> None:
     """The suite covers every scenario the platform promises."""
-    assert len(SCENARIOS) == 14
-    assert len({scenario.id for scenario in SCENARIOS}) == 14
+    assert len(SCENARIOS) == 15
+    assert len({scenario.id for scenario in SCENARIOS}) == 15
 
 
 def test_the_native_run_proves_every_scenario() -> None:

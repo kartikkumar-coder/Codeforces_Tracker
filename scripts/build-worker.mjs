@@ -157,10 +157,22 @@ function buildWorkerBundle() {
   }
 }
 
+if (process.argv.includes('--stage') && process.argv.includes('--prepare-only')) {
+  throw new Error('Choose either staging or isolated preparation.');
+}
+
 if (process.argv.includes('--stage')) {
   await stageApplication();
 } else {
+  if (process.argv.includes('--prepare-only')) {
+    const marker = await readFile(path.join(ROOT, '.local-review-stage'), 'utf8').catch(() => '');
+    if (!path.basename(ROOT).startsWith('cf-tracker-local-review-') || marker !== 'local-review-v1') {
+      throw new Error('Preparation without a bundle is restricted to an isolated review directory.');
+    }
+  }
   await vendorPackages();
   await stageApplication();
-  buildWorkerBundle();
+  if (!process.argv.includes('--prepare-only')) {
+    buildWorkerBundle();
+  }
 }
