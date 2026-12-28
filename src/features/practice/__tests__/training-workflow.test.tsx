@@ -4,7 +4,7 @@ import { waitFor } from '@testing-library/react';
 import { Practice } from '@/features/practice/Practice';
 import { createReview } from '@/features/practice/model/reviewScheduler';
 import { learningStorageKey } from '@/features/practice/model/learning';
-import { emptyTrainingState, trainingStorageKey, type TrainingState } from '@/features/practice/model/trainingStore';
+import { emptyTrainingState, localDay, trainingStorageKey, type DailyPlan, type TrainingState } from '@/features/practice/model/trainingStore';
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
 import { readReflectionHandoff, saveReflectionHandoff } from '@/features/solve/model/solveGuidance';
 import { cfApi, type PracticeQueueItem } from '@/shared/api/api';
@@ -156,6 +156,118 @@ describe('training workflow', () => {
     expect(read().plan).toMatchObject({ target: 1700, createdAt: started.createdAt, tasks: started.tasks });
     expect(read().reviewHistory?.events).toHaveLength(1);
     expect(changeTarget).not.toHaveBeenCalled();
+  });
+
+  it('continues a completed plan in its saved topic and level without changing the selected target or checklist', async () => {
+    const savedPlan: DailyPlan = { date: localDay(NOW), createdAt: NOW, topicId: 'implementation', level: 'foundation',
+      target: 1700, effectiveTarget: 800, minutes: 30, done: ['study', 'practice'], tasks: [
+        { id: 'study', kind: 'study', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Study' },
+        { id: 'practice', kind: 'practice', topicId: 'implementation', level: 'foundation', minutes: 20, reason: 'Practice',
+          problem: { contestId: 2100, index: 'A', name: 'Exercise 800', rating: 800 } },
+      ] };
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), plan: savedPlan }));
+    storage.set(learningStorageKey(null, ''), JSON.stringify({ selectedTopic: 'binary-search', read: [], skipped: [], practiced: [] }));
+    const changeTarget = vi.fn();
+    const navigate = vi.fn();
+    window.addEventListener('cf-tracker:solve', navigate);
+    try {
+      render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+      const home = screen.getByRole('region', { name: 'Today’s session is complete' });
+      const link = await within(home).findByRole('link', { name: 'Continue with another problem' });
+      expect(link).toHaveAttribute('href', '/solve/2101/A?topic=implementation&from=home&level=foundation');
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('binary-search');
+      fireEvent.click(link);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ detail: {
+        contestId: 2101, index: 'A', topicId: 'implementation', returnTo: 'home', level: 'foundation',
+      } }));
+      const short = screen.getByRole('region', { name: 'Short practice session' });
+      fireEvent.click(within(short).getByRole('button', { name: 'Start a short session' }));
+      const shortLink = within(short).getByRole('link', { name: '2101A. Exercise 900' });
+      expect(shortLink).toHaveAttribute('href', '/solve/2101/A?topic=implementation&from=home&level=foundation');
+      fireEvent.click(shortLink);
+      expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ detail: {
+        contestId: 2101, index: 'A', topicId: 'implementation', returnTo: 'home', level: 'foundation',
+      } }));
+      expect(read().plan).toEqual(savedPlan);
+      expect(changeTarget).not.toHaveBeenCalled();
+    } finally { window.removeEventListener('cf-tracker:solve', navigate); }
+  });
+
+  it.each([{ submissions: null, historyStale: false }, { submissions: [], historyStale: true }])(
+    'does not suggest another problem with unavailable profile history', async ({ submissions, historyStale }) => {
+      const profileKey = trainingStorageKey(null, 'alpha');
+      const savedPlan: DailyPlan = { date: localDay(NOW), createdAt: NOW, topicId: 'implementation', level: 'foundation',
+        target: 1700, effectiveTarget: 800, minutes: 30, done: ['study'], tasks: [
+          { id: 'study', kind: 'study', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Study' },
+        ] };
+      storage.set(profileKey, JSON.stringify({ ...emptyTrainingState(), plan: savedPlan }));
+      render(<Practice {...props} handle="alpha" submissions={submissions} historyStale={historyStale} selectedTarget={1700} />);
+      const home = screen.getByRole('region', { name: 'Today’s session is complete' });
+      expect(within(home).getByText(/Additional suggestions are unavailable/)).toBeVisible();
+      expect(within(home).queryByRole('link', { name: 'Continue with another problem' })).not.toBeInTheDocument();
+      await screen.findByRole('heading', { name: 'Implementation problem bank' });
+      expect(JSON.parse(storage.get(profileKey)!).plan).toEqual(savedPlan);
+    });
+
+  it('waits for a fresh problem list before suggesting a continuation', async () => {
+    const savedPlan: DailyPlan = { date: localDay(NOW), createdAt: NOW, topicId: 'implementation', level: 'foundation',
+      target: 800, minutes: 30, done: ['study'], tasks: [
+        { id: 'study', kind: 'study', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Study' },
+      ] };
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), plan: savedPlan }));
+    vi.mocked(cfApi.getProblems).mockResolvedValueOnce({ problems, problemStatistics: [], stale: true });
+    render(<Practice {...props} />);
+    const home = screen.getByRole('region', { name: 'Today’s session is complete' });
+    await screen.findByText(/Showing a previously cached problem list/);
+    expect(within(home).getByText(/Additional suggestions are unavailable/)).toBeVisible();
+    expect(within(home).queryByRole('link', { name: 'Continue with another problem' })).not.toBeInTheDocument();
+    const short = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(short).getByRole('button', { name: 'Start a short session' }));
+    expect(within(short).getByText(/Additional suggestions are unavailable/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry problems' }));
+    await within(home).findByRole('link', { name: 'Continue with another problem' });
+    expect(within(short).getByRole('link', { name: '2100A. Exercise 800' })).toBeVisible();
+    expect(read().plan).toEqual(savedPlan);
+  });
+
+  it('keeps the completed checklist available when no additional matching problem exists', async () => {
+    vi.mocked(cfApi.getProblems).mockResolvedValue({ problems: [problems[0]], problemStatistics: [] });
+    const savedPlan: DailyPlan = { date: localDay(NOW), createdAt: NOW, topicId: 'implementation', level: 'foundation',
+      target: 800, minutes: 30, done: ['practice'], tasks: [{ id: 'practice', kind: 'practice', topicId: 'implementation',
+        level: 'foundation', minutes: 20, reason: 'Practice', problem: { contestId: 2100, index: 'A', name: 'Exercise 800', rating: 800 } }] };
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), plan: savedPlan }));
+    storage.set(learningStorageKey(null, ''), JSON.stringify({ selectedTopic: 'binary-search', read: [], skipped: [], practiced: [] }));
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    await screen.findByRole('heading', { name: 'Binary search problem bank' });
+    const home = screen.getByRole('region', { name: 'Today’s session is complete' });
+    expect(within(home).queryByRole('link', { name: 'Continue with another problem' })).not.toBeInTheDocument();
+    expect(within(home).getByRole('button', { name: 'Review today’s plan' })).toBeVisible();
+    const short = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(short).getByRole('button', { name: 'Start a short session' }));
+    expect(within(short).getByText(/No additional matching problem/)).toBeVisible();
+    fireEvent.click(within(home).getByRole('button', { name: 'Open Implementation lesson' }));
+    expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
+    expect(screen.getByRole('heading', { level: 3, name: 'Implementation' })).toHaveFocus();
+    expect(changeTarget).not.toHaveBeenCalled();
+    expect(read().plan).toEqual(savedPlan);
+  });
+
+  it('labels continuation suggestions when only part of the profile history is loaded', async () => {
+    const savedPlan: DailyPlan = { date: localDay(NOW), createdAt: NOW, topicId: 'implementation', level: 'foundation',
+      target: 800, minutes: 30, done: ['study'], tasks: [
+        { id: 'study', kind: 'study', topicId: 'implementation', level: 'foundation', minutes: 10, reason: 'Study' },
+      ] };
+    const profileKey = trainingStorageKey(null, 'alpha');
+    storage.set(profileKey, JSON.stringify({ ...emptyTrainingState(), plan: savedPlan }));
+    render(<Practice {...props} handle="alpha" submissions={[]} canLoadOlder />);
+    const home = screen.getByRole('region', { name: 'Today’s session is complete' });
+    await within(home).findByRole('link', { name: 'Continue with another problem' });
+    expect(within(home).getByText(/Only loaded Codeforces history was checked/)).toBeVisible();
+    const short = screen.getByRole('region', { name: 'Short practice session' });
+    fireEvent.click(within(short).getByRole('button', { name: 'Start a short session' }));
+    expect(within(short).getByText(/Only loaded Codeforces history was checked/)).toBeVisible();
+    expect(JSON.parse(storage.get(profileKey)!).plan).toEqual(savedPlan);
   });
 
   it('does not grade a review whose due cycle changed in another tab', async () => {

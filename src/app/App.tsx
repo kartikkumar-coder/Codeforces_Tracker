@@ -11,7 +11,7 @@ import { isPracticeTopicId } from '@/features/practice/model/topicIds';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
-import { isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, solvePath, type Page, type SolveTarget } from '@/app/navigation';
+import { isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, practiceReturnPath, solveHistoryState, solvePath, type Page, type SolveTarget } from '@/app/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/shared/types';
 import { AppNotice } from '@/app/components/AppNotice';
 import { SubmissionCoverage } from '@/features/analytics/components/SubmissionCoverage';
@@ -150,8 +150,9 @@ function AppContent() {
     setCurrentPage('solve');
     setSolveTarget(target);
     if (window.location.pathname + window.location.search !== path) {
-      if (replace) window.history.replaceState({ page: 'solve', ...target }, '', path);
-      else window.history.pushState({ page: 'solve', ...target }, '', path);
+      const state = solveHistoryState(target, window.location.pathname, window.location.search, replace ? window.history.state : undefined);
+      if (replace) window.history.replaceState(state, '', path);
+      else window.history.pushState(state, '', path);
     }
     document.scrollingElement?.scrollTo?.(0, 0);
   }, []);
@@ -696,20 +697,9 @@ function AppContent() {
               accountId={accountId}
               handle={currentUser?.handle ?? ''}
               onBack={reflection => {
+                const returnPath = practiceReturnPath(solveTarget, window.history.state);
                 navigate('practice');
-                if (!reflection) {
-                  const search = new URLSearchParams();
-                  // A review can cover a different topic from the selected lesson.
-                  // Returning to the plan or review must keep the current selection.
-                  if (!solveTarget.returnTo && isPracticeTopicId(solveTarget.topicId)) {
-                    search.set('topic', solveTarget.topicId);
-                    if (isSolveLevel(solveTarget.level)) search.set('level', solveTarget.level);
-                  }
-                  const sections = { home: 'practice-home-title', plan: 'daily-training-title',
-                    review: 'return-practice-title', queue: 'review-queue-title' };
-                  const section = solveTarget.returnTo ? sections[solveTarget.returnTo] : search.size ? 'practice-topic-problems' : null;
-                  if (section) window.history.replaceState({ page: 'practice' }, '', `/practice${search.size ? '?' + search : ''}#${section}`);
-                }
+                if (!reflection) window.history.replaceState({ page: 'practice' }, '', returnPath);
               }}
               onRefreshSubmissions={handlePostSubmitRefresh}
             />

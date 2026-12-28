@@ -69,6 +69,18 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
                 route.fulfill(json={"success": True, "data": {"problems": [], "problemStatistics": []}})
             else:
                 route.fulfill(json={"success": True, "data": []})
+        elif exercise and path == "/solution-runner.worker.js":
+            # Exercise the result UI without downloading a compiler or running code.
+            route.fulfill(content_type="text/javascript", body="""
+              self.onmessage = event => {
+                self.postMessage({type: 'ready'});
+                for (const test of event.data.cases) self.postMessage({type: 'case', result: {
+                  id: test.id, input: test.input, expected: test.expected, actual: '4\\n',
+                  stderr: '', exitCode: 0, durationMs: 1
+                }});
+                self.postMessage({type: 'complete'});
+              };
+            """)
         elif block_new_scripts and path.endswith(".js") and path not in javascript:
             route.abort()
         else:
@@ -90,6 +102,11 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
     sizes = [len(gzip.compress(response.body(), mtime=0)) for response in javascript.values()]
     initial = len(sizes), sum(sizes)
     if exercise:
+        page.get_by_role("button", name="Run tests").focus()
+        page.keyboard.press("Enter")
+        status = page.get_by_role("status").filter(has_text="0 passed · 1 failed")
+        expect(status).to_contain_text("First differing token 1")
+        expect(status).to_contain_text("Trace the input by hand")
         editor.fill("int main() { return 0; }")
         language = page.locator("#solve-language")
         block_new_scripts = True

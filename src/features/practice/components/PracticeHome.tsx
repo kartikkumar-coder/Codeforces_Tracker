@@ -5,6 +5,7 @@ import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import type { DailyPlan } from '@/features/practice/model/trainingStore';
 import { nextTrainingTask } from '@/features/practice/model/practiceHome';
 import type { MasteryLevel } from '@/features/practice/model/mastery';
+import type { CompletionContinuation } from '@/features/practice/model/returnPractice';
 
 interface Props {
   plan: DailyPlan;
@@ -15,6 +16,9 @@ interface Props {
   canUpgrade?: boolean;
   blockedReason?: string;
   experimentGuidance?: boolean;
+  continuation?: CompletionContinuation | null;
+  continuationUnavailable?: boolean;
+  partialHistory?: boolean;
   onStartLessonOnly?: () => void;
   onStart: () => void;
   onLesson: (topicId: string, level: MasteryLevel) => void;
@@ -27,7 +31,7 @@ function focusTask(id?: string) {
   element?.scrollIntoView?.({ block: 'center' });
 }
 
-export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, experimentGuidance = false, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
+export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, experimentGuidance = false, continuation, continuationUnavailable = false, partialHistory = false, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
   const next = started ? nextTrainingTask(plan, completed) : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfter = useRef<string | null>(null);
@@ -91,6 +95,23 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
     {started && canUpgrade && <div className="space-y-1">
       <p className="text-sm">Matching problems are available. Rebuilding replaces the current checklist.</p>
       <Button type="button" variant="outline" onClick={() => focusTask()}>Review plan options</Button>
+    </div>}
+    {started && !next && continuation && <div className="space-y-1">
+      <p className="text-sm">Another {PRACTICE_TOPICS.find(item => item.id === continuation.topicId)?.title} problem · {continuation.level} · Target {continuation.target.toLocaleString()}.</p>
+      <a href={solvePath(continuation.problem.contestId, continuation.problem.index, continuation.topicId, 'home', continuation.level)}
+        onClick={event => openProblem(event, continuation.problem.contestId, continuation.problem.index, continuation.topicId, continuation.level)}
+        className="inline-flex min-h-11 items-center font-medium text-[rgb(var(--primary))] underline focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
+        Continue with another problem
+      </a>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">{continuation.problem.contestId}{continuation.problem.index}. {continuation.problem.name}</p>
+      {partialHistory && <p className="text-xs text-[rgb(var(--muted-foreground))]">Only loaded Codeforces history was checked. This problem may already be solved.</p>}
+    </div>}
+    {started && !next && !continuation && continuationUnavailable && <p className="text-sm text-[rgb(var(--muted-foreground))]">
+      Additional suggestions are unavailable until problem data and profile history are ready.
+    </p>}
+    {started && !next && !continuation && topic && <div className="space-y-1">
+      <Button type="button" onClick={() => onLesson(plan.topicId, plan.level)}>Open {topic.title} lesson</Button>
+      <p className="text-xs text-[rgb(var(--muted-foreground))]">Opens the saved plan’s topic and level. Your target and checklist stay unchanged.</p>
     </div>}
     {started && !next && <Button type="button" variant="outline" onClick={() => focusTask()}>Review today’s plan</Button>}
     {!started && <button type="button" className="ml-3 min-h-11 text-sm text-[rgb(var(--primary))] underline" onClick={() => onLesson(plan.topicId, plan.level)}>Open lesson</button>}

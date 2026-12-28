@@ -266,11 +266,12 @@ describe('in-site problem solver', () => {
     expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
     await act(async () => {
       progress('old progress');
-      finish([{ id: 'sample-1', label: 'Old result', input: '1', expected: '2', actual: '2',
-        stderr: '', exitCode: 0, durationMs: 1, verdict: 'passed' }]);
+      finish([{ id: 'sample-1', label: 'Old result', input: '1', expected: '2', actual: '3',
+        stderr: '', exitCode: 0, durationMs: 1, verdict: 'failed' }]);
     });
     expect(screen.queryByText('Old result')).not.toBeInTheDocument();
     expect(screen.queryByText('old progress')).not.toBeInTheDocument();
+    expect(screen.queryByText(/First differing token/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'cpp17' } });
     expect(screen.queryByText('Old result')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('solution or tests changed');
@@ -326,6 +327,39 @@ describe('in-site problem solver', () => {
     expect(run.mock.calls[0][0]).toBe('cpp17');
     expect(run.mock.calls[0][1]).toBe('int main() { return 0; }');
     expect(run.mock.calls[0][2]).toEqual([{ id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n' }]);
+  });
+
+  it('announces all verdict counts and guides the learner to the first failed example', async () => {
+    const result = { id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n', actual: '4\n',
+      stderr: '', exitCode: 0, durationMs: 1, verdict: 'failed' } as const;
+    vi.spyOn(runner, 'runLocalTests').mockResolvedValue([
+      result,
+      { ...result, id: 'sample-2', label: 'Sample 2', actual: '3\n', verdict: 'passed' },
+      { ...result, id: 'sample-3', label: 'Sample 3', stderr: 'fixture error', exitCode: 1, verdict: 'error' },
+      { ...result, id: 'custom-1', label: 'Custom 1', expected: '', verdict: 'ran' },
+    ]);
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    const status = await screen.findByText(/1 passed · 1 failed · 1 runtime error · 1 ran without expected output/);
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveTextContent('Review Sample 1 in Tests. First differing token 1');
+    expect(status).toHaveTextContent('Trace the input by hand');
+    expect(screen.getByText('Sample 1', { exact: true }).closest('[aria-live]')).toBeNull();
+    expect(screen.getAllByLabelText('Program output')).toHaveLength(4);
+  });
+
+  it('announces runtime errors and directs the learner to standard error', async () => {
+    vi.spyOn(runner, 'runLocalTests').mockResolvedValue([{
+      id: 'sample-1', label: 'Sample 1', input: '1 2\n', expected: '3\n', actual: '',
+      stderr: 'fixture error', exitCode: 1, durationMs: 1, verdict: 'error',
+    }]);
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
+    const status = await screen.findByText(/0 passed · 1 runtime error/);
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveTextContent('Review Sample 1 in Tests. The program exited with an error. Check standard error');
   });
 
   it('shows a problem-specific message for a missing public statement', async () => {

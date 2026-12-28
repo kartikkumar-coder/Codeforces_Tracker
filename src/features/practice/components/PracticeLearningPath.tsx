@@ -18,6 +18,7 @@ import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard'
 import { UpcomingOpportunityDeadlines } from '@/features/practice/components/UpcomingOpportunityDeadlines';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
+import { completionContinuation } from '@/features/practice/model/returnPractice';
 import { createReview, gradeReview, reviewKey, updateReviewSchedule, type ReviewGrade, type ReviewProblem, type ReviewSource, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
 import { recordReview } from '@/features/practice/model/reviewHistory';
 import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey, type MistakeEntry } from '@/features/practice/model/trainingStore';
@@ -72,7 +73,7 @@ interface PracticeLearningPathProps {
   onRefreshHistory?: () => Promise<boolean>;
   historyStale?: boolean;
   canLoadOlder?: boolean;
-  queued: readonly Pick<CFProblem, 'contestId' | 'index'>[];
+  queued: readonly (Pick<CFProblem, 'contestId' | 'index'> & { solved?: boolean })[];
   onSave: (problem: CFProblem) => void;
   saving: boolean;
 }
@@ -306,7 +307,7 @@ function LearningPath({
   [topic.id, level, planTarget, levelTarget, training.state.minutes, training.state.cards, now, dailySuggestions]);
   const activePlan = training.state.plan?.date === localDay(now) ? training.state.plan : null;
   const plan = activePlan ?? previewPlan;
-  const automatic = activePlan ? plan.tasks.filter(task => {
+  const automatic = useMemo(() => activePlan ? plan.tasks.filter(task => {
     if (task.kind === 'study') return preferences.studied?.includes(studyKey(task.topicId, task.level));
     if (!task.problem) return false;
     const key = reviewKey(task.problem);
@@ -315,8 +316,13 @@ function LearningPath({
     return preferences.practiced.some(record => record.topicId === task.topicId && reviewKey(record) === key)
       || (submissions ?? []).some(submission => submission.verdict === 'OK'
         && reviewKey({ contestId: submission.contestId ?? submission.problem.contestId ?? 0, index: submission.problem.index }) === key);
-  }).map(task => task.id) : [];
-  const completedTasks = activePlan ? [...new Set([...plan.done, ...automatic])] : [];
+  }).map(task => task.id) : [], [activePlan, plan, preferences.studied, preferences.practiced, training.state.cards, submissions]);
+  const completedTasks = useMemo(() => activePlan ? [...new Set([...plan.done, ...automatic])] : [], [activePlan, plan, automatic]);
+  const continuationUnavailable = problemsLoading || problemsFailed || problemsStale || submissionsLoading
+    || (hasProfile && (submissions === null || historyStale));
+  const continuation = useMemo(() => activePlan && !continuationUnavailable
+    ? completionContinuation(activePlan, completedTasks, problems, submissions ?? [], queued, preferences.practiced) : null,
+  [activePlan, continuationUnavailable, completedTasks, problems, submissions, queued, preferences.practiced]);
   const measurementEligible = accountId === null && !handle && !hasProfile;
   const measurement = useFirstSessionMeasurement(measurementEligible, activePlan?.createdAt ?? null,
     !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
@@ -566,6 +572,7 @@ function LearningPath({
         <button type="button" className="min-h-11 text-[rgb(var(--primary))] underline" onClick={retryPreferences}>Retry learning storage</button>
       </div>}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
+        continuation={continuation} continuationUnavailable={continuationUnavailable} partialHistory={hasProfile && canLoadOlder}
         experimentGuidance={experiment.processing && !experiment.paused && !experiment.expired
           && !experiment.session?.revoking && experiment.session?.arm === 'variant'}
         canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}
@@ -577,6 +584,7 @@ function LearningPath({
       <PracticeExperiment experiment={experiment} started={!!activePlan} />
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
+        continuation={continuation} continuationUnavailable={continuationUnavailable} partialHistory={hasProfile && canLoadOlder}
         now={now} canUsePreview={!!activePlan || (!problemsLoading && !problemsFailed && !submissionsLoading)}
         onLesson={openLesson} onGrade={grade} />
       <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>
