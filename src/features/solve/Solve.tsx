@@ -73,6 +73,25 @@ function testCases(samples: readonly { input: string; output: string }[], custom
   return [...sampleCases, ...customCases];
 }
 
+/** Summarize every verdict and point learners to the first case to inspect. */
+function summarizeRun(results: readonly LocalTestResult[]): string {
+  const count = (verdict: LocalTestResult['verdict']) => results.filter(result => result.verdict === verdict).length;
+  const failed = count('failed');
+  const errors = count('error');
+  const outputOnly = count('ran');
+  const counts = [
+    `${count('passed')} passed`,
+    ...(failed ? [`${failed} failed`] : []),
+    ...(errors ? [`${errors} runtime ${errors === 1 ? 'error' : 'errors'}`] : []),
+    ...(outputOnly ? [`${outputOnly} ran without expected output`] : []),
+  ];
+  const issue = results.find(result => result.verdict === 'failed' || result.verdict === 'error');
+  if (!issue) return counts.join(' · ') + '.';
+  const next = issue.verdict === 'failed'
+    ? ' Trace the input by hand and compare the expected and actual output.' : '';
+  return `${counts.join(' · ')}. Review ${issue.label} in Tests. ${describeTestResult(issue)}${next}`;
+}
+
 function isCanceledStatementRequest(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = 'code' in error ? error.code : undefined;
@@ -275,9 +294,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
       }, controller.signal);
       if (abortRunRef.current !== controller) return;
       setResults(runResults);
-      const passed = runResults.filter((result) => result.verdict === 'passed').length;
-      const outputOnly = runResults.filter((result) => result.verdict === 'ran').length;
-      setRunnerMessage(`${passed} passed${outputOnly ? ` · ${outputOnly} ran without expected output` : ''}.`);
+      setRunnerMessage(summarizeRun(runResults));
     } catch (error) {
       if (abortRunRef.current !== controller) return;
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
@@ -507,7 +524,7 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                       </div>
                     </div>
                   ))}
-                  {results.length > 0 && <div aria-live="polite" className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
+                  {results.length > 0 && <div className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
                     {results.map((result) => (
                       <div key={result.id} className={`rounded-xl border border-[rgb(var(--card-border))] p-3 ${result.verdict === 'passed' ? 'motion-feedback' : ''}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">

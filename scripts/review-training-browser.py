@@ -6,6 +6,7 @@ Requires Python Playwright and a Chromium executable. Run after npm run build.
 import argparse
 import json
 import os
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +47,10 @@ def main():
          "type": "PROGRAMMING", "rating": rating, "tags": ["implementation"]}
         for i, rating in enumerate([800, 900, 1000, 1100, 1200, 1400])
     ]
+    problems.append({"contestId": 2199, "index": "A", "name": "Additional foundation fixture",
+                     "type": "PROGRAMMING", "rating": 900, "tags": ["implementation"]})
+    problems.append({"contestId": 2200, "index": "A", "name": "Continuation foundation fixture",
+                     "type": "PROGRAMMING", "rating": 900, "tags": ["implementation"]})
 
     def route_request(route):
         request = route.request
@@ -79,6 +84,14 @@ def main():
                 route.fulfill(json={"success": True, "data": [{"id": 2100, "name": "Fixture Round", "type": "CF",
                     "phase": "FINISHED", "frozen": False, "duration_seconds": 7200, "start_time_seconds": 1000,
                     "relative_time_seconds": 0}]})
+            elif url.path.startswith("/api/general/problems/") and url.path.endswith("/statement"):
+                _, _, _, _, contest, index, _ = url.path.split("/")
+                route.fulfill(json={"success": True, "data": {
+                    "contest_id": int(contest), "index": index, "name": "Continuation fixture",
+                    "statement_html": "<p>Read two integers.</p>",
+                    "samples": [{"input": "1 2\n", "output": "3\n"}],
+                    "source_url": f"https://codeforces.com/problemset/problem/{contest}/{index}",
+                }})
             elif url.path == "/api/general/health":
                 route.fulfill(json={"success": True, "data": {"status": "healthy", "version": "fixture"}})
             else:
@@ -402,6 +415,22 @@ def main():
                 page.get_by_role("button", name="Withdraw from study").click()
                 expect(page.get_by_role("region", name="Optional Practice study")).to_have_count(0)
                 assert study_calls == ["assign", "confusing", "completed", "revoke"], study_calls
+                page.get_by_label("Choose a topic").select_option("binary-search")
+                levels = page.get_by_role("group", name="Study and problem levels")
+                advanced = levels.get_by_role("button", name=re.compile("^Advanced"))
+                advanced.click()
+                expect(advanced).to_have_attribute("aria-pressed", "true")
+                continuation = page.get_by_role("link", name="Continue with another problem")
+                expect(continuation).to_be_visible()
+                assert "from=home" in (continuation.get_attribute("href") or "")
+                continuation.focus()
+                page.keyboard.press("Enter")
+                page.wait_for_url("**/solve/**")
+                page.get_by_role("button", name="Back to Practice").click()
+                expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_focused()
+                expect(page.get_by_label("Choose a topic")).to_have_value("binary-search")
+                expect(page.get_by_role("group", name="Study and problem levels")
+                       .get_by_role("button", name=re.compile("^Advanced"))).to_have_attribute("aria-pressed", "true")
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 context.close()
                 print(f"PASS {study_arm} study consent, keyboard, completion, withdrawal and reduced motion")

@@ -280,6 +280,25 @@ describe('history routing', () => {
       .toBe('/practice?topic=binary-search&level=foundation#practice-topic-problems');
   });
 
+  it('restores the selected lesson after a different plan problem and a solver reload', async () => {
+    window.history.replaceState({ page: 'practice' }, '', '/practice?topic=prefix-sums&level=foundation');
+    const app = renderApp();
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:solve', {
+      detail: { contestId: 1801, index: 'A', topicId: 'binary-search', level: 'advanced', returnTo: 'plan' },
+    })));
+    expect(await screen.findByTestId('solve-page')).toBeInTheDocument();
+    expect(window.location.search).toBe('?topic=binary-search&from=plan&level=advanced');
+    expect(window.history.state.practiceSelection).toEqual({ topicId: 'prefix-sums', level: 'foundation' });
+    app.unmount();
+    renderApp();
+    expect(await screen.findByTestId('solve-page')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash)
+      .toBe('/practice?topic=prefix-sums&level=foundation#daily-training-title');
+  });
+
   it('returns a planned problem to the training checklist', async () => {
     window.history.replaceState({}, '', '/solve/1801/A?topic=binary-search&from=plan');
     restoreSavedHandle();

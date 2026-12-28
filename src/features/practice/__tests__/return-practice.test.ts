@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { lastPracticeActivity, localDayDistance, returnPracticeTask, returnReview } from '@/features/practice/model/returnPractice';
+import { completionContinuation, lastPracticeActivity, localDayDistance, returnPracticeTask, returnReview } from '@/features/practice/model/returnPractice';
 import { createReview, updateReviewSchedule } from '@/features/practice/model/reviewScheduler';
 import { emptyTrainingState, type DailyPlan } from '@/features/practice/model/trainingStore';
-import type { CFSubmission } from '@/shared/types';
+import type { CFProblem, CFSubmission } from '@/shared/types';
 
 const day = 86_400_000;
 const now = new Date(2026, 2, 16, 12).getTime();
@@ -48,5 +48,60 @@ describe('return practice planning', () => {
     expect(returnPracticeTask(plan, plan.done)?.id).toBe('practice');
     expect(returnPracticeTask(plan, ['study', 'practice'])).toBeNull();
     expect(JSON.stringify(plan)).toBe(snapshot);
+  });
+
+  it('excludes all planned and completed problems before ranking another problem for the saved plan', () => {
+    const candidates: CFProblem[] = Array.from({ length: 10 }, (_, index) => ({
+      contestId: index + 1, index: 'A', name: `Exercise ${index + 1}`, type: 'PROGRAMMING', rating: 900, tags: ['implementation'],
+    }));
+    const tasks = candidates.slice(0, 6).map(item => ({ id: `task-${item.contestId}`, kind: 'practice' as const,
+      topicId: 'implementation', level: 'foundation' as const, minutes: 5, reason: 'Practice',
+      problem: { contestId: item.contestId!, index: item.index, name: item.name, rating: item.rating } }));
+    const saved: DailyPlan = { ...plan, effectiveTarget: 900, tasks, done: tasks.map(task => task.id) };
+    const accepted = { contestId: 7, problem: candidates[6], verdict: 'OK' } as CFSubmission;
+    const records = [{ topicId: 'sorting', contestId: 8, index: 'A', name: 'Done', rating: 900 }];
+    const before = JSON.stringify(saved);
+    const pick = completionContinuation(saved, saved.done, [...candidates, { ...candidates[0], contestId: 99, rating: 1200 }], [accepted], [], records);
+    expect(pick).toMatchObject({ topicId: 'implementation', level: 'foundation', target: 900, problem: { contestId: 9, index: 'A' } });
+    expect(completionContinuation(saved, saved.done.slice(1), candidates, [], [], [])).toBeNull();
+    expect(completionContinuation(saved, saved.done, candidates.slice(0, 8), [accepted], [], records)).toBeNull();
+    expect(JSON.stringify(saved)).toBe(before);
+  });
+
+  it('bounds a legacy plan target to its saved level when effectiveTarget is missing', () => {
+    const saved = { ...plan, done: ['study', 'practice'] };
+    const candidates: CFProblem[] = [
+      { contestId: 4, index: 'A', name: 'Foundation', type: 'PROGRAMMING', rating: 900, tags: ['implementation'] },
+      { contestId: 5, index: 'A', name: 'Developing', type: 'PROGRAMMING', rating: 1100, tags: ['implementation'] },
+    ];
+    expect(completionContinuation(saved, saved.done, candidates, [], [], []))
+      .toMatchObject({ topicId: 'implementation', level: 'foundation', target: 900, problem: { contestId: 4 } });
+    expect(saved.target).toBe(1700);
+    expect(saved.effectiveTarget).toBeUndefined();
+  });
+
+  it('ranks fresh continuation problems near the saved target rather than by warm-up order', () => {
+    const saved = { ...plan, effectiveTarget: 900, done: ['study', 'practice'] };
+    const candidates: CFProblem[] = [800, 900].map((rating, index) => ({
+      contestId: index + 10, index: 'A', name: `Problem ${index}`, type: 'PROGRAMMING', rating, tags: ['implementation'],
+    }));
+    expect(completionContinuation(saved, saved.done, candidates, [], [], []))
+      .toMatchObject({ target: 900, problem: { contestId: 11, rating: 900 } });
+  });
+
+  it('resumes saved and attempted work while excluding solves known only to the queue', () => {
+    const saved = { ...plan, effectiveTarget: 900, done: ['study', 'practice'] };
+    const candidates: CFProblem[] = [800, 900, 900, 900].map((rating, index) => ({
+      contestId: index + 10, index: 'A', name: `Problem ${index}`, type: 'PROGRAMMING', rating, tags: ['implementation'],
+    }));
+    const attempted = { contestId: 11, problem: candidates[1], verdict: 'WRONG_ANSWER' } as CFSubmission;
+    const queue = [{ contestId: 10, index: 'A', solved: false }, { contestId: 12, index: 'A', solved: true }];
+    expect(completionContinuation(saved, saved.done, candidates, [attempted], queue, []))
+      .toMatchObject({ problem: { contestId: 10 } });
+    expect(completionContinuation(saved, saved.done, candidates, [attempted], queue.slice(1), []))
+      .toMatchObject({ problem: { contestId: 11 } });
+    expect(completionContinuation(saved, saved.done, candidates.slice(2), [], queue.slice(1), []))
+      .toMatchObject({ problem: { contestId: 13 } });
+    expect(completionContinuation(saved, saved.done, candidates.slice(2, 3), [], queue.slice(1), [])).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { requestedTopic, requestedTopicLevel, updateTopicRequest } from '@/features/practice/model/topicRequest';
+import { parsePracticeSelection, practiceSelectionFromLocation, requestedTopic, requestedTopicLevel, updateTopicRequest } from '@/features/practice/model/topicRequest';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { PRACTICE_TOPIC_IDS } from '@/features/practice/model/topicIds';
 
@@ -15,7 +15,7 @@ describe('public topic practice requests', () => {
     expect(requestedTopic('/settings', '?topic=prefix-sums')).toBeNull();
   });
 
-  it('updates only an existing topic parameter and preserves other URL state', () => {
+  it('records explicit choices on ordinary and linked Practice URLs and preserves other URL state', () => {
     window.history.replaceState({ page: 'practice' }, '', '/practice?topic=prefix-sums&source=lesson#guide');
     try {
       updateTopicRequest('binary-search');
@@ -25,10 +25,24 @@ describe('public topic practice requests', () => {
       updateTopicRequest(null);
       expect(window.location.search).toBe('?source=lesson');
       updateTopicRequest('implementation');
-      expect(window.location.search).toBe('?source=lesson');
+      expect(window.location.search).toBe('?source=lesson&topic=implementation');
+      updateTopicRequest('implementation', 'developing');
+      expect(window.location.search).toBe('?source=lesson&topic=implementation&level=developing');
     } finally {
       window.history.replaceState({}, '', '/');
     }
+  });
+
+  it('validates history selections and ignores malformed or unrelated locations', () => {
+    expect(parsePracticeSelection({ topicId: 'prefix-sums', level: 'advanced' }))
+      .toEqual({ topicId: 'prefix-sums', level: 'advanced' });
+    for (const value of [null, {}, { topicId: 'unknown' }, { topicId: 'prefix-sums', level: '/settings' },
+      { topicId: 'prefix-sums', level: null }]) expect(parsePracticeSelection(value)).toBeNull();
+    expect(practiceSelectionFromLocation('/practice/', '?topic=prefix-sums&level=foundation'))
+      .toEqual({ topicId: 'prefix-sums', level: 'foundation' });
+    expect(practiceSelectionFromLocation('/practice', '?topic=prefix-sums&level=unknown')).toBeNull();
+    expect(practiceSelectionFromLocation('/solve/1/A', '?topic=prefix-sums')).toBeNull();
+    expect(practiceSelectionFromLocation('/practice', '')).toBeNull();
   });
 
   it('accepts only known levels attached to a valid Practice topic', () => {

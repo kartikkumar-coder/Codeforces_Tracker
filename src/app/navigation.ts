@@ -1,4 +1,5 @@
 import { MASTERY_LEVELS, type MasteryLevel } from '@/features/practice/model/mastery';
+import { parsePracticeSelection, practiceSelectionFromLocation } from '@/features/practice/model/topicRequest';
 
 export type Page = 'overview' | 'solving' | 'consistency' | 'practice' | 'problems' | 'solve' | 'contests' | 'heatmap' | 'friends' | 'settings' | 'search' | 'pricing' | 'privacy' | 'support';
 
@@ -8,6 +9,36 @@ export interface SolveTarget {
   topicId?: string;
   level?: MasteryLevel;
   returnTo?: 'home' | 'plan' | 'review' | 'queue';
+}
+
+/** Keep the source selection separate from the problem's own topic and level. */
+export function solveHistoryState(target: SolveTarget, pathname: string, search: string, previousState?: unknown) {
+  const previous = previousState && typeof previousState === 'object' && 'page' in previousState
+    && previousState.page === 'solve' && 'practiceSelection' in previousState
+    ? parsePracticeSelection(previousState.practiceSelection) : null;
+  const selection = practiceSelectionFromLocation(pathname, search) ?? previous;
+  return { page: 'solve' as const, ...target, ...(selection ? { practiceSelection: selection } : {}) };
+}
+
+export function practiceReturnPath(target: SolveTarget, state: unknown): string {
+  const selection = state && typeof state === 'object' && 'page' in state && state.page === 'solve'
+    && 'practiceSelection' in state ? parsePracticeSelection(state.practiceSelection) : null;
+  const search = new URLSearchParams();
+  if (selection) {
+    search.set('topic', selection.topicId);
+    if (selection.level) search.set('level', selection.level);
+  } else if (!target.returnTo) {
+    // A direct solver link has no source history. Use its own validated topic as a fallback.
+    const fallback = parsePracticeSelection({ topicId: target.topicId, level: target.level });
+    if (fallback) {
+      search.set('topic', fallback.topicId);
+      if (fallback.level) search.set('level', fallback.level);
+    }
+  }
+  const sections = { home: 'practice-home-title', plan: 'daily-training-title',
+    review: 'return-practice-title', queue: 'review-queue-title' };
+  const section = target.returnTo ? sections[target.returnTo] : search.size ? 'practice-topic-problems' : null;
+  return `/practice${search.size ? '?' + search : ''}${section ? '#' + section : ''}`;
 }
 
 function validSolveReturn(value: unknown): value is NonNullable<SolveTarget['returnTo']> {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { requestSolveNavigation, solvePath } from '@/app/navigation';
 import { Button } from '@/shared/components/ui/Button';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { lastPracticeActivity, localDayDistance, returnPracticeTask, returnReview, type ReturnReviewOrder } from '@/features/practice/model/returnPractice';
+import { lastPracticeActivity, localDayDistance, returnPracticeTask, returnReview, type CompletionContinuation, type ReturnReviewOrder } from '@/features/practice/model/returnPractice';
 import { reviewKey, type ReviewGrade, type ReviewProblem } from '@/features/practice/model/reviewScheduler';
 import type { MasteryLevel } from '@/features/practice/model/mastery';
 import type { DailyPlan, TrainingState } from '@/features/practice/model/trainingStore';
@@ -16,24 +16,27 @@ interface Props {
   submissions: readonly CFSubmission[] | null;
   now: number;
   canUsePreview: boolean;
+  continuation?: CompletionContinuation | null;
+  continuationUnavailable?: boolean;
+  partialHistory?: boolean;
   onLesson: (topicId: string, level: MasteryLevel) => void;
   onGrade: (key: string, grade: ReviewGrade, revision: number, dueAt: number) => boolean;
 }
 
-function ProblemLink({ problem, topicId }: { problem: ReviewProblem; topicId?: string }) {
+function ProblemLink({ problem, topicId, level, returnTo = 'review' }: { problem: ReviewProblem; topicId?: string; level?: MasteryLevel; returnTo?: 'home' | 'review' }) {
   function open(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    requestSolveNavigation(problem.contestId, problem.index, topicId, 'review');
+    requestSolveNavigation(problem.contestId, problem.index, topicId, returnTo, level);
   }
-  return <a href={solvePath(problem.contestId, problem.index, topicId, 'review')} onClick={open}
+  return <a href={solvePath(problem.contestId, problem.index, topicId, returnTo, level)} onClick={open}
     className="font-medium text-[rgb(var(--primary))] underline underline-offset-4">
     {problem.contestId}{problem.index}. {problem.name}
   </a>;
 }
 
 /** A temporary session view. Only an explicit grade changes the existing schedule. */
-export function ReturnPracticePanel({ training, plan, completed, submissions, now, canUsePreview, onLesson, onGrade }: Props) {
+export function ReturnPracticePanel({ training, plan, completed, submissions, now, canUsePreview, continuation, continuationUnavailable = false, partialHistory = false, onLesson, onGrade }: Props) {
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<ReturnReviewOrder>('oldest');
   const [selection, setSelection] = useState<{ key: string; revision: number; dueAt: number } | null>(null);
@@ -47,6 +50,7 @@ export function ReturnPracticePanel({ training, plan, completed, submissions, no
   const card = selection ? training.cards.find(item => reviewKey(item.problem) === selection.key
     && item.revision === selection.revision && item.dueAt === selection.dueAt && item.pausedAt == null && item.dueAt <= now) : undefined;
   const task = canUsePreview ? returnPracticeTask(plan, completed) : null;
+  const finished = plan.tasks.length > 0 && plan.tasks.every(item => completed.includes(item.id));
   const topic = PRACTICE_TOPICS.find(item => item.id === plan.topicId);
 
   useEffect(() => {
@@ -136,8 +140,14 @@ export function ReturnPracticePanel({ training, plan, completed, submissions, no
       </div>
       <div className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
         <h3 className="font-semibold">3. Try one problem</h3>
-        {task?.problem ? <ProblemLink problem={task.problem} topicId={task.topicId} /> : <p className="text-sm text-[rgb(var(--muted-foreground))]">
-          {canUsePreview ? 'No unfinished problem is available in this plan yet.' : 'Problem suggestions are still unavailable or loading.'}
+        {task?.problem ? <ProblemLink problem={task.problem} topicId={task.topicId} /> : finished && continuation ? <>
+          <p className="text-sm">Another suggestion · {continuation.level} · Target {continuation.target.toLocaleString()}</p>
+          <ProblemLink problem={continuation.problem} topicId={continuation.topicId} level={continuation.level} returnTo="home" />
+          {partialHistory && <p className="text-xs text-[rgb(var(--muted-foreground))]">Only loaded Codeforces history was checked. This problem may already be solved.</p>}
+        </> : <p className="text-sm text-[rgb(var(--muted-foreground))]">
+          {finished && continuationUnavailable ? 'Additional suggestions are unavailable until problem data and profile history are ready.'
+            : finished ? 'No additional matching problem is available for this plan’s topic and level.'
+              : canUsePreview ? 'No unfinished problem is available in this plan yet.' : 'Problem suggestions are still unavailable or loading.'}
         </p>}
       </div>
       <Button type="button" variant="outline" onClick={close}>Finish short session</Button>

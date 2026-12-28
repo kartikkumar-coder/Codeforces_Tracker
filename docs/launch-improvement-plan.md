@@ -185,3 +185,29 @@ should check their conversation list before starting another message.
   static closure from 552,939 to 549,092 bytes, or 168,346 to 167,244 bytes
   gzipped. No chunk exceeded the 500 kB warning threshold. The Vite callback
   timing notice remains present.
+
+## Practice continuation and solver feedback
+
+After completing a daily plan, learners can continue with an additional problem
+at the saved topic and level. The suggestion excludes planned and known solved
+problems, favors saved or attempted work, and respects the saved target. It does
+not change the checklist or target. Incomplete profile history is disclosed.
+Stale problem data and unavailable profile history suppress the suggestion.
+Returning from Solve restores the learner's selected topic and level, including
+when the problem belongs to a different topic. Local test results summarize
+failures and point to the first case to inspect.
+
+### Verification
+
+- Type checking, architecture, lint, build, operations, runner and public topic
+  checks passed. The frontend suite passed 906 tests in 121 files with 82.09%
+  statement, 78.24% branch, 79.76% function and 85.67% line coverage.
+- Ten controlled browser suites passed. The 60 public accessibility scans and
+  eight signed-in support scans reported zero violations. Desktop and mobile
+  fixtures exercised keyboard access, reduced motion and navigation recovery.
+- Oxlint retained the same 10 warnings as the previous release. The entry grew
+  from 397,548 to 399,155 bytes. The initial static closure grew from 549,092 to
+  550,699 bytes, or 167,244 to 167,735 bytes gzipped. No chunk crossed the 500 kB
+  warning threshold. The existing Vite timing notice remains.
+- This change has no backend or schema modifications. The preceding release
+  passed 525 backend tests with one skipped and 13 isolated Worker parity cases.
