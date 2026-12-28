@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { cfApi } from '@/shared/api/api';
 import { solvePath } from '@/app/navigation';
@@ -6,6 +6,7 @@ import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { contestStorageKey } from '@/features/practice/model/contestTraining';
 import { useContestStore } from '@/features/practice/model/useContestStore';
 import { weeklyDashboard } from '@/features/practice/model/weeklyDashboard';
+import { focusPracticeSection, revealSection } from '@/features/practice/components/revealPracticeSection';
 import type { GoalSettings } from '@/features/practice/model/learningGoal';
 import type { HistoryQuality } from '@/features/practice/model/progressInsights';
 import type { TrainingState } from '@/features/practice/model/trainingStore';
@@ -25,19 +26,6 @@ const date = (time: number) => new Date(time).toLocaleDateString(undefined, { mo
 const dateTime = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const link = 'font-medium text-[rgb(var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]';
 
-function revealSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const target = document.getElementById(id);
-  if (!target) return;
-  event.preventDefault();
-  for (let parent = target.parentElement; parent; parent = parent.parentElement) {
-    if (parent instanceof HTMLDetailsElement) parent.open = true;
-  }
-  target.tabIndex = -1;
-  window.history.pushState(window.history.state, '', '#' + id);
-  target.focus();
-}
-
 /** Profile changes remount the local contest reader before showing any data. */
 export function WeeklyDashboard(props: Props) {
   return <Dashboard key={contestStorageKey(props.accountId, props.handle)} {...props} />;
@@ -52,7 +40,10 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     const onVisible = () => { if (!document.hidden) setNow(Date.now()); };
-    const focus = () => { if (window.location.hash === '#weekly-dashboard') heading.current?.focus(); };
+    const focus = () => {
+      if (window.location.hash === '#weekly-dashboard') heading.current?.focus();
+      else if (window.location.hash === '#opportunity-planner-title') focusPracticeSection('opportunity-planner-title');
+    };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('hashchange', focus);
     focus();

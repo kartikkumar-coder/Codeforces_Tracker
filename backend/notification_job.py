@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timezone
 
 from backend.services import cf_api_service
+from backend.services.auth_retention import prune_auth_limits
 from backend.services.notification_email import email_configured, send_email
 from backend.services.product_feedback import FeedbackService
 from backend.services.first_session import FirstSessionService
@@ -27,7 +28,7 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
     service = notification_service
     if prefs.new_features:
         for key, title, body, href in FEATURES:
-            await service.create_event(user_id, "feature:" + key, "new_features", title, body, href)
+            await service.create_feature_event(user_id, "feature:" + key, title, body, href)
     if prefs.practice_reminder:
         reminder_key = practice_reminder_key(now, prefs.time_zone, prefs.practice_hour, prefs.quiet_start, prefs.quiet_end)
         if reminder_key:
@@ -41,10 +42,10 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
             for change in changes:
                 if 0 <= now - change.ratingUpdateTimeSeconds <= 48 * 3600:
                     delta = change.newRating - change.oldRating
-                    await service.create_event(
+                    await service.create_activity_event(
                         user_id, f"rating:{prefs.handle.lower()}:{change.contestId}", "rating_change",
                         f"Rating {delta:+d} after {change.contestName}",
-                        f"Your rating is now {change.newRating}.", "/contests",
+                        f"Your rating is now {change.newRating}.", "/contests", prefs,
                     )
         except Exception:
             logger.warning("Rating notification check failed", exc_info=True)
@@ -65,20 +66,20 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
     today_start = date.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     if streak_due and any(today_start - 86400 <= s.creationTimeSeconds < today_start for s in accepted):
         if not any(today_start <= s.creationTimeSeconds <= now for s in accepted):
-            await service.create_event(
+            await service.create_activity_event(
                 user_id, "streak:" + date.date().isoformat(), "streak_reminder",
                 "Keep your streak going", "Solve a problem today to continue your activity streak.",
-                "/practice",
+                "/practice", prefs,
             )
     if weekly_due:
         recent = [s for s in submissions if now - 7 * 86400 <= s.creationTimeSeconds <= now]
         solved = {(s.contestId, str(s.problem.get("index", ""))) for s in recent if s.verdict == "OK"}
-        await service.create_event(
+        await service.create_activity_event(
             user_id, weekly_key, "weekly_summary",
             "Your weekly activity summary",
             f"{len(recent)} submissions and {len(solved)} distinct accepted problems "
             "in the last 7 days (up to 1,000 recent submissions).",
-            "/overview", email=prefs.weekly_email and await service.email_verified(user_id),
+            "/overview", prefs, email=prefs.weekly_email,
         )
 
 
@@ -123,7 +124,9 @@ async def deliver_email() -> None:
         # Claim before sending so overlapping scheduled invocations cannot duplicate work.
         claim = await db.execute(
             """UPDATE notifications SET email_attempts=?, next_attempt_at=?
-               WHERE id=? AND email_state='pending' AND email_attempts=? AND next_attempt_at<=?""",
+               WHERE id=? AND email_state='pending' AND email_attempts=? AND next_attempt_at<=?
+                 AND EXISTS (SELECT 1 FROM notification_preferences p WHERE p.user_id=notifications.user_id
+                   AND p.weekly_email=1 AND p.weekly_summary=1 AND p.email_verified_at IS NOT NULL)""",
             (attempts, now + 300, event_id, attempts - 1, now),
         )
         if not claim.rowcount:
@@ -134,7 +137,7 @@ async def deliver_email() -> None:
             logger.warning("Notification email delivery failed", exc_info=True)
             await db.execute(
                 """UPDATE notifications SET email_state=?, next_attempt_at=?
-                   WHERE id=? AND email_attempts=?""",
+                   WHERE id=? AND email_attempts=? AND email_state='pending'""",
                 ("failed" if attempts >= 5 else "pending",
                  now + min(3600, 60 * 2 ** attempts), event_id, attempts),
             )
@@ -147,6 +150,10 @@ async def deliver_email() -> None:
 
 async def run_notifications() -> None:
     """Scan a bounded page each quarter hour, rotating fairly through accounts."""
+    try:
+        await prune_auth_limits(notification_service.database, int(now_seconds()))
+    except Exception:
+        logger.warning("Authentication throttle retention cleanup failed")
     try:
         await FeedbackService(notification_service.database).prune(int(now_seconds()))
     except Exception:

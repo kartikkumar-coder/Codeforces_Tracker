@@ -15,6 +15,7 @@ import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSe
 import { PracticeExperiment } from '@/features/practice/components/PracticeExperiment';
 import { usePracticeExperiment } from '@/features/practice/model/usePracticeExperiment';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
+import { UpcomingOpportunityDeadlines } from '@/features/practice/components/UpcomingOpportunityDeadlines';
 import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { createReview, gradeReview, reviewKey, updateReviewSchedule, type ReviewGrade, type ReviewProblem, type ReviewSource, type ReviewScheduleAction } from '@/features/practice/model/reviewScheduler';
@@ -42,7 +43,7 @@ import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, study
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
-  chooseNextTopic, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, matchesTopic, mergeLearningPreferences,
+  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, learningStorageKey, mergeLearningPreferences,
   readLearningPreferences, topicTarget,
   type TopicProgress,
 } from '@/features/practice/model/learning';
@@ -228,7 +229,9 @@ function LearningPath({
   const [trainingFeedback, setTrainingFeedback] = useState('');
   const [practiceFeedback, setPracticeFeedback] = useState<{ source: 'recommendation' | 'bank'; message: string } | null>(null);
   const [trainingImported, setTrainingImported] = useState(false);
-  const focusLesson = useRef(Boolean(initialTopic));
+  const initialPracticeRequest = Boolean(initialTopic && window.location.hash === '#practice-topic-problems');
+  const focusPractice = useRef(initialPracticeRequest);
+  const focusLesson = useRef(Boolean(initialTopic && !window.location.hash));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(null);
@@ -241,13 +244,8 @@ function LearningPath({
     getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
   const availableTopicIds = useMemo(() => {
     if (problemsLoading || problemsFailed) return undefined;
-    const solved = new Set((submissions ?? []).filter(s => s.verdict === 'OK')
-      .map(s => reviewKey({ contestId: s.contestId ?? s.problem.contestId ?? 0, index: s.problem.index })).filter(Boolean));
-    return new Set(PRACTICE_TOPICS.filter(topic => problems.some(problem => problem.rating !== undefined
-      && problem.type === 'PROGRAMMING' && !solved.has(reviewKey({ contestId: problem.contestId ?? 0, index: problem.index }))
-      && problem.rating >= topic.minimumRating && masteryBand(topic, problem.rating) === masteries.get(topic.id)?.nextLevel
-      && matchesTopic(problem, topic))).map(topic => topic.id));
-  }, [problems, problemsLoading, problemsFailed, masteries, submissions]);
+    return getAvailableTopicIds(problems, submissions ?? [], preferences.practiced, masteries);
+  }, [problems, problemsLoading, problemsFailed, masteries, submissions, preferences.practiced]);
   const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget)
     .map(item => ({ ...item, complete: masteries.get(item.topic.id)?.completedLevels === 4 })),
   [submissions, target, preferences.practiced, customTarget, masteries]);
@@ -280,9 +278,9 @@ function LearningPath({
     () => getLearningProblems(topic, levelTarget, levelProblems, submissions ?? [], queued, preferences.practiced, true),
     [topic, levelTarget, levelProblems, submissions, queued, preferences.practiced]
   );
-  const previewPlan = useMemo(() => buildDailyPlan({ topicId: topic.id, level, target: planTarget, minutes: training.state.minutes,
+  const previewPlan = useMemo(() => buildDailyPlan({ topicId: topic.id, level, target: planTarget, suggestionTarget: levelTarget, minutes: training.state.minutes,
     now, suggestions: dailySuggestions, cards: training.state.cards }),
-  [topic.id, level, planTarget, training.state.minutes, training.state.cards, now, dailySuggestions]);
+  [topic.id, level, planTarget, levelTarget, training.state.minutes, training.state.cards, now, dailySuggestions]);
   const activePlan = training.state.plan?.date === localDay(now) ? training.state.plan : null;
   const plan = activePlan ?? previewPlan;
   const automatic = activePlan ? plan.tasks.filter(task => {
@@ -304,7 +302,8 @@ function LearningPath({
   const canStartFull = !problemsLoading && !problemsFailed && !submissionsLoading && dailySuggestions.length > 0;
   const lessonOnlyAvailable = !activePlan && !problemsLoading && !submissionsLoading && (problemsFailed || !dailySuggestions.length);
   const canUpgrade = !!activePlan && canStartFull && !activePlan.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
-  const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget || plan.minutes !== training.state.minutes);
+  const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget
+    || (plan.effectiveTarget ?? masteryTarget(topic, plan.level, plan.target)) !== levelTarget || plan.minutes !== training.state.minutes);
   const guestTraining = useMemo(() => hasProfile ? readTrainingState(trainingStorageKey(null, '')) : null, [hasProfile]);
   const hasGuestTraining = !!guestTraining && (guestTraining.state.cards.length > 0 || guestTraining.state.journal.length > 0
     || !!guestTraining.state.reviewHistory);
@@ -324,7 +323,11 @@ function LearningPath({
     writeJournalDraft(trainingKey, draft ? { entry: draft, baseline: draftBaseline.current } : null);
   }, [trainingKey, draft]);
   useEffect(() => {
-    if (focusLesson.current) {
+    if (focusPractice.current) {
+      focusPractice.current = false;
+      practiceHeading.current?.focus();
+      practiceHeading.current?.scrollIntoView?.({ block: 'start' });
+    } else if (focusLesson.current) {
       focusLesson.current = false;
       lessonHeading.current?.focus();
       lessonHeading.current?.scrollIntoView?.({ block: 'start' });
@@ -462,7 +465,7 @@ function LearningPath({
     const saved = training.update(current => {
       const currentPlan = current.plan?.date === localDay(time) ? current.plan : null;
       if ((currentPlan?.createdAt ?? null) !== (activePlan?.createdAt ?? null)) return current;
-      const next = buildDailyPlan({ topicId: topic.id, level, target: planTarget,
+      const next = buildDailyPlan({ topicId: topic.id, level, target: planTarget, suggestionTarget: levelTarget,
         minutes: current.minutes, now: time, suggestions: lessonOnly ? [] : dailySuggestions, cards: lessonOnly ? [] : current.cards });
       hasPractice = next.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
       return { ...current, plan: next };
@@ -530,6 +533,7 @@ function LearningPath({
         blockedReason={lessonOnlyAvailable ? problemsFailed
           ? 'Problem recommendations are unavailable. Retry problems or study the lesson now.'
           : 'No matching problems are available for this level. You can study the lesson now.' : undefined} />
+      <UpcomingOpportunityDeadlines accountId={accountId} handle={handle} now={now} />
       <PracticeExperiment experiment={experiment} started={!!activePlan} />
       {measurementEligible && <FirstSessionMeasurement measurement={measurement} started={!!activePlan} />}
       <ReturnPracticePanel training={training.state} plan={plan} completed={completedTasks} submissions={submissions}
@@ -723,7 +727,7 @@ function LearningPath({
           <div>
             <h3 ref={practiceHeading} tabIndex={-1} id="practice-topic-problems" className="text-xl font-semibold text-[rgb(var(--foreground))]">Practice this topic</h3>
             <p className="mt-1 text-sm text-[rgb(var(--muted-foreground))]">
-              {MASTERY_LEVELS.find(item => item.id === level)?.label} practice · {mastery.bands[level]} distinct problems completed in this level.
+              {topic.title} · {MASTERY_LEVELS.find(item => item.id === level)?.label} practice · {mastery.bands[level]} distinct problems completed in this level.
             </p>
           </div>
         </div>

@@ -241,7 +241,7 @@ describe('Practice page', () => {
     if (!recommendation) throw new Error('Expected a recommendation row for the second problem');
     fireEvent.click(within(recommendation).getByRole('button', { name: 'Save to practice' }));
     await waitFor(() => {
-      expect(add).toHaveBeenCalledWith('tourist', {
+      expect(add).toHaveBeenCalledWith('tourist', 'account-1', {
         contestId: 2001,
         index: 'B',
         name: 'Hard problem',

@@ -98,12 +98,15 @@ class Plan(StrictModel):
     topicId: Topic
     level: Level
     target: Annotated[float, Field(ge=0, le=10000)]
+    effectiveTarget: Annotated[int, Field(ge=800, le=10000)] | None = None
     minutes: Minutes
     tasks: Annotated[list[Task], Field(max_length=100)]
     done: Annotated[list[Text100], Field(max_length=100)]
 
     @model_validator(mode="after")
     def check_tasks(self) -> Self:
+        if "effectiveTarget" in self.model_fields_set and self.effectiveTarget is None:
+            raise ValueError("effective target must be omitted when unavailable")
         ids = {task.id for task in self.tasks}
         if len(ids) != len(self.tasks) or any(item not in ids for item in self.done):
             raise ValueError("invalid task references")
@@ -242,7 +245,9 @@ class TrainingSyncService:
         raw = None
         if state is not None:
             TrainingDocument.model_validate(state)
+            plan = state["training"]["plan"]
             if expected_revision > 0 and ("goal" not in state or "reviewHistory" not in state["training"]
+                                          or (plan is not None and "effectiveTarget" not in plan)
                                           or any("pausedAt" not in card for card in state["training"]["cards"])):
                 # Older clients omit newer fields. Preserve them at the matching
                 # revision; the SQL comparison guards races with other writers.
@@ -251,6 +256,14 @@ class TrainingSyncService:
                     if "goal" not in state and "goal" in previous.state:
                         state = {**state, "goal": previous.state["goal"]}
                     prior_training = previous.state["training"]
+                    prior_plan = prior_training["plan"]
+                    # An older client may update checklist marks without knowing
+                    # the effective target. Preserve it only for the same plan.
+                    if (plan is not None and "effectiveTarget" not in plan and prior_plan is not None
+                            and "effectiveTarget" in prior_plan and all(plan.get(key) == prior_plan.get(key)
+                            for key in ("date", "createdAt", "topicId", "level", "target"))):
+                        state = {**state, "training": {**state["training"],
+                                 "plan": {**plan, "effectiveTarget": prior_plan["effectiveTarget"]}}}
                     if "reviewHistory" not in state["training"] and "reviewHistory" in prior_training:
                         state = {**state, "training": {**state["training"], "reviewHistory": prior_training["reviewHistory"]}}
                     # Legacy clients omit pause state. Preserve it for retained cards.

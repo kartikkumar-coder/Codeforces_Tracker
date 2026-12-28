@@ -58,7 +58,7 @@ describe('public curriculum', () => {
     expect(screen.getAllByRole('link', { name: /Answer repeated range sum queries/ })[0]).toHaveAttribute('href', '/topics/prefix-sums/');
     view.rerender(<PublicTopicSite pathname="/topics/prefix-sums/" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Prefix sums' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Practice Prefix sums' })).toHaveAttribute('href', '/practice?topic=prefix-sums');
+    expect(screen.getByRole('link', { name: 'Practice Prefix sums' })).toHaveAttribute('href', '/practice?topic=prefix-sums#practice-topic-problems');
     const hint = screen.getByText('Show a hint');
     fireEvent.click(hint);
     expect(hint.closest('details')).toHaveAttribute('open');

@@ -269,20 +269,23 @@ def _session_protected_read(adapter: ParityAdapter) -> Mapping[str, object]:
 
 def _per_account_friend_isolation(adapter: ParityAdapter) -> Mapping[str, object]:
     """One account's friend list never leaks into another account's list."""
-    email_a, _, _ = _register(adapter, "friend-a")
+    email_a, account_a, _ = _register(adapter, "friend-a")
+    headers_a = {"X-Account-Id": account_a}
     added_a = adapter.call(
         "POST",
         "/api/auth/friends",
         payload={"friend_handle": "Petr"},
+        headers=headers_a,
     )
     assert added_a.status == 201, f"adding the first friend answered {added_a.status}"
-    first_list = adapter.call("GET", "/api/auth/friends")
+    first_list = adapter.call("GET", "/api/auth/friends", headers=headers_a)
     assert first_list.status == 200, f"reading the first list answered {first_list.status}"
     handles_a = _friend_handles(first_list)
     assert handles_a == ["Petr"], f"the first account holds {handles_a}"
 
-    _register(adapter, "friend-b")
-    second_list = adapter.call("GET", "/api/auth/friends")
+    _, account_b, _ = _register(adapter, "friend-b")
+    headers_b = {"X-Account-Id": account_b}
+    second_list = adapter.call("GET", "/api/auth/friends", headers=headers_b)
     assert second_list.status == 200, f"reading the second list answered {second_list.status}"
     handles_b = _friend_handles(second_list)
     assert handles_b == [], f"the second account holds {handles_b}"
@@ -290,14 +293,15 @@ def _per_account_friend_isolation(adapter: ParityAdapter) -> Mapping[str, object
         "POST",
         "/api/auth/friends",
         payload={"friend_handle": "jiangly"},
+        headers=headers_b,
     )
     assert added_b.status == 201, f"adding the second friend answered {added_b.status}"
-    second_list = adapter.call("GET", "/api/auth/friends")
+    second_list = adapter.call("GET", "/api/auth/friends", headers=headers_b)
     handles_b = _friend_handles(second_list)
     assert handles_b == ["jiangly"], f"the second account holds {handles_b}"
 
     adapter.signed_in(email_a, _PASSWORD)
-    first_list = adapter.call("GET", "/api/auth/friends")
+    first_list = adapter.call("GET", "/api/auth/friends", headers=headers_a)
     handles_a = _friend_handles(first_list)
     assert handles_a == ["Petr"], f"the first account holds {handles_a}"
     return {
@@ -310,20 +314,22 @@ def _per_account_friend_isolation(adapter: ParityAdapter) -> Mapping[str, object
 
 def _saved_handle_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     """A saved handle is listed, removed and gone from the list."""
-    _register(adapter, "saved-handle")
+    _, account, _ = _register(adapter, "saved-handle")
+    headers = {"X-Account-Id": account}
     added = adapter.call(
         "POST",
         "/api/auth/saved-handles",
         payload={"handle": "Petr"},
+        headers=headers,
     )
     assert added.status == 200, f"saving the handle answered {added.status}"
-    listed = adapter.call("GET", "/api/auth/saved-handles")
+    listed = adapter.call("GET", "/api/auth/saved-handles", headers=headers)
     assert listed.status == 200, f"reading the handles answered {listed.status}"
     handles = _saved_handles(listed)
     assert handles == ["Petr"], f"the account keeps {handles}"
-    removed = adapter.call("DELETE", "/api/auth/saved-handles/Petr")
+    removed = adapter.call("DELETE", "/api/auth/saved-handles/Petr", headers=headers)
     assert removed.status == 200, f"removing the handle answered {removed.status}"
-    listed_again = adapter.call("GET", "/api/auth/saved-handles")
+    listed_again = adapter.call("GET", "/api/auth/saved-handles", headers=headers)
     assert listed_again.status == 200
     handles_again = _saved_handles(listed_again)
     assert handles_again == [], f"the account keeps {handles_again}"
@@ -337,25 +343,27 @@ def _saved_handle_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
 
 def _practice_queue_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     """Practice data remains isolated and weekly progress survives removal."""
-    email, _, _ = _register(adapter, "practice")
+    email, account, _ = _register(adapter, "practice")
+    owner = {"X-Practice-Account": account}
     now = int(time.time() * 1000)
     item = {"contestId": 2001, "index": "C", "name": "Practice problem", "solved": False, "savedAt": now}
-    saved = adapter.call("POST", "/api/auth/practice/tourist", payload=item)
+    saved = adapter.call("POST", "/api/auth/practice/tourist", payload=item, headers=owner)
     assert saved.status == 200, f"saving practice answered {saved.status}"
     saved_items = _mapping(_mapping(saved.body).get("data")).get("items")
     assert isinstance(saved_items, list) and len(saved_items) == 1
-    solved = adapter.call("PUT", "/api/auth/practice/tourist/solved", payload={**item, "solved": True, "solvedAt": now})
+    solved = adapter.call("PUT", "/api/auth/practice/tourist/solved", payload={**item, "solved": True, "solvedAt": now}, headers=owner)
     assert solved.status == 200, f"marking solved answered {solved.status}"
-    _register(adapter, "practice-other")
-    isolated = adapter.call("GET", "/api/auth/practice/tourist")
+    _, other_account, _ = _register(adapter, "practice-other")
+    assert adapter.call("GET", "/api/auth/practice/tourist", headers=owner).status == 412
+    isolated = adapter.call("GET", "/api/auth/practice/tourist", headers={"X-Practice-Account": other_account})
     assert _mapping(_mapping(isolated.body).get("data")).get("items") == []
     adapter.signed_in(email, _PASSWORD)
-    restored = adapter.call("GET", "/api/auth/practice/TOURIST")
+    restored = adapter.call("GET", "/api/auth/practice/TOURIST", headers=owner)
     entries = _mapping(_mapping(restored.body).get("data")).get("items")
     assert isinstance(entries, list) and len(entries) == 1 and _mapping(entries[0]).get("solved") is True
-    removed = adapter.call("DELETE", "/api/auth/practice/tourist/2001/C")
+    removed = adapter.call("DELETE", "/api/auth/practice/tourist/2001/C", headers=owner)
     assert removed.status == 200 and _mapping(_mapping(removed.body).get("data")).get("items") == []
-    progress = adapter.call("GET", "/api/auth/practice/tourist/progress")
+    progress = adapter.call("GET", "/api/auth/practice/tourist/progress", headers=owner)
     assert progress.status == 200 and _mapping(_mapping(progress.body).get("data")) == {"saved": 1, "solved": 1}
     return {"saved": True, "solved": True, "isolated": True, "removed": True, "progress_retained": True}
 
@@ -397,7 +405,8 @@ def _training_snapshot_round_trip(adapter: ParityAdapter) -> Mapping[str, object
 
 def _appearance_preference_round_trip(adapter: ParityAdapter) -> Mapping[str, object]:
     """The four appearance values survive a write and a read."""
-    _register(adapter, "preferences")
+    _, account, _ = _register(adapter, "preferences")
+    headers = {"X-Account-Id": account}
     written = adapter.call(
         "PUT",
         "/api/auth/preferences",
@@ -409,9 +418,10 @@ def _appearance_preference_round_trip(adapter: ParityAdapter) -> Mapping[str, ob
                 "motion": "subtle",
             }
         },
+        headers=headers,
     )
     assert written.status == 200, f"writing the preferences answered {written.status}"
-    read = adapter.call("GET", "/api/auth/preferences")
+    read = adapter.call("GET", "/api/auth/preferences", headers=headers)
     assert read.status == 200, f"reading the preferences answered {read.status}"
     preferences = _preferences(read)
     assert preferences == {

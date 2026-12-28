@@ -4,6 +4,7 @@
   "guardrailMetric": "Assigned visitors reporting a blocking problem",
   "startsAt": "2027-01-01T00:00:00Z",
   "endsAt": "2027-01-15T00:00:00Z",
+  "followUpSeconds": 14400,
   "minimumPerArm": 1000,
   "minimumImprovementBps": 100,
   "maximumGuardrailIncreaseBps": 100

@@ -67,33 +67,84 @@ export interface AppearanceSync {
 
 export function createAppearanceSync(bridge: AppearanceSyncBridge): AppearanceSync {
   let serverState: SyncedAppearance | null = null;
+  let accountId: string | null = null;
+  let generation = 0;
+  let pulling = false;
+  let editedDuringPull = false;
+  let applying = false;
+  const writes = new Map<string, Promise<void>>();
 
-  async function pull(): Promise<void> {
+  function isCurrent(id: string, version: number): boolean {
+    const state = useAccountStore.getState();
+    return generation === version && accountId === id
+      && state.status === 'authenticated' && state.account?.id === id;
+  }
+
+  async function pull(preserveLocal = false): Promise<void> {
+    reset();
+    editedDuringPull = preserveLocal;
+    const account = useAccountStore.getState();
+    const id = account.status === 'authenticated' ? account.account?.id : null;
+    if (!id) return;
+    accountId = id;
+    const version = generation;
+    pulling = true;
     try {
-      const response = await cfApi.getPreferences();
+      // A previous visit to this account may still have a write in flight.
+      const pending = writes.get(id);
+      if (pending) await pending;
+      if (!isCurrent(id, version)) return;
+      const response = await cfApi.getPreferences(id);
+      if (!isCurrent(id, version)) return;
       const loaded = fromWire(response.preferences);
       serverState = loaded;
-      bridge.applyState(loaded);
+      pulling = false;
+      if (editedDuringPull) {
+        await push();
+      } else {
+        applying = true;
+        try { bridge.applyState(loaded); } finally { applying = false; }
+      }
     } catch {
       // A failed read must never break the UI: the local state stays as it is.
+    } finally {
+      if (isCurrent(id, version)) pulling = false;
     }
   }
 
   async function push(): Promise<void> {
-    if (serverState === null) return;
-    const next = bridge.getState();
-    if (sameState(next, serverState)) return;
-    try {
-      await cfApi.savePreferences(toWire(next));
-      serverState = next;
-    } catch {
-      // A failed write must never break the UI. The next change retries,
-      // because serverState still holds the last state the server confirmed.
+    const id = accountId;
+    const version = generation;
+    if (!id || applying || !isCurrent(id, version)) return;
+    if (pulling) { editedDuringPull = true; return; }
+    if (serverState === null) {
+      // A previous pull may have failed. Retry before writing, while keeping
+      // the local edit that triggered this push.
+      await pull(true);
+      return;
     }
+    const previous = writes.get(id) ?? Promise.resolve();
+    const write = previous.then(async () => {
+      if (!isCurrent(id, version) || serverState === null) return;
+      const next = bridge.getState();
+      if (sameState(next, serverState)) return;
+      try {
+        await cfApi.savePreferences(id, toWire(next));
+        if (isCurrent(id, version)) serverState = next;
+      } catch {
+        // Keep the last confirmed state so a later change can retry.
+      }
+    });
+    writes.set(id, write);
+    try { await write; } finally { if (writes.get(id) === write) writes.delete(id); }
   }
 
   function reset(): void {
+    generation += 1;
+    accountId = null;
     serverState = null;
+    pulling = false;
+    editedDuringPull = false;
   }
 
   return { pull, push, reset };
@@ -108,8 +159,9 @@ export function createAppearanceSync(bridge: AppearanceSyncBridge): AppearanceSy
  */
 export function startAppearanceSync(sync: AppearanceSync): () => void {
   const unsubscribe = useAccountStore.subscribe((state, previous) => {
-    if (state.status === 'authenticated' && previous.status !== 'authenticated') {
-      void sync.pull();
+    if (state.status !== previous.status || state.account?.id !== previous.account?.id) {
+      sync.reset();
+      if (state.status === 'authenticated' && state.account) void sync.pull();
     }
   });
   if (useAccountStore.getState().status === 'authenticated') {

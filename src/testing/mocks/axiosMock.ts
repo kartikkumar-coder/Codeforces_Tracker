@@ -113,6 +113,7 @@ export function createAxiosMock(): AxiosMock {
     request: dispatch,
     get: (url: string, config?: MockConfig) => dispatch('get', url, undefined, config ?? {}),
     post: (url: string, body?: unknown, config?: MockConfig) => dispatch('post', url, body, config ?? {}),
+    put: (url: string, body?: unknown, config?: MockConfig) => dispatch('put', url, body, config ?? {}),
     delete: (url: string, config?: MockConfig) => dispatch('delete', url, undefined, config ?? {}),
   };
 

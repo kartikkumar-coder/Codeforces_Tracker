@@ -14,8 +14,10 @@ The Worker uses Cloudflare's `CF-Connecting-IP` header. Native deployments use
 the ASGI client address and must configure trusted reverse proxies correctly.
 An unavailable address shares the `unknown` bucket. Raw addresses and emails
 are not stored in this table. The SHA-256 bucket identifiers are pseudonymous
-and should still be treated as sensitive. Expired counters are removed in
-bounded batches after 24 hours of inactivity.
+and should still be treated as sensitive. Counters become eligible for removal
+24 hours after their window starts. The scheduled job removes up to 100 per
+table per run, and later authentication requests also perform bounded cleanup.
+Cleanup may lag during outages or a backlog.
 
 Migration `0010_login_attempt_limits.sql` must be applied to D1 before the
 updated Worker runs. Native SQLite creates the table during account schema

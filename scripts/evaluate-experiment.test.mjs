@@ -29,6 +29,19 @@ test('only recommends human review after a fixed window with sufficient evidence
   assert.equal(evaluateExperiment(plan, { ...results, variant: { ...results.variant, assigned: 9000 } }).decision, 'investigate_allocation');
 });
 
+test('waits for the full predeclared follow-up before making a rollout decision', () => {
+  const withFollowUp = { ...plan, followUpSeconds: 14400 };
+  assert.equal(evaluateExperiment(withFollowUp, results).decision, 'awaiting_followup');
+  assert.equal(evaluateExperiment(withFollowUp, { ...results, asOf: '2027-01-15T03:59:59Z' }).decision, 'awaiting_followup');
+  assert.equal(evaluateExperiment(withFollowUp, { ...results, asOf: '2027-01-15T04:00:00Z' }).decision, 'review_for_rollout');
+  const practicePlan = { ...plan, experimentId: 'practice-next-step-v1' };
+  const practiceResults = { ...results, experimentId: practicePlan.experimentId };
+  assert.equal(evaluateExperiment(practicePlan, practiceResults).decision, 'awaiting_followup');
+  assert.throws(() => evaluateExperiment({ ...practicePlan, followUpSeconds: 0 }, practiceResults), /four hours/);
+  assert.throws(() => evaluateExperiment({ ...plan, followUpSeconds: null }, results));
+  assert.throws(() => evaluateExperiment({ ...plan, followUpSeconds: -1 }, results));
+});
+
 test('guardrail harm blocks rollout and absent gain is reported', () => {
   assert.equal(evaluateExperiment(plan, { ...results, variant: { ...results.variant, guardrailEvents: 1000 } }).decision, 'stop_for_guardrail');
   assert.equal(evaluateExperiment(plan, { ...results, variant: { ...results.variant, completed: 2000 } }).decision, 'no_evidence_of_required_gain');

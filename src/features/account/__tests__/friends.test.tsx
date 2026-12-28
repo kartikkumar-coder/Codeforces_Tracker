@@ -109,6 +109,41 @@ beforeEach(() => {
 });
 
 describe('Friends page', () => {
+  it('ignores a delayed list and mutation after switching accounts', async () => {
+    let finishList!: (value: FriendListResponse) => void;
+    let finishAdd!: (value: FriendMutationResponse) => void;
+    const oldList = new Promise<FriendListResponse>(resolve => { finishList = resolve; });
+    const oldAdd = new Promise<FriendMutationResponse>(resolve => { finishAdd = resolve; });
+    vi.mocked(cfApi.listFriends).mockImplementation(id => id === 'test-account'
+      ? Promise.resolve(listResponse([{ handle: 'first', status: 'unresolved' }]))
+      : Promise.resolve(listResponse([{ handle: 'second', status: 'unresolved' }])));
+    vi.mocked(cfApi.addFriend).mockReturnValue(oldAdd);
+    renderFriends();
+    await screen.findByText('first');
+    fireEvent.change(screen.getByLabelText('Friend handle'), { target: { value: 'late' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add friend' }));
+    await waitFor(() => expect(cfApi.addFriend).toHaveBeenCalledWith('test-account', 'late'));
+    vi.mocked(cfApi.listFriends).mockImplementationOnce(() => oldList);
+    act(() => {
+      const state = useAccountStore.getState();
+      useAccountStore.setState({ account: { ...state.account!, id: 'account-c' } });
+    });
+    act(() => {
+      const state = useAccountStore.getState();
+      useAccountStore.setState({ account: { ...state.account!, id: 'account-b' } });
+    });
+    await screen.findByText('second');
+    await act(async () => {
+      finishList(listResponse([{ handle: 'private-c', status: 'unresolved' }]));
+      finishAdd({ ownerHandle: 'test-account', friend: { handle: 'late', status: 'unresolved' }, count: 2, limit: 50 });
+      await Promise.all([oldList, oldAdd]);
+    });
+    expect(screen.queryByText('private-c')).not.toBeInTheDocument();
+    expect(screen.queryByText('late')).not.toBeInTheDocument();
+    expect(screen.getByText('second')).toBeInTheDocument();
+    expect(cfApi.listFriends).toHaveBeenCalledWith('account-b');
+  });
+
   it('test_friends_page_renders_resolved_and_unresolved_entries', async () => {
     vi.mocked(cfApi.listFriends).mockResolvedValue(listResponse([
       { handle: 'Tourist', status: 'resolved', user: TOURIST },
@@ -173,7 +208,7 @@ describe('Friends page', () => {
     fireEvent.change(input, { target: { value: 'petya' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add friend' }));
 
-    await waitFor(() => expect(cfApi.addFriend).toHaveBeenCalledWith('petya'));
+    await waitFor(() => expect(cfApi.addFriend).toHaveBeenCalledWith('test-account', 'petya'));
     expect(screen.queryByText('petya')).not.toBeInTheDocument();
     expect(input).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add friend' })).toBeDisabled();
@@ -194,7 +229,7 @@ describe('Friends page', () => {
     vi.mocked(cfApi.removeFriend).mockReturnValue(removePromise);
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove petya' }));
-    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('petya'));
+    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('test-account', 'petya'));
     expect(screen.getByText('petya')).toBeInTheDocument();
 
     await act(async () => {
@@ -239,7 +274,7 @@ describe('Friends page', () => {
 
     expect(await screen.findByText('tourist')).toBeInTheDocument();
     expect(cfApi.listFriends).toHaveBeenCalledTimes(2);
-    expect(cfApi.listFriends).toHaveBeenLastCalledWith();
+    expect(cfApi.listFriends).toHaveBeenLastCalledWith('test-account');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -270,13 +305,13 @@ describe('Friends page', () => {
       await Promise.resolve();
     });
     await screen.findByText('new_friend');
-    expect(cfApi.addFriend).toHaveBeenCalledWith('new_friend');
+    expect(cfApi.addFriend).toHaveBeenCalledWith('test-account', 'new_friend');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove existing_friend' }));
       await Promise.resolve();
     });
-    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('existing_friend'));
+    await waitFor(() => expect(cfApi.removeFriend).toHaveBeenCalledWith('test-account', 'existing_friend'));
     expect(localStorage.getItem).not.toHaveBeenCalled();
   });
 

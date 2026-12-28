@@ -41,10 +41,9 @@ STALE_HEADER_NAME: Final = "X-CF-Stale"
 #: cache or from an upstream request.
 CACHE_HEADER_NAME: Final = "X-CF-Cache"
 
-#: Whether the current request served stale cached data. A ContextVar is used
-#: because the service returns data, not a response: the route layer reads this
-#: flag after the service call and writes the header.
-_stale_response: ContextVar[bool] = ContextVar("cf_stale_response", default=False)
+#: Count stale fallbacks in this task. Compound operations can detect a new
+#: fallback even if an earlier call in the same task was already stale.
+_stale_response: ContextVar[int] = ContextVar("cf_stale_response", default=0)
 
 #: Whether the last upstream decision was a cache hit or a cache miss.
 _cache_state: ContextVar[str] = ContextVar("cf_cache_state", default="")
@@ -82,7 +81,7 @@ class CodeforcesAPIService:
 
     def is_stale_response(self) -> bool:
         """Report whether the current request served stale cached data."""
-        return _stale_response.get()
+        return _stale_response.get() > 0
 
     def cache_state(self) -> str:
         """Report the last upstream decision: "hit", "miss" or ""."""
@@ -90,7 +89,7 @@ class CodeforcesAPIService:
 
     def _mark_stale(self) -> None:
         """Mark the current request as having served stale cached data."""
-        _stale_response.set(True)
+        _stale_response.set(_stale_response.get() + 1)
 
     def _build_cache_key(self, endpoint: str, params: Dict[str, Any]) -> str:
         """Build cache key from endpoint and params."""
@@ -329,7 +328,7 @@ class CodeforcesAPIService:
                                     unresolved.add(handle)
                                     continue
                                 raise
-                            if _stale_response.get() and not stale_before:
+                            if _stale_response.get() != stale_before:
                                 stale_served = True
                             if individual_result:
                                 raw_handle = str(individual_result[0].get("handle", "")).lower()
@@ -337,7 +336,7 @@ class CodeforcesAPIService:
                             else:
                                 unresolved.add(handle)
                         break
-                    if _stale_response.get() and not stale_before:
+                    if _stale_response.get() != stale_before:
                         stale_served = True
                     for raw_user in result:
                         returned_handle = str(raw_user.get("handle", "")).lower()

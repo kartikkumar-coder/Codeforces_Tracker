@@ -229,7 +229,7 @@ def test_route_requires_session_password_confirmation_and_account_match(friend_e
         account_id = client.get("/api/auth/me").json()["user"]["id"]
         headers = {"X-Account-Id": account_id}
         body = {"password": PASSWORD, "confirmation": "DELETE"}
-        assert client.post("/api/auth/delete-account", json=body).status_code == 412
+        assert client.post("/api/auth/delete-account", headers={"X-Account-Id": ""}, json=body).status_code == 412
         assert client.post("/api/auth/delete-account", headers=headers, json={**body, "confirmation": "delete"}).status_code == 422
         assert client.post("/api/auth/delete-account", headers=headers, json={**body, "password": "wrong"}).status_code == 403
         assert client.post("/api/auth/delete-account", headers=headers, json=body).status_code == 204

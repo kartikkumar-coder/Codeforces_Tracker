@@ -110,6 +110,19 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin + "/practice", wait_until="networkidle")
+                if width < 640:
+                    search = page.get_by_role("button", name="Open handle search")
+                    expect(search).to_be_visible()
+                    search.focus()
+                    page.keyboard.press("Enter")
+                    expect(page.get_by_role("textbox", name="Search user")).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(search).to_be_focused()
+                    expect(page.get_by_role("textbox", name="Search user")).to_be_hidden()
+                else:
+                    page.keyboard.press("Control+k")
+                    expect(page.get_by_role("textbox", name="Search user")).to_be_focused()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 short = page.get_by_role("region", name="Return to practice")
                 launch = short.get_by_role("button", name="Start a short session")
                 launch.focus()

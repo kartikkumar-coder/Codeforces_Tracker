@@ -199,6 +199,30 @@ export function chooseNextTopic(progress: readonly TopicProgress[], skipped: rea
   return struggling[0] ?? eligible[0] ?? progress.find(item => !done.has(item.topic.id)) ?? null;
 }
 
+/** Report availability using the same completion and level rules as recommendations. */
+export function getAvailableTopicIds(
+  problems: readonly CFProblem[], submissions: readonly CFSubmission[], records: readonly PracticeRecord[],
+  masteries: ReadonlyMap<string, TopicMastery>,
+): Set<string> {
+  const completed = new Set<string>();
+  for (const submission of submissions) {
+    if (submission.verdict === 'OK') completed.add(identity(submission.contestId ?? submission.problem.contestId, submission.problem.index));
+  }
+  for (const record of records) {
+    if (Number.isFinite(record.rating)) completed.add(identity(record.contestId, record.index));
+  }
+  const fresh = problems.filter(problem => {
+    const key = identity(problem.contestId, problem.index);
+    return key && !completed.has(key) && problem.type === 'PROGRAMMING'
+      && problem.rating !== undefined && Number.isFinite(problem.rating);
+  });
+  return new Set(PRACTICE_TOPICS.filter(topic => {
+    const level = masteries.get(topic.id)?.nextLevel;
+    return level && fresh.some(problem => problem.rating! >= topic.minimumRating
+      && masteryBand(topic, problem.rating!) === level && matchesTopic(problem, topic));
+  }).map(topic => topic.id));
+}
+
 export function getLearningProblems(
   topic: PracticeTopic,
   target: number,
@@ -242,21 +266,25 @@ export function getLearningProblems(
     { step: 'Stretch', rating: center + 200, resume: false },
   ];
   for (const { step, rating, resume } of steps) {
-    const ranked = [...candidates.entries()]
-      .filter(([key, problem]) => !used.has(key)
-        && (!resume || saved.has(key) || attempted.has(key))
-        && (step !== 'Warm-up' || problem.rating <= center)
-        && (step !== 'Core practice' || Math.abs(problem.rating - center) <= 200)
-        && (step !== 'Stretch' || problem.rating > center))
-      .sort(([keyA, a], [keyB, b]) => {
-        const priorityA = resume ? Number(!saved.has(keyA)) : Number(attempted.has(keyA) || saved.has(keyA));
-        const priorityB = resume ? Number(!saved.has(keyB)) : Number(attempted.has(keyB) || saved.has(keyB));
-        return priorityA - priorityB
-          || Math.abs(a.rating - rating) - Math.abs(b.rating - rating)
-          || (a.tags?.length ?? 0) - (b.tags?.length ?? 0)
-          || a.contestId - b.contestId || a.index.localeCompare(b.index, undefined, { numeric: true });
-      });
-    const pick = ranked[0];
+    const compare = ([keyA, a]: [string, LearningProblem['problem']], [keyB, b]: [string, LearningProblem['problem']]) => {
+      const priorityA = resume ? Number(!saved.has(keyA)) : Number(attempted.has(keyA) || saved.has(keyA));
+      const priorityB = resume ? Number(!saved.has(keyB)) : Number(attempted.has(keyB) || saved.has(keyB));
+      return priorityA - priorityB
+        || Math.abs(a.rating - rating) - Math.abs(b.rating - rating)
+        || (a.tags?.length ?? 0) - (b.tags?.length ?? 0)
+        || a.contestId - b.contestId || a.index.localeCompare(b.index, undefined, { numeric: true });
+    };
+    // Each step needs only its best candidate. A single scan avoids sorting the
+    // full topic bank and preserves insertion order when two candidates tie.
+    let pick: [string, LearningProblem['problem']] | undefined;
+    for (const entry of candidates) {
+      const [key, problem] = entry;
+      if (used.has(key) || (resume && !saved.has(key) && !attempted.has(key))
+        || (step === 'Warm-up' && problem.rating > center)
+        || (step === 'Core practice' && Math.abs(problem.rating - center) > 200)
+        || (step === 'Stretch' && problem.rating <= center)) continue;
+      if (!pick || compare(entry, pick) < 0) pick = entry;
+    }
     if (!pick) continue;
     const [key, problem] = pick;
     used.add(key);

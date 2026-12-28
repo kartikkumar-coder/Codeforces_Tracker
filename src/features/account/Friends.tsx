@@ -98,7 +98,7 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   const [statsLoadingState, setStatsLoadingState] = useState<ScopedHandleState>({ scope, handle: null });
   const [statsCooldownActive, setStatsCooldownActive] = useState(false);
 
-  const mutationInFlightRef = useRef(false);
+  const mutationInFlightRef = useRef<{ scope: string } | null>(null);
   const statsRequestIdRef = useRef(0);
   const statsCooldownTimerRef = useRef<number | null>(null);
   const statsAbortRef = useRef<AbortController | null>(null);
@@ -138,13 +138,13 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   useEffect(() => {
     let cancelled = false;
 
-    if (!isSignedIn) {
+    if (!isSignedIn || !scope) {
       return () => {
         cancelled = true;
       };
     }
 
-    void cfApi.listFriends()
+    void cfApi.listFriends(scope)
       .then(response => {
         if (cancelled) return;
         setListState({
@@ -285,15 +285,17 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
   const handleAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const friendHandle = handle.trim();
-    if (!friendHandle || loadError !== null || isAtLimit || mutationInFlightRef.current) return;
+    if (!scope || currentScope() !== scope || !friendHandle || loadError !== null || isAtLimit
+      || mutationInFlightRef.current?.scope === scope) return;
 
-    const scopeAtStart = currentScope();
-    mutationInFlightRef.current = true;
+    const scopeAtStart = scope;
+    const mutation = { scope };
+    mutationInFlightRef.current = mutation;
     setMutationState({ scope, adding: true, removingHandle: null });
     setFeedback({ scope, kind: 'add', error: null, success: null });
 
     try {
-      const response = await cfApi.addFriend(friendHandle);
+      const response = await cfApi.addFriend(scopeAtStart, friendHandle);
       if (currentScope() !== scopeAtStart) return;
 
       setListState(current => {
@@ -313,21 +315,22 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
       if (currentScope() !== scopeAtStart) return;
       setFeedback({ scope, kind: 'add', error: getErrorMessage(error, 'Failed to add friend.'), success: null });
     } finally {
-      mutationInFlightRef.current = false;
-      setMutationState({ scope, adding: false, removingHandle: null });
+      if (mutationInFlightRef.current === mutation) mutationInFlightRef.current = null;
+      if (currentScope() === scopeAtStart) setMutationState({ scope, adding: false, removingHandle: null });
     }
   };
 
   const handleRemove = async (friend: FriendListEntry) => {
-    if (mutationInFlightRef.current) return;
+    if (!scope || currentScope() !== scope || mutationInFlightRef.current?.scope === scope) return;
 
-    const scopeAtStart = currentScope();
-    mutationInFlightRef.current = true;
+    const scopeAtStart = scope;
+    const mutation = { scope };
+    mutationInFlightRef.current = mutation;
     setMutationState({ scope, adding: false, removingHandle: friend.handle });
     setFeedback({ scope, kind: 'remove', error: null, success: null });
 
     try {
-      const response = await cfApi.removeFriend(friend.handle);
+      const response = await cfApi.removeFriend(scopeAtStart, friend.handle);
       if (currentScope() !== scopeAtStart) return;
 
       const listedFriends = friendsRef.current;
@@ -355,8 +358,8 @@ export function Friends({ ownerHandle, onOpenProfile }: FriendsPageProps) {
       if (currentScope() !== scopeAtStart) return;
       setFeedback({ scope, kind: 'remove', error: getErrorMessage(error, 'Failed to remove friend.'), success: null });
     } finally {
-      mutationInFlightRef.current = false;
-      setMutationState({ scope, adding: false, removingHandle: null });
+      if (mutationInFlightRef.current === mutation) mutationInFlightRef.current = null;
+      if (currentScope() === scopeAtStart) setMutationState({ scope, adding: false, removingHandle: null });
     }
   };
 

@@ -51,6 +51,12 @@ export function evaluateExperiment(plan, results) {
   const end = timestamp(plan.endsAt, 'endsAt');
   const asOf = timestamp(results.asOf, 'asOf');
   check(end > start && asOf >= start, 'Invalid experiment window.');
+  const followUpSeconds = Object.hasOwn(plan, 'followUpSeconds') ? plan.followUpSeconds
+    : plan.experimentId === 'practice-next-step-v1' ? 14400 : 0;
+  integer(followUpSeconds, 0, 365 * 86400, 'followUpSeconds');
+  if (plan.experimentId === 'practice-next-step-v1') {
+    check(followUpSeconds === 14400, 'Practice guidance requires four hours of follow-up.');
+  }
   check(results.startsAt === plan.startsAt && results.endsAt === plan.endsAt, 'Reporting windows do not match the plan.');
   integer(plan.minimumPerArm, 1, Number.MAX_SAFE_INTEGER, 'minimumPerArm');
   integer(plan.minimumImprovementBps, 0, 10000, 'minimumImprovementBps');
@@ -65,6 +71,7 @@ export function evaluateExperiment(plan, results) {
   const counts = ({ assigned, completed, guardrailEvents }) => ({ assigned, completed, guardrailEvents });
   const base = { experimentId: plan.experimentId, control: counts(results.control), variant: counts(results.variant) };
   if (asOf < end) return { ...base, decision: 'awaiting_fixed_window' };
+  if (asOf < end + followUpSeconds * 1000) return { ...base, decision: 'awaiting_followup' };
   const a = results.control.assigned;
   const b = results.variant.assigned;
   if (a < plan.minimumPerArm || b < plan.minimumPerArm) return { ...base, decision: 'insufficient_sample' };

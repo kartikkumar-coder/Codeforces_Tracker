@@ -6,6 +6,10 @@ Settings → Notifications. The bell opens the account inbox. Alerts can be
 marked read individually or together. Preferences and inboxes sync across
 devices through the account database.
 
+Notification requests are bound to the account that opened the settings or
+inbox. After switching accounts, refresh an older open tab if it reports that
+the account changed. The server rejects stale requests before changing data.
+
 The Worker runs the notification job every 15 minutes. Native FastAPI runs the
 same job on quarter-hour boundaries while the server is running. Reminder
 times use UTC. A weekly summary is generated once per ISO week, beginning
@@ -27,6 +31,15 @@ address and explicitly enable weekly email. Failed deliveries are retried
 with backoff up to five attempts. The settings tab exposes a retry action
 for failed messages. Turning off weekly email cancels pending deliveries.
 No email is sent when the provider is unconfigured.
+
+The delivery job checks current consent again when claiming a message. A send
+already handed to the provider cannot be recalled. Changing the Codeforces
+handle also cancels pending messages for the previous handle. Scheduled
+activity checks discard results if the relevant handle, setting or reminder
+time changed while the check was running. Announcements also check the current
+opt-in before being added. A failed in-flight delivery stays cancelled if the
+user opted out while it was being sent. Provider requests time out after
+20 seconds, including in the Worker runtime.
 
 For native development, set the same environment variables in the server
 environment. Verification links require a reachable HTTPS public origin.

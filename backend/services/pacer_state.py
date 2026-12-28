@@ -32,6 +32,9 @@ TICKET_POLL_INTERVAL_SECONDS: Final = 0.25
 
 #: How long the Worker waits for a ticket before it gives up.
 TICKET_POLL_TIMEOUT_SECONDS: Final = 30.0
+TICKET_LIFETIME_SECONDS: Final = 25.0
+MAX_PENDING_TICKETS: Final = 8
+UPSTREAM_TIMEOUT_SECONDS: Final = 10.0
 
 #: A source of the current time, in seconds since the UNIX epoch.
 Clock = Callable[[], float]
@@ -47,6 +50,11 @@ class PendingTicket:
     ticket_id: str
     endpoint: str
     params: tuple[tuple[str, str], ...] = ()
+    expires_at: float | None = None
+
+
+class PacerQueueFull(Exception):
+    """The global upstream queue has reached its admission limit."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +110,7 @@ def encode_pacer_state(state: PacerState) -> str:
                     "ticket_id": ticket.ticket_id,
                     "endpoint": ticket.endpoint,
                     "params": [list(pair) for pair in ticket.params],
+                    "expires_at": ticket.expires_at,
                 }
                 for ticket in state.pending
             ],
@@ -121,6 +130,7 @@ def decode_pacer_state(raw: object) -> PacerState:
                 ticket_id=str(item["ticket_id"]),
                 endpoint=str(item["endpoint"]),
                 params=tuple((str(key), str(value)) for key, value in item["params"]),
+                expires_at=float(item["expires_at"]) if item.get("expires_at") is not None else None,
             )
             for item in data["pending"]
         ),
@@ -156,6 +166,7 @@ class SlotClaim:
     pending: tuple[PendingTicket, ...]
     next_allowed_at: float
     wait_seconds: float
+    expired_count: int = 0
 
 
 class PacerStorage(Protocol):
@@ -199,6 +210,8 @@ class PacedUpstreamQueue:
     async def submit(self, ticket: PendingTicket) -> PacerState:
         """Queue one upstream request behind the current slot."""
         state = await self._storage.load_state()
+        if len(state.pending) >= MAX_PENDING_TICKETS:
+            raise PacerQueueFull
         submitted = PacerState(state.next_allowed_at, (*state.pending, ticket))
         await self._storage.save_state(submitted)
         return submitted
@@ -212,12 +225,28 @@ class PacedUpstreamQueue:
         state = await self._storage.load_state()
         now = self._clock()
         wait_seconds = max(0.0, state.next_allowed_at - now)
-        if not state.pending or self._upstream_in_flight or wait_seconds > 0.0:
+        if self._upstream_in_flight:
             return SlotClaim(False, state.pending, state.next_allowed_at, wait_seconds)
+        expired_count = 0
+        while (state.pending and state.pending[0].expires_at is not None
+               and state.pending[0].expires_at <= now and expired_count < MAX_PENDING_TICKETS):
+            ticket = state.pending[0]
+            state = PacerState(state.next_allowed_at, state.pending[1:])
+            failure = UpstreamResult(503, '{"status":"FAILED","comment":"Upstream queue request expired"}',
+                                     "application/json").encode()
+            await self._storage.complete_ticket(ticket.ticket_id, failure, state)
+            expired_count += 1
+        if (not state.pending or wait_seconds > 0.0 or
+                (state.pending[0].expires_at is not None and state.pending[0].expires_at <= now)):
+            return SlotClaim(False, state.pending, state.next_allowed_at, wait_seconds, expired_count)
         self._upstream_in_flight = True
         next_allowed_at = now + self._min_interval
-        await self._storage.save_state(PacerState(next_allowed_at, state.pending))
-        return SlotClaim(True, state.pending, next_allowed_at, 0.0)
+        try:
+            await self._storage.save_state(PacerState(next_allowed_at, state.pending))
+        except BaseException:
+            self._upstream_in_flight = False
+            raise
+        return SlotClaim(True, state.pending, next_allowed_at, 0.0, expired_count)
 
     async def complete(self, ticket_id: str, payload: str) -> PacerState:
         """Store the result of one upstream request and release the slot."""
@@ -235,12 +264,10 @@ class PacedUpstreamQueue:
         ticket = claim.pending[0]
         try:
             payload = await perform(ticket)
-        except Exception:
-            # The slot goes back so a failed request cannot wedge the queue.
-            # The failure itself is not swallowed: the caller still sees it.
+            return await self.complete(ticket.ticket_id, payload)
+        finally:
+            # A failed upstream call or storage write must not wedge the queue.
             self._upstream_in_flight = False
-            raise
-        return await self.complete(ticket.ticket_id, payload)
 
     async def collect(self, ticket_id: str) -> str | None:
         """Return the stored result of a finished ticket, if it is ready."""
@@ -251,6 +278,10 @@ __all__ = [
     "Clock",
     "GLOBAL_PACER_NAME",
     "PacerState",
+    "PacerQueueFull",
+    "MAX_PENDING_TICKETS",
+    "TICKET_LIFETIME_SECONDS",
+    "UPSTREAM_TIMEOUT_SECONDS",
     "PacerStorage",
     "PacedUpstreamQueue",
     "PendingTicket",

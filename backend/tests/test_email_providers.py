@@ -99,6 +99,7 @@ async def test_worker_fetch_uses_bound_secrets_and_handles_duplicates(monkeypatc
         return SimpleNamespace(ok=False, status=400, text=response_text)
 
     js = ModuleType("js")
+    js.AbortSignal = SimpleNamespace(timeout=lambda ms: ("timeout", ms))  # type: ignore[attr-defined]
     js.Object = SimpleNamespace(fromEntries=lambda value: value)  # type: ignore[attr-defined]
     js.fetch = fetch  # type: ignore[attr-defined]
     ffi = ModuleType("pyodide.ffi")
@@ -115,5 +116,6 @@ async def test_worker_fetch_uses_bound_secrets_and_handles_duplicates(monkeypatc
     assert requests[0][0] == "https://api.brevo.com/v3/smtp/email"
     options = requests[0][1]
     assert isinstance(options, dict)
+    assert options["signal"] == ("timeout", 20000)
     assert options["headers"]["api-key"] == "worker-key"
     assert json.loads(options["body"])["sender"]["email"] == "sender@example.com"

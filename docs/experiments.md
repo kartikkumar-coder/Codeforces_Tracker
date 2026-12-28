@@ -26,6 +26,12 @@ guardrail bound to stay within the allowed increase. A recommendation requires
 human review. A guardrail breach can block rollout. Investigate assignment
 problems, missing data and changes to eligibility before interpreting results.
 
+Set `followUpSeconds` in the plan to the time allowed for each assigned
+visitor's outcome. The evaluator waits until the assignment window plus this
+period has ended. Older generic plans without this field use zero seconds.
+The Practice guidance study always requires 14,400 seconds of follow-up,
+including for older plans that omit the field.
+
 The intervals assume independent observations and valid random assignment.
 Repeated inspection, multiple experiments or outcomes, self-selection and
 missing events can invalidate the interpretation. Stop a harmful experience

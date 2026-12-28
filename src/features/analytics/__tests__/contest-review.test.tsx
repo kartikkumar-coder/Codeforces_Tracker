@@ -138,11 +138,11 @@ describe('Contest practice queue', () => {
     const remove = vi.mocked(localStorage.removeItem);
     const list = vi.spyOn(cfApi, 'listPractice').mockImplementation(async () => [...server]);
     vi.spyOn(cfApi, 'getPracticeProgress').mockResolvedValue({ saved: 1, solved: 1 });
-    const save = vi.spyOn(cfApi, 'savePractice').mockImplementation(async (_handle, item) => {
+    const save = vi.spyOn(cfApi, 'savePractice').mockImplementation(async (_handle, _account, item) => {
       server = [...server.filter(entry => entry.contestId !== item.contestId || entry.index !== item.index), item];
       return [...server];
     });
-    vi.spyOn(cfApi, 'markPracticeSolved').mockImplementation(async (_handle, item) => {
+    vi.spyOn(cfApi, 'markPracticeSolved').mockImplementation(async (_handle, _account, item) => {
       server = server.map(entry => entry.contestId === item.contestId && entry.index === item.index ? item : entry);
       return [...server];
     });

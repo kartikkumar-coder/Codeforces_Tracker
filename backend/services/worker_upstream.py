@@ -29,6 +29,7 @@ from backend.services.pacer_state import (
     UpstreamResult,
     parse_pacer_command,
 )
+from backend.services.pacing import PacerQuotaExhausted
 from backend.storage.context import get_request_environment
 
 #: The address the Durable Object stub is called on. It is never resolved: the
@@ -132,7 +133,7 @@ class WorkerUpstreamClient:
                 raise ValueError("custom upstream headers are restricted to the statement reader")
         endpoint = self._endpoint_for(url)
         ticket_id = uuid4().hex
-        await self._call(
+        submitted = parse_pacer_command(await self._call(
             "submit",
             json.dumps(
                 {
@@ -142,7 +143,9 @@ class WorkerUpstreamClient:
                     "params": [list(pair) for pair in (params or {}).items()],
                 }
             ).encode("utf-8"),
-        )
+        ))
+        if submitted.get("status") == "overloaded":
+            raise PacerQuotaExhausted("The global upstream queue is full")
 
         deadline = time.time() + TICKET_POLL_TIMEOUT_SECONDS
         while True:

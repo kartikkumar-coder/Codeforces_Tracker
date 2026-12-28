@@ -100,6 +100,18 @@ def test_an_unparsable_body_is_refused() -> None:
     assert raised.value.upstream_refusal is True
 
 
+@pytest.mark.parametrize("payload", [
+    {}, {"status": "OK"}, {"status": "OK", "result": None},
+    {"status": "FAILED", "comment": None}, {"status": "FAILED", "comment": 123},
+    {"status": "unexpected", "comment": "bad response"}, {"status": []},
+])
+def test_malformed_envelopes_are_refusals(payload: dict[str, object]) -> None:
+    with pytest.raises(CodeforcesAPIError) as raised:
+        read_upstream_result("user.info", _response(200, json=payload))
+    assert raised.value.status_code == 502
+    assert raised.value.upstream_refusal is True
+
+
 def test_a_failed_envelope_is_an_upstream_refusal() -> None:
     """The FAILED envelope is a refusal."""
     response = _response(

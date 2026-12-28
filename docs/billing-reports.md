@@ -21,6 +21,12 @@ handling and terms before accepting money. The integration currently charges a
 fixed USD amount with no automatic tax calculation. Provider fees and taxes
 can reduce net receipts. No revenue is guaranteed.
 
+Set `SUPPORT_PUBLIC_EMAIL` to a validated public mailbox that the operator
+monitors for payment and account issues. The offer and new checkout stay disabled
+when this address is missing or invalid. Existing report access, confirmation
+and signed webhooks remain available with valid billing configuration. The
+notification sender address is never used as a fallback.
+
 Use a separate test environment and Stripe test keys first. Configure a
 snapshot webhook destination for the following events.
 
@@ -48,6 +54,7 @@ process. Never commit keys or paste them into logs.
 | `BILLING_PUBLIC_URL` | Exact HTTPS origin, without a path |
 | `BILLING_AMOUNT_USD_CENTS` | Integer from 100 to 99999 |
 | `BILLING_CHECKOUT_ENABLED` | Set to `true` only when ready to accept checkout |
+| `SUPPORT_PUBLIC_EMAIL` | Public, monitored support mailbox required for new checkout |
 
 The first two values are secrets. Keep them out of `wrangler.toml`, source control
 and screenshots. Follow the existing release process to set Worker secrets.
@@ -69,7 +76,7 @@ python scripts/check-billing-readiness.py --require test
 The second command exits unsuccessfully unless checkout is enabled with valid
 test-mode settings. `--require configured` checks configuration while checkout
 may remain disabled. `--require live` checks the enabled live configuration and
-should only be used in the intended environment. A passing result cannot verify
+valid public support address and should only be used in the intended environment. A passing result cannot verify
 that credentials belong together, the origin is reachable or webhooks arrive.
 Use the sandbox verification below for those checks.
 

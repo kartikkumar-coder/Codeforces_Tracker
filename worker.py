@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from js import Date, Object
+from js import AbortSignal, Date, Object
 from js import fetch as js_fetch
 from pyodide.ffi import JsException, to_js
 from starlette.responses import Response
@@ -32,15 +32,18 @@ _WORKER_DB_PATH: Final = "/tmp/cf_tracker.db"
 os.environ.setdefault("DB_PATH", _WORKER_DB_PATH)
 
 from backend.config import get_settings  # noqa: E402
+from backend.services.pacer_retention import PacerResultRetention, RETENTION_SECONDS  # noqa: E402
 from backend.services.pacer_state import (  # noqa: E402
     GLOBAL_PACER_NAME,
-    RESULT_KEY_PREFIX,
     STATE_KEY,
     TICKET_POLL_INTERVAL_SECONDS,
     TICKET_POLL_TIMEOUT_SECONDS,
     PacerState,
+    PacerQueueFull,
     PacedUpstreamQueue,
     PendingTicket,
+    TICKET_LIFETIME_SECONDS,
+    UPSTREAM_TIMEOUT_SECONDS,
     UpstreamResult,
     alarm_time_ms,
     decode_pacer_state,
@@ -52,6 +55,7 @@ from backend.services.worker_upstream import (  # noqa: E402
     is_public_statement_reader_url,
     is_public_statement_url,
 )
+from backend.services.pacing import PacerQuotaExhausted  # noqa: E402
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
@@ -81,6 +85,23 @@ class DurableObjectPacerStorage:
     def __init__(self, storage: DurableObjectStorage) -> None:
         """Bind the adapter to the object's key-value storage."""
         self._storage = storage
+        self.results = PacerResultRetention(self, _now_seconds)
+
+    async def read_value(self, key: str) -> str | None:
+        raw = await self._storage.get(key)
+        return raw if isinstance(raw, str) else None
+
+    async def write_values(self, values: Mapping[str, str]) -> None:
+        # A single bulk put is atomic in Durable Object storage.
+        await self._storage.put(dict(values))
+
+    async def list_keys(self, prefix: str, limit: int) -> list[str]:
+        entries = await self._storage.list({"prefix": prefix, "limit": limit})
+        return list(entries.keys())
+
+    async def delete_keys(self, keys: list[str]) -> None:
+        if keys:
+            await self._storage.delete(keys)
 
     async def load_state(self) -> PacerState:
         """Read the persisted scheduling state."""
@@ -98,19 +119,13 @@ class DurableObjectPacerStorage:
     ) -> None:
         """Store the result and the released state in one atomic transaction.
 
-        Both writes are issued without an intervening await, so the runtime
-        batches them into a single atomic implicit transaction: a reader never
-        sees a ticket that is finished but still queued, or the other way round.
+        The result, expiry index and released state use a single bulk put.
         """
-        await asyncio.gather(
-            self._storage.put(f"{RESULT_KEY_PREFIX}{ticket_id}", payload),
-            self._storage.put(STATE_KEY, encode_pacer_state(state)),
-        )
+        await self.results.save(ticket_id, payload, STATE_KEY, encode_pacer_state(state))
 
     async def load_result(self, ticket_id: str) -> str | None:
         """Read the stored result of a finished ticket."""
-        raw = await self._storage.get(f"{RESULT_KEY_PREFIX}{ticket_id}")
-        return raw if isinstance(raw, str) else None
+        return await self.results.read(ticket_id)
 
 
 class GlobalPacer(DurableObject):
@@ -130,8 +145,9 @@ class GlobalPacer(DurableObject):
         super().__init__(ctx, env)
         settings = get_settings()
         self._api_base = settings.cf_api_base
+        self._storage = DurableObjectPacerStorage(ctx.storage)
         self._queue = PacedUpstreamQueue(
-            DurableObjectPacerStorage(ctx.storage),
+            self._storage,
             _now_seconds,
             settings.cf_api_min_request_interval,
         )
@@ -152,8 +168,14 @@ class GlobalPacer(DurableObject):
             ticket_id=str(command.get("ticket_id", uuid4().hex)),
             endpoint=str(command.get("endpoint", "")),
             params=_decode_params(command.get("params")),
+            expires_at=_now_seconds() + TICKET_LIFETIME_SECONDS,
         )
-        state = await self._queue.submit(ticket)
+        try:
+            state = await self._queue.submit(ticket)
+        except PacerQueueFull:
+            # A prior alarm may have exhausted its retries after a storage error.
+            await self._arm_alarm(_now_seconds() + 1)
+            return WorkerResponse.from_json({"status": "overloaded"}, status=503)
         await self._arm_alarm(state.next_allowed_at)
         return WorkerResponse.from_json(
             {"ticket_id": ticket.ticket_id, "status": "queued"},
@@ -173,12 +195,20 @@ class GlobalPacer(DurableObject):
         this handler claims one ticket, runs it once and stores the result
         against it: a retry finds no pending head and does nothing.
         """
+        maintenance_at = await self._storage.results.cleanup()
+        if maintenance_at is not None:
+            await self._arm_alarm(maintenance_at)
         claim = await self._queue.claim_head()
+        if claim.expired_count:
+            await self._arm_alarm(_now_seconds() + RETENTION_SECONDS)
         if not claim.granted:
             if claim.pending:
-                await self._arm_alarm(claim.next_allowed_at)
+                # An upstream call may still be in flight after its slot opens.
+                retry_at = claim.next_allowed_at if claim.wait_seconds > 0 else _now_seconds() + 1
+                await self._arm_alarm(retry_at)
             return
         released = await self._queue.run_claimed(claim, self._run_ticket)
+        await self._arm_alarm(_now_seconds() + RETENTION_SECONDS)
         if released.pending:
             await self._arm_alarm(released.next_allowed_at)
 
@@ -205,28 +235,30 @@ class GlobalPacer(DurableObject):
             url = f"{self._api_base}/{ticket.endpoint}"
         if ticket.params:
             url = f"{url}?{urlencode(ticket.params)}"
+        remaining = UPSTREAM_TIMEOUT_SECONDS
+        if ticket.expires_at is not None:
+            remaining = min(remaining, ticket.expires_at - _now_seconds())
+        signal = AbortSignal.timeout(max(1, int(remaining * 1000)))
+        options: dict[str, object] = {"signal": signal}
+        if is_public_statement_reader_url(url):
+            options["headers"] = STATEMENT_READER_HEADERS
         try:
-            if is_public_statement_reader_url(url):
-                options = to_js(
-                    {"headers": STATEMENT_READER_HEADERS},
-                    dict_converter=Object.fromEntries,
-                )
-                response = await js_fetch(url, options)
-            else:
-                response = await js_fetch(url)
+            response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
+            raw_content_type = response.headers.get("content-type")
+            content_type = raw_content_type if isinstance(raw_content_type, str) else ""
+            body = await response.text()
         except JsException:
+            if signal.aborted:
+                return UpstreamResult(504, _failed_body("Upstream request timed out")).encode()
             return UpstreamResult(502, _failed_body("Upstream request failed")).encode()
-        raw_content_type = response.headers.get("content-type")
-        content_type = raw_content_type if isinstance(raw_content_type, str) else ""
-        return UpstreamResult(
-            int(response.status),
-            await response.text(),
-            content_type,
-        ).encode()
+        return UpstreamResult(int(response.status), body, content_type).encode()
 
     async def _arm_alarm(self, next_allowed_at: float) -> None:
-        """Schedule the alarm that opens the next slot."""
-        await self.ctx.storage.setAlarm(alarm_time_ms(next_allowed_at))
+        """Keep the earliest alarm for either queued work or result cleanup."""
+        desired = alarm_time_ms(next_allowed_at)
+        current = await self.ctx.storage.getAlarm()
+        if current is None or int(current) > desired:
+            await self.ctx.storage.setAlarm(desired)
 
 
 class DurableObjectPacer:
@@ -267,7 +299,9 @@ class DurableObjectPacer:
                 "params": [list(pair) for pair in params],
             }
         ).encode()
-        await self._call("submit", body)
+        submitted = parse_pacer_command(await self._call("submit", body))
+        if submitted.get("status") == "overloaded":
+            raise PacerQuotaExhausted("The global upstream queue is full")
         return ticket_id
 
     async def _await_ticket(self, ticket_id: str) -> UpstreamResult:

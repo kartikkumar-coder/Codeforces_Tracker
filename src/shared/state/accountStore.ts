@@ -73,7 +73,7 @@ function readGuestHandles(): string[] {
 /**
  * Copy the guest handles into the account's saved handles, once per device.
  */
-async function adoptGuestState(): Promise<void> {
+async function adoptGuestState(accountId: string): Promise<void> {
   if (window.localStorage.getItem(GUEST_STATE_ADOPTED_KEY) !== null) {
     return;
   }
@@ -84,13 +84,16 @@ async function adoptGuestState(): Promise<void> {
     return;
   }
 
-  const saved = await cfApi.listSavedHandles();
+  const stillCurrent = () => useAccountStore.getState().account?.id === accountId;
+  if (!stillCurrent()) return;
+  const saved = await cfApi.listSavedHandles(accountId);
   const existing = new Set(saved.handles.map(handle => handle.trim().toLowerCase()));
   for (const handle of handles) {
+    if (!stillCurrent()) return;
     if (existing.has(handle.toLowerCase())) {
       continue;
     }
-    await cfApi.addSavedHandle(handle);
+    await cfApi.addSavedHandle(accountId, handle);
   }
 }
 
@@ -126,7 +129,7 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
       const account = await cfApi.registerAccount(email, password);
       set({ account, status: 'authenticated', error: null });
       try {
-        await adoptGuestState();
+        await adoptGuestState(account.id);
       } catch {
         // A failed import must never break the sign-up.
       }
@@ -152,9 +155,10 @@ export const useAccountStore = create<AccountState>()((set, get) => ({
   },
 
   signOut: async () => {
-    try {
-      await cfApi.logoutAccount();
-    } finally {
+    const account = get().account;
+    await cfApi.logoutAccount();
+    // A newer sign-in may have completed while the logout request was pending.
+    if (get().account === account) {
       set({ account: null, status: 'anonymous', error: null });
     }
   },

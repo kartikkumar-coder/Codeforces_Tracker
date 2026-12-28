@@ -9,6 +9,7 @@ SCRIPT = Path(__file__).with_name("check-billing-readiness.py")
 SETTINGS = (
     "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "BILLING_PUBLIC_URL",
     "BILLING_AMOUNT_USD_CENTS", "BILLING_CHECKOUT_ENABLED",
+    "SUPPORT_PUBLIC_EMAIL",
 )
 FIXTURE = {
     "STRIPE_SECRET_KEY": "sk_test_FixtureOnly",
@@ -16,6 +17,7 @@ FIXTURE = {
     "BILLING_PUBLIC_URL": "https://tracker.example",
     "BILLING_AMOUNT_USD_CENTS": "499",
     "BILLING_CHECKOUT_ENABLED": "true",
+    "SUPPORT_PUBLIC_EMAIL": "help@example.com",
 }
 
 
@@ -45,6 +47,12 @@ class BillingReadinessTests(unittest.TestCase):
                                           "--require", "live").returncode, 1)
         self.assertEqual(self.run_checker({**live, "BILLING_PUBLIC_URL": "http://invalid"},
                                           "--require", "live").returncode, 1)
+        for support in ("", "invalid", "help@example.com?subject=bad"):
+            result = self.run_checker({**live, "SUPPORT_PUBLIC_EMAIL": support}, "--require", "live")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Public support contact: missing or invalid", result.stdout)
+            self.assertNotIn(live["STRIPE_SECRET_KEY"], result.stdout + result.stderr)
+            self.assertEqual(self.run_checker({**live, "SUPPORT_PUBLIC_EMAIL": support}).returncode, 1)
 
 
 if __name__ == "__main__":

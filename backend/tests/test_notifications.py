@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import anyio
@@ -19,6 +21,10 @@ from backend.services.practice_reminders import practice_reminder_key
 from backend.storage import SqliteDatabase
 from d1_fakes import d1_environment, migrated_connection, seed_accounts
 from friend_api_fakes import FriendEnv, account_id, signed_in_client
+
+
+def bind_notification_account(client) -> None:
+    client.headers.update({"X-Notification-Account": account_id(client)})
 
 
 def test_practice_reminder_local_week_quiet_hours_and_dst() -> None:
@@ -74,6 +80,8 @@ def notifications(
 
 def test_preferences_inbox_and_read_are_account_scoped(notifications: NotificationService) -> None:
     with signed_in_client("first@example.com") as first, signed_in_client("second@example.com") as second:
+        bind_notification_account(first)
+        bind_notification_account(second)
         assert first.get("/api/notifications/preferences").json()["preferences"]["handle"] == ""
         assert first.put("/api/notifications/preferences", json={"handle": "bad handle"}).status_code == 422
         assert first.put("/api/notifications/preferences", json={"handle": "tourist"}).status_code == 200
@@ -90,11 +98,39 @@ def test_preferences_inbox_and_read_are_account_scoped(notifications: Notificati
         assert first.get("/api/notifications/inbox").json()["unread"] == 0
 
 
+def test_notification_actions_reject_stale_or_missing_account(
+    notifications: NotificationService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr(routes, "email_configured", lambda: True)
+    monkeypatch.setattr(routes, "send_email", send)
+    with signed_in_client("first@example.com") as first, signed_in_client("second@example.com") as second:
+        first_id = account_id(first)
+        second_id = account_id(second)
+        assert first_id != second_id
+        assert second.get("/api/notifications/preferences").status_code == 412
+        second.headers.update({"X-Notification-Account": first_id})
+        for path in ("/preferences", "/inbox"):
+            response = second.get("/api/notifications" + path)
+            assert response.status_code == 412
+            assert response.headers["cache-control"] == "no-store"
+        assert second.put("/api/notifications/preferences", json={"handle": "tourist"}).status_code == 412
+        for path in ("/test", "/read", "/read/old", "/email/request", "/email/retry"):
+            assert second.post("/api/notifications" + path).status_code == 412
+        assert second.post("/api/notifications/email/verify", json={"token": "x" * 32}).status_code == 412
+        bind_notification_account(second)
+        assert second.get("/api/notifications/preferences").json()["preferences"]["handle"] == ""
+        assert second.get("/api/notifications/inbox").json()["items"] == []
+        send.assert_not_awaited()
+
+
 def test_email_requires_configuration_verification_and_opt_in(
     notifications: NotificationService, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(routes, "email_configured", lambda: False)
     with signed_in_client() as client, signed_in_client("other@example.com") as other:
+        bind_notification_account(client)
+        bind_notification_account(other)
         assert client.post("/api/notifications/email/request").status_code == 503
         assert client.put("/api/notifications/preferences", json={
             "handle": "tourist", "weekly_summary": True, "weekly_email": True,
@@ -181,11 +217,141 @@ async def test_scheduled_events_deduplicate_and_respect_preferences(
 
 
 @pytest.mark.anyio
+async def test_delayed_activity_respects_current_settings_on_sqlite_and_d1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 21, 19, tzinfo=timezone.utc).timestamp()
+    rating = CFRatingChange.model_validate({
+        "contest_id": 2, "contest_name": "Round", "handle": "tourist", "rank": 1,
+        "rating_update_time_seconds": int(now - 300), "old_rating": 1200, "new_rating": 1250,
+    })
+    submission = CFSubmission.model_validate({
+        "id": 1, "contest_id": 2, "creation_time_seconds": int(now - 86400),
+        "relative_time_seconds": 0, "problem": {"index": "A"}, "verdict": "OK",
+    })
+    monkeypatch.setattr(job.cf_api_service, "get_user_submissions", AsyncMock(return_value=[submission]))
+
+    async def exercise(service: NotificationService) -> None:
+        await seed_accounts(service.database, "a")
+        monkeypatch.setattr(job, "notification_service", service)
+        prefs = NotificationPreferences(handle="tourist", weekly_summary=True)
+        cases: tuple[tuple[NotificationPreferences, set[str]], ...] = (
+            (prefs.model_copy(update={"handle": "another"}), set()),
+            (prefs.model_copy(update={"rating_change": False, "streak_reminder": False,
+                                     "weekly_summary": False}), set()),
+            (prefs.model_copy(update={"reminder_hour": 20}), {"rating_change"}),
+            (prefs, {"rating_change", "streak_reminder", "weekly_summary"}),
+        )
+        for current, expected in cases:
+            await service.database.execute("DELETE FROM notifications WHERE user_id='a'")
+            await service.save_preferences("a", prefs)
+            entered, resume = anyio.Event(), anyio.Event()
+
+            async def delayed_rating(_handle: str) -> list[CFRatingChange]:
+                entered.set()
+                await resume.wait()
+                return [rating]
+
+            monkeypatch.setattr(job.cf_api_service, "get_user_rating_history", delayed_rating)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(job._generate, "a", prefs, now)
+                await entered.wait()
+                await service.save_preferences("a", current)
+                resume.set()
+            assert {item["kind"] for item in await service.inbox("a")} == expected
+
+    local = NotificationService(SqliteDatabase(str(tmp_path / "activity.db")))
+    await local.init_db()
+    await exercise(local)
+    async with d1_environment(migrated_connection()) as d1:
+        await exercise(NotificationService(d1))
+
+
+@pytest.mark.anyio
+async def test_delivery_rechecks_consent_at_claim_on_sqlite_and_d1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr(job, "email_configured", lambda: True)
+    monkeypatch.setattr(job, "send_email", send)
+
+    async def exercise(service: NotificationService) -> None:
+        await seed_accounts(service.database, "a")
+        prefs = NotificationPreferences(handle="tourist", weekly_summary=True, weekly_email=True)
+        await service.save_preferences("a", prefs)
+        await service.database.execute("UPDATE notification_preferences SET email_verified_at=1 WHERE user_id='a'")
+        await service.create_activity_event("a", "weekly:1", "weekly_summary", "Summary", "Body", "/overview",
+                                            prefs, email=True)
+        db = service.database
+        fetch_all = db.fetch_all
+
+        async def change_after_selection(sql, params=()):
+            rows = await fetch_all(sql, params)
+            if "FROM notifications n" in sql:
+                # Simulate an opt-out committed after selection but before the claim.
+                await db.execute("UPDATE notification_preferences SET weekly_email=0 WHERE user_id='a'")
+            return rows
+
+        monkeypatch.setattr(db, "fetch_all", change_after_selection)
+        monkeypatch.setattr(job, "notification_service", service)
+        await job.deliver_email()
+        row = await db.fetch_one("SELECT email_state, email_attempts FROM notifications WHERE user_id='a'")
+        assert row and row["email_state"] == "pending" and row["email_attempts"] == 0
+        send.assert_not_awaited()
+
+    local = NotificationService(SqliteDatabase(str(tmp_path / "claim.db")))
+    await local.init_db()
+    await exercise(local)
+    async with d1_environment(migrated_connection()) as d1:
+        await exercise(NotificationService(d1))
+
+
+@pytest.mark.anyio
+async def test_feature_consent_and_failed_delivery_after_opt_out_on_sqlite_and_d1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(job, "email_configured", lambda: True)
+
+    async def exercise(service: NotificationService) -> None:
+        await seed_accounts(service.database, "a")
+        monkeypatch.setattr(job, "notification_service", service)
+        stale = NotificationPreferences(new_features=True)
+        await service.save_preferences("a", stale.model_copy(update={"new_features": False}))
+        await job._generate("a", stale, 1_798_000_000)
+        assert await service.inbox("a") == []
+        await service.save_preferences("a", stale)
+        await job._generate("a", stale, 1_798_000_000)
+        assert [item["kind"] for item in await service.inbox("a")] == ["new_features"]
+
+        prefs = NotificationPreferences(handle="tourist", weekly_summary=True, weekly_email=True)
+        await service.save_preferences("a", prefs)
+        await service.database.execute("UPDATE notification_preferences SET email_verified_at=1 WHERE user_id='a'")
+        await service.create_activity_event("a", "weekly:1", "weekly_summary", "Summary", "Body", "/overview",
+                                            prefs, email=True)
+
+        async def fail_after_opt_out(*_args: str) -> None:
+            await service.save_preferences("a", prefs.model_copy(update={"weekly_email": False}))
+            raise RuntimeError("offline")
+
+        monkeypatch.setattr(job, "send_email", fail_after_opt_out)
+        await job.deliver_email()
+        row = await service.database.fetch_one("SELECT email_state, email_attempts FROM notifications WHERE kind='weekly_summary'")
+        assert row and row["email_state"] == "cancelled" and row["email_attempts"] == 1
+
+    local = NotificationService(SqliteDatabase(str(tmp_path / "consent.db")))
+    await local.init_db()
+    await exercise(local)
+    async with d1_environment(migrated_connection()) as d1:
+        await exercise(NotificationService(d1))
+
+
+@pytest.mark.anyio
 async def test_email_outbox_retries_and_cancels_on_opt_out(
     notifications: NotificationService, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with signed_in_client() as client:
         owner = account_id(client)
+        bind_notification_account(client)
     token = await notifications.request_verification(owner)
     assert token and await notifications.verify_email(owner, token)
     prefs = NotificationPreferences(handle="tourist", weekly_summary=True, weekly_email=True)
@@ -255,9 +421,30 @@ async def test_email_transport_contract(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.anyio
+async def test_worker_email_transport_has_a_bounded_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RESEND_API_KEY", "test-key")
+    monkeypatch.setenv("EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("NOTIFICATION_FROM_EMAIL", "Tracker <test@example.com>")
+    monkeypatch.setenv("NOTIFICATION_PUBLIC_URL", "https://tracker.example.com")
+    timeout = SimpleNamespace(timeout=lambda ms: ("timeout", ms))
+    fetch = AsyncMock(return_value=SimpleNamespace(ok=True))
+    js = SimpleNamespace(AbortSignal=timeout, Object=SimpleNamespace(fromEntries=object()), fetch=fetch)
+    ffi = SimpleNamespace(to_js=lambda value, **_kwargs: value)
+    with monkeypatch.context() as worker:
+        worker.setattr(sys, "platform", "emscripten")
+        worker.setitem(sys.modules, "js", js)
+        worker.setitem(sys.modules, "pyodide", SimpleNamespace())
+        worker.setitem(sys.modules, "pyodide.ffi", ffi)
+        await email_delivery.send_email("reader@example.com", "Summary", "Activity", "weekly/test")
+    assert fetch.await_args is not None
+    assert fetch.await_args.args[1]["signal"] == ("timeout", 20000)
+
+
+@pytest.mark.anyio
 async def test_inbox_pagination_counts_all_unread(notifications: NotificationService) -> None:
     with signed_in_client() as client:
         owner = account_id(client)
+        bind_notification_account(client)
         for index in range(105):
             await notifications.create_event(owner, f"test:{index}", "test", "Test", "Body", "/settings")
         first = client.get("/api/notifications/inbox").json()

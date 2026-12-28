@@ -122,8 +122,15 @@ def read_upstream_result(endpoint: str, response: httpx.Response) -> Any:
             upstream_refusal=True,
         )
 
-    if data.get("status") != "OK":
-        comment = data.get("comment", "Unknown error")
+    status = data.get("status")
+    comment = data.get("comment")
+    if (status not in ("OK", "FAILED") or (status == "OK" and data.get("result") is None)
+            or (status == "FAILED" and (not isinstance(comment, str) or not comment.strip()))):
+        logger.warning("Codeforces returned a malformed envelope for %s", endpoint)
+        raise CodeforcesAPIError("Upstream refused the request", status_code=502, upstream_refusal=True)
+
+    if status == "FAILED":
+        assert isinstance(comment, str)
         logger.warning(f"Codeforces API error: {comment}")
         if "call limit exceeded" in comment.lower():
             raise CodeforcesAPIError(

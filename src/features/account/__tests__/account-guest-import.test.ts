@@ -79,9 +79,9 @@ describe('the guest state adoption on sign-up', () => {
     const account = await useAccountStore.getState().registerAccount('tracked@example.com', 'correct horse');
 
     expect(account.email).toBe('tracked@example.com');
-    expect(addSavedHandle).toHaveBeenCalledWith('tourist');
-    expect(addSavedHandle).toHaveBeenCalledWith('petr');
-    const touristCalls = addSavedHandle.mock.calls.filter(([handle]) => handle === 'tourist');
+    expect(addSavedHandle).toHaveBeenCalledWith('u-1', 'tourist');
+    expect(addSavedHandle).toHaveBeenCalledWith('u-1', 'petr');
+    const touristCalls = addSavedHandle.mock.calls.filter(([, handle]) => handle === 'tourist');
     expect(touristCalls).toHaveLength(1);
     expect(addSavedHandle).toHaveBeenCalledTimes(2);
   });
@@ -102,7 +102,7 @@ describe('the guest state adoption on sign-up', () => {
 
     await useAccountStore.getState().registerAccount('first@example.com', 'correct horse');
 
-    expect(addSavedHandle).toHaveBeenCalledWith('tourist');
+    expect(addSavedHandle).toHaveBeenCalledWith('u-1', 'tourist');
 
     setGuestState('petr', ['petr']);
     addSavedHandle.mockClear();
@@ -110,7 +110,7 @@ describe('the guest state adoption on sign-up', () => {
     await useAccountStore.getState().registerAccount('second@example.com', 'correct horse');
 
     expect(addSavedHandle).not.toHaveBeenCalled();
-    expect(addSavedHandle).not.toHaveBeenCalledWith('petr');
+    expect(addSavedHandle).not.toHaveBeenCalledWith('u-1', 'petr');
   });
 
   it('leaves the sign-up working when the import fails', async () => {
@@ -125,5 +125,20 @@ describe('the guest state adoption on sign-up', () => {
     expect(useAccountStore.getState().account?.email).toBe('tracked@example.com');
     expect(useAccountStore.getState().error).toBeNull();
     expect(addSavedHandle).not.toHaveBeenCalled();
+  });
+
+  it('stops a delayed guest import after the account changes', async () => {
+    let finish!: (value: { handles: string[] }) => void;
+    vi.spyOn(cfApi, 'listSavedHandles').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const add = vi.spyOn(cfApi, 'addSavedHandle');
+    setGuestState('tourist', ['petr']);
+    const registering = useAccountStore.getState().registerAccount('tracked@example.com', 'correct horse');
+    await vi.waitFor(() => expect(cfApi.listSavedHandles).toHaveBeenCalledWith('u-1'));
+    const current = useAccountStore.getState().account!;
+    useAccountStore.setState({ account: { ...current, id: 'u-2' }, status: 'authenticated' });
+    finish({ handles: [] });
+    await registering;
+    expect(add).not.toHaveBeenCalled();
+    expect(cfApi.listSavedHandles).toHaveBeenCalledWith('u-1');
   });
 });

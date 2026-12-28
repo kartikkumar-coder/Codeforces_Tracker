@@ -13,6 +13,8 @@ describe('DataPrivacyPage', () => {
       for (const name of ['Browser storage', 'Accounts and sync', 'Codeforces and external services', 'Feedback and payments', 'Manage your data']) {
         expect(screen.getByRole('heading', { name })).toBeVisible();
       }
+      expect(screen.getByText(/study records become eligible for cleanup after 35 days/i)).toBeVisible();
+      expect(screen.getByText(/hashed sign-in and recovery security counters/i)).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Sign in to your account' }));
       expect(auth).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByRole('link', { name: 'Open Practice' }));

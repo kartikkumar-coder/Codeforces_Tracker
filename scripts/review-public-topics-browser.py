@@ -88,7 +88,7 @@ def main():
                 hint.focus()
                 page.keyboard.press('Enter')
                 expect(hint.locator('..')).to_have_attribute('open', '')
-                expect(page.get_by_role('link', name='Practice Prefix sums')).to_have_attribute('href', '/practice?topic=prefix-sums')
+                expect(page.get_by_role('link', name='Practice Prefix sums')).to_have_attribute('href', '/practice?topic=prefix-sums#practice-topic-problems')
                 assert not api_calls, api_calls
                 page.get_by_role('link', name='All topics').first.click()
                 expect(page.get_by_role('heading', name='Competitive programming topics')).to_be_visible()
@@ -101,7 +101,7 @@ def main():
             page.goto(origin + '/topics/prefix-sums/', wait_until='networkidle')
             page.get_by_role('link', name='Practice Prefix sums').click()
             expect(page.get_by_label('Choose a topic')).to_have_value('prefix-sums')
-            expect(page.get_by_role('heading', name='Prefix sums', exact=True)).to_be_focused()
+            expect(page.get_by_role('heading', name='Practice this topic')).to_be_focused()
             assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1700
             page.get_by_label('Choose a topic').select_option('binary-search')
             assert 'topic=binary-search' in page.url

@@ -6,6 +6,7 @@ import hmac
 import json
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -18,6 +19,7 @@ from backend.middleware import CurrentSession, require_user
 from backend.services.auth import Account, Session
 from backend.services.billing import BillingError, BillingService
 from backend.services.billing_provider import BillingConfig, billing_config, checkout_url, verify_webhook
+from backend.services import support_contact
 from backend.services.practice_report import _calendar_text, _fold_calendar_line, practice_calendar, practice_report
 from backend.services.training_sync import TrainingSyncService
 from backend.storage import Database, SqliteDatabase
@@ -326,3 +328,55 @@ def test_webhook_and_private_routes_require_verified_account(tmp_path: Path, mon
         assert calendar.headers["cache-control"] == "no-store"
         assert calendar.headers["content-type"].startswith("text/calendar")
         assert client.get("/billing/reports/other/calendar", headers=headers).status_code == 404
+
+
+def test_new_checkout_requires_public_support_without_blocking_existing_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend.services.auth import USERS_SCHEMA_SQL
+
+    service = BillingService(SqliteDatabase(str(tmp_path / "support-gate.db")))
+    anyio.run(service.database.init_schema, (USERS_SCHEMA_SQL,))
+
+    async def seed() -> None:
+        await service.init_db()
+        await TrainingSyncService(service.database).replace("a", "Tourist", state(), 0)
+        await service.database.execute(
+            "INSERT INTO billing_purchases(payment_intent,user_id,session_id,amount,live) VALUES (?,?,?,?,?)",
+            ("pi_test_seed", "a", "cs_test_seed", 499, 0),
+        )
+
+    anyio.run(seed)
+    monkeypatch.setattr(routes, "billing_service", service)
+    monkeypatch.setattr(routes, "billing_config", lambda: CONFIG)
+    monkeypatch.setattr(routes, "verify_webhook", lambda raw, signature, secret: True)
+    monkeypatch.setattr(support_contact, "get_request_environment", lambda: None)
+    monkeypatch.setenv("BILLING_CHECKOUT_ENABLED", "true")
+    checkout_calls: list[str] = []
+
+    async def fixture_checkout(user_id: str, config: BillingConfig) -> str:
+        checkout_calls.append(user_id)
+        return "https://checkout.stripe.com/c/pay/fixture"
+
+    monkeypatch.setattr(service, "checkout", fixture_checkout)
+    app = FastAPI()
+    app.include_router(routes.router)
+    account = Account(id="a", email="a@example.test", is_admin=False, created_at=0, last_login_at=None)
+    session = Session(id="s", account=account, expires_at=100)
+    app.dependency_overrides[require_user] = lambda: CurrentSession(session=session, account=account)
+    with TestClient(app) as client:
+        for email in ("", "invalid", "help@example.com?subject=bad"):
+            monkeypatch.setattr(support_contact, "get_settings", lambda email=email: SimpleNamespace(support_public_email=email))
+            assert client.get("/billing/offer").json()["available"] is False
+            assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin}).status_code == 503
+            headers = {"X-Billing-Account": "a"}
+            assert client.get("/billing/status", headers=headers).json()["entitled"] is True
+            assert client.get("/billing/reports/tourist", headers=headers).status_code == 200
+            assert client.get("/billing/reports/tourist/calendar", headers=headers).status_code == 200
+            assert client.post("/billing/webhook", json={"livemode": False, "type": "ignored"}).status_code == 200
+        assert checkout_calls == []
+        monkeypatch.setattr(support_contact, "get_settings", lambda: SimpleNamespace(support_public_email="help@example.com"))
+        assert client.get("/billing/offer").json()["available"] is True
+        response = client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin})
+        assert response.status_code == 200
+        assert checkout_calls == ["a"]

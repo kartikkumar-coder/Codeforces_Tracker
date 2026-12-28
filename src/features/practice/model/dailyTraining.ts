@@ -18,13 +18,13 @@ export function suggestionReason(pick: LearningProblem, topicTitle: string, targ
 }
 
 export function buildDailyPlan(options: {
-  topicId: string; level: MasteryLevel; target: number; minutes: TrainingState['minutes']; now: number;
+  topicId: string; level: MasteryLevel; target: number; suggestionTarget?: number; minutes: TrainingState['minutes']; now: number;
   suggestions: readonly LearningProblem[]; cards: readonly ReviewCard[];
 }): DailyPlan {
-  const { topicId, level, target, minutes, now, suggestions, cards } = options;
+  const { topicId, level, target, suggestionTarget = target, minutes, now, suggestions, cards } = options;
   const selectedTopic = PRACTICE_TOPICS.find(topic => topic.id === topicId);
   const title = selectedTopic?.title ?? topicId;
-  const center = selectedTopic ? masteryTarget(selectedTopic, level, target) : target;
+  const center = selectedTopic ? masteryTarget(selectedTopic, level, suggestionTarget) : suggestionTarget;
   const tasks: TrainingTask[] = [{ id: `study:${topicId}:${level}`, kind: 'study', topicId, level,
     minutes: minutes === 30 ? 10 : minutes === 60 ? 15 : 20, reason: `Study the ${title} lesson and check your reasoning.` }];
   const used = new Set<string>();
@@ -59,7 +59,7 @@ export function buildDailyPlan(options: {
       topicId, level, minutes: duration, problem: reviewProblem(pick.problem), reason: suggestionReason(pick, title, center) });
     remaining -= duration;
   }
-  return { date: localDay(now), createdAt: now, topicId, level, target, minutes, tasks, done: [] };
+  return { date: localDay(now), createdAt: now, topicId, level, target, effectiveTarget: center, minutes, tasks, done: [] };
 }
 
 /** Seed at most the 20 most recent matching accepted problems from the last 30 days. */

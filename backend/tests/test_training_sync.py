@@ -59,6 +59,18 @@ def test_legacy_clients_preserve_paused_cards(tmp_path: Path) -> None:
     anyio.run(check)
 
 
+@pytest.mark.parametrize("effective", [None, True, 799, 10001, 1500.5, "1500"])
+def test_invalid_effective_plan_target_is_rejected(effective: Any) -> None:
+    """Reject malformed optional targets while allowing older plans to omit them."""
+    from backend.services.training_sync import TrainingDocument
+
+    plan = {"date": "2026-12-28", "createdAt": 100, "topicId": "implementation", "level": "advanced",
+            "target": 3000, "minutes": 60, "tasks": [], "done": []}
+    TrainingDocument.model_validate(state(plan=plan))
+    with pytest.raises(ValidationError):
+        TrainingDocument.model_validate(state(plan={**plan, "effectiveTarget": effective}))
+
+
 async def outcomes(database: Database) -> dict[str, object]:
     """Exercise the same compare-and-swap sequence against both adapters."""
     await seed_accounts(database, "a", "b")
@@ -91,6 +103,15 @@ async def outcomes(database: Database) -> dict[str, object]:
             "source": "manual", "stage": 0, "dueAt": 100, "lastReviewedAt": None, "revision": 1}
     await service.replace("a", "tourist", state(cards=[{**card, "pausedAt": 120}]), 10)
     result["legacy_pause"] = (await service.replace("a", "tourist", state(cards=[card]), 11)).model_dump()
+    plan = {"date": "2026-12-28", "createdAt": 100, "topicId": "implementation", "level": "advanced",
+            "target": 3000, "effectiveTarget": 1500, "minutes": 60,
+            "tasks": [{"id": "study", "kind": "study", "topicId": "implementation", "level": "advanced",
+                       "minutes": 15, "reason": "Read the lesson"}], "done": []}
+    await service.replace("a", "tourist", state(plan=plan), 12)
+    legacy_plan = {k: v for k, v in plan.items() if k != "effectiveTarget"}
+    result["legacy_plan"] = (await service.replace("a", "tourist", state(plan={**legacy_plan, "done": ["study"]}), 13)).model_dump()
+    result["new_legacy_plan"] = (await service.replace("a", "tourist", state(plan={**legacy_plan, "createdAt": 101}), 14)).model_dump()
+    result["manual_plan"] = (await service.replace("a", "tourist", state(plan={**plan, "effectiveTarget": 3000}), 15)).model_dump()
     return result
 
 
@@ -118,6 +139,14 @@ def test_sqlite_and_d1_parity(tmp_path: Path) -> None:
     legacy_state = legacy_pause["state"]
     assert isinstance(legacy_state, dict)
     assert legacy_state["training"]["cards"][0]["pausedAt"] == 120
+    legacy_plan = native["legacy_plan"]
+    new_legacy_plan = native["new_legacy_plan"]
+    manual_plan = native["manual_plan"]
+    assert isinstance(legacy_plan, dict) and isinstance(new_legacy_plan, dict) and isinstance(manual_plan, dict)
+    assert legacy_plan["state"]["training"]["plan"]["effectiveTarget"] == 1500
+    assert legacy_plan["state"]["training"]["plan"]["done"] == ["study"]
+    assert "effectiveTarget" not in new_legacy_plan["state"]["training"]["plan"]
+    assert manual_plan["state"]["training"]["plan"]["effectiveTarget"] == 3000
 
 
 @pytest.mark.parametrize("invalid", [None, {"since": -1, "events": []}, review_history(events=[{}]),

@@ -59,7 +59,7 @@ export function PublicTopicSite({ pathname }: { pathname: string }) {
             <section><h2>Continue learning</h2><h3>{lesson.study.developing.title}</h3>
               {lesson.study.developing.theory.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
               <p><strong>Try it.</strong> {lesson.study.developing.practice}</p>
-              <a className="topic-cta" href={`/practice?topic=${lesson.topic.id}`}>Practice {lesson.topic.title}</a>
+              <a className="topic-cta" href={`/practice?topic=${lesson.topic.id}#practice-topic-problems`}>Practice {lesson.topic.title}</a>
             </section>
           </article>
           {(prerequisites.length > 0 || next) && <nav className="topic-related" aria-label="Related topics">

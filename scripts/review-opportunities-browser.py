@@ -1,6 +1,8 @@
 """Exercise local competition planning with synthetic data and blocked external requests."""
 import argparse
 import os
+import re
+from datetime import date, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +23,7 @@ class StaticHandler(SimpleHTTPRequestHandler):
 
 
 def review(browser, origin, width, screenshots=None):
-    context = browser.new_context(viewport={"width": width, "height": 900},
+    context = browser.new_context(viewport={"width": width, "height": 900}, accept_downloads=True,
                                   reduced_motion="reduce", service_workers="block")
     writes, external, errors = [], [], []
 
@@ -59,12 +61,14 @@ def review(browser, origin, width, screenshots=None):
     page.get_by_role("button", name="Add an opportunity").focus()
     page.keyboard.press("Enter")
     expect(page.get_by_label("Competition name")).to_be_focused()
-    page.get_by_label("Competition name").fill("Synthetic contest")
+    title = "Synthetic contest 🌟, " + "é" * 30
+    page.get_by_label("Competition name").fill(title)
     link = page.get_by_label("Official competition link")
     link.fill("https://devpost.com.evil.test/example")
     expect(page.get_by_role("button", name="Save opportunity")).to_be_disabled()
     link.fill("https://devpost.com/hackathons/example")
-    page.get_by_label("Deadline date (optional)").fill("2028-02-29")
+    deadline = (date.today() + timedelta(days=30)).isoformat()
+    page.get_by_label("Deadline date (optional)").fill(deadline)
     page.get_by_label("Study focus (optional)").select_option("graphs")
     page.evaluate("""() => {
       const original = Storage.prototype.setItem;
@@ -78,10 +82,41 @@ def review(browser, origin, width, screenshots=None):
     }""")
     page.get_by_role("button", name="Save opportunity").click()
     expect(page.get_by_role("alert").filter(has_text="could not be saved")).to_be_visible()
-    expect(page.get_by_label("Competition name")).to_have_value("Synthetic contest")
+    expect(page.get_by_label("Competition name")).to_have_value(title)
     page.get_by_role("button", name="Retry opportunity storage").click()
     page.get_by_role("button", name="Save opportunity").click()
-    expect(page.get_by_role("heading", name="Synthetic contest")).to_be_visible()
+    expect(page.get_by_role("heading", name=title)).to_be_visible()
+    summary = page.get_by_role("region", name="Upcoming competition deadlines")
+    expect(summary.get_by_text(title)).to_be_visible()
+    expect(summary.locator("time")).to_have_attribute("datetime", deadline)
+    tools = page.locator("details").filter(has=page.get_by_role("heading", name="Competition opportunities", include_hidden=True))
+    tools.locator("summary").first.click()
+    expect(tools).not_to_have_attribute("open", "")
+    summary.get_by_role("link", name="Open competition planner").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="Competition opportunities")).to_be_focused()
+    expect(tools).to_have_attribute("open", "")
+    page.get_by_role("link", name="Open official link (opens new tab)").focus()
+    page.keyboard.press("Tab")
+    calendar_button = page.get_by_role("button", name=f"Download deadline for {title} (.ics)")
+    expect(calendar_button).to_be_focused()
+    with page.expect_download() as download_info:
+        page.keyboard.press("Enter")
+    download = download_info.value
+    assert download.failure() is None
+    assert download.suggested_filename == f"cf-tracker-deadline-{deadline}.ics"
+    content = download.path().read_bytes()
+    assert content.endswith(b"END:VCALENDAR\r\n")
+    assert b"\r" not in content.replace(b"\r\n", b"") and b"\n" not in content.replace(b"\r\n", b"")
+    assert all(len(line) <= 75 for line in content.split(b"\r\n"))
+    unfolded = content.replace(b"\r\n ", b"").decode("utf-8")
+    assert f"DTSTART;VALUE=DATE:{deadline.replace('-', '')}\r\nDURATION:P1D" in unfolded
+    assert "SUMMARY:Deadline: Synthetic contest 🌟\\, " + "é" * 30 in unfolded
+    assert "URL:https://devpost.com/hackathons/example\r\n" in unfolded
+    assert re.search(r"\r\nUID:[a-f0-9]{64}@cf-tracker\.invalid\r\n", unfolded)
+    assert re.search(r"\r\nDTSTAMP:\d{8}T\d{6}Z\r\n", unfolded)
+    assert "VALARM" not in unfolded and "cf-tracker-opportunities-v1" not in unfolded
+    download.delete()
     page.get_by_label("Submit on the official site").check()
     page.get_by_role("button", name="Record received prize").click()
     page.get_by_label("Currency").select_option("USD")
@@ -114,9 +149,12 @@ def review(browser, origin, width, screenshots=None):
     lesson_heading = page.get_by_role("heading", name="Graph traversal", exact=True).bounding_box()
     header = page.locator("header.workspace-topbar").bounding_box()
     assert header and lesson_heading and lesson_heading["y"] >= header["y"] + header["height"]
+    page.goto(origin + "/practice?topic=implementation#opportunity-planner-title", wait_until="networkidle")
+    expect(page.get_by_role("heading", name="Competition opportunities")).to_be_focused()
+    expect(page.get_by_label("Choose a topic")).to_have_value("implementation")
     assert not writes and not external and not errors, (writes, external, errors)
     context.close()
-    print(f"PASS {width}px: keyboard, validation, storage retry, receipt, reload, conflicting edit")
+    print(f"PASS {width}px: deadline summary and keyboard planner reveal, calendar download and ICS contents, validation, storage retry, receipt, reload, conflicting edit")
 
 
 def main():
