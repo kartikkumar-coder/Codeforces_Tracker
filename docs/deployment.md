@@ -584,3 +584,32 @@ and the export and restore drill in section 9 used the live database as its
 source. The version ids recorded in section 7 are present in the live
 deployment history. The drill database was deleted after the drill, as recorded
 in section 9.
+
+## 19. Release on 2026-12-28
+
+The local source commit `dacd35a` was deployed directly to the existing Worker.
+Version `b4ebd173-874d-42c0-ba3a-d09bde4bab44` received 100% of traffic.
+The previous version was `2db34ae6-9736-4847-bd18-a411cf732210`.
+The release used `wrangler deploy --keep-vars` to preserve existing variables
+and secret bindings. The email provider, sender and API key bindings remained
+present, along with D1 and the global pacer.
+
+Migrations 0010 through 0015 were applied to the remote database. The migration
+list reported no pending migrations. A protected local SQL export, checksum and
+Time Travel bookmark were recorded before the migration. Keep that backup in
+protected storage. A code rollback can redeploy the previous version without
+restoring data. Review database recovery separately before any restore.
+
+Read-only checks passed for the home page, Practice, pricing, a standalone
+lesson, password reset, health, experiment availability, billing availability
+and anonymous session rejection. Fresh browser contexts at desktop and mobile
+opened the guest lab and competition planner. A desktop guest also loaded the
+live problemset, started a plan and completed its study task locally. The
+checks sent no account write requests. Password email delivery and authenticated
+account operations were not tested against real accounts.
+
+Checkout and the optional experiment remain disabled. No provider sandbox or
+live purchase was performed. The release was deployed from the local feature
+branch without pushing or merging it. A future deployment from `main` can
+replace this version until the release source is reconciled through the
+authorized repository process.
