@@ -6,6 +6,8 @@ import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { contestStorageKey } from '@/features/practice/model/contestTraining';
 import { useContestStore } from '@/features/practice/model/useContestStore';
 import { weeklyDashboard } from '@/features/practice/model/weeklyDashboard';
+import { weeklyReflection } from '@/features/practice/model/weeklyReflection';
+import type { ReviewProblem } from '@/features/practice/model/reviewScheduler';
 import { focusPracticeSection, revealSection } from '@/features/practice/components/revealPracticeSection';
 import type { GoalSettings } from '@/features/practice/model/learningGoal';
 import type { HistoryQuality } from '@/features/practice/model/progressInsights';
@@ -20,6 +22,8 @@ interface Props {
   submissions: readonly CFSubmission[] | null;
   historyQuality: HistoryQuality;
   storageError?: string | null;
+  onOpenReflectionTopic?: (topicId: string) => void;
+  onBeginReflection?: (topicId?: string, problem?: ReviewProblem) => void;
 }
 
 const date = (time: number) => new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -31,7 +35,8 @@ export function WeeklyDashboard(props: Props) {
   return <Dashboard key={contestStorageKey(props.accountId, props.handle)} {...props} />;
 }
 
-function Dashboard({ accountId, handle, training, goal, submissions, historyQuality, storageError }: Props) {
+function Dashboard({ accountId, handle, training, goal, submissions, historyQuality, storageError,
+  onOpenReflectionTopic, onBeginReflection }: Props) {
   const { store, error } = useContestStore(contestStorageKey(accountId, handle));
   const [now, setNow] = useState(Date.now);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -57,6 +62,10 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
   const goalLabel = goal?.kind === 'rating' ? `${goal.rating} rating` : goal?.kind === 'topic'
     ? PRACTICE_TOPICS.find(t => t.id === goal.topicId)?.title ?? 'Topic goal' : null;
   const partial = historyQuality !== 'complete';
+  const reflection = weeklyReflection(view.week.start, now, training.journal,
+    historyQuality === 'complete' || historyQuality === 'partial' ? view.judged : [],
+    goal?.kind === 'topic' ? goal.topicId : null);
+  const reflectionTopic = PRACTICE_TOPICS.find(topic => topic.id === reflection?.topicId);
   return <section id="weekly-dashboard" aria-labelledby="weekly-dashboard-title"
     className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <header>
@@ -113,6 +122,21 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
         <a className={link + ' block'} href="#opportunity-planner-title" onClick={event => revealSection(event, 'opportunity-planner-title')}>Plan a competition opportunity</a>
       </div>
     </div>
+    <section aria-labelledby="weekly-reflection-title" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
+      <h3 id="weekly-reflection-title" className="font-semibold">Weekly reflection</h3>
+      {reflection && reflectionTopic ? <>
+        <p>{reflection.source === 'journal'
+          ? `An open ${reflection.category?.toLowerCase()} journal entry points to ${reflectionTopic.title}.`
+          : `A judged attempt in your loaded activity suggests revisiting ${reflectionTopic.title}.`}</p>
+        {reflection.problem && <p className="text-sm">Problem {reflection.problem.contestId}{reflection.problem.index} · {reflection.problem.name}</p>}
+        {reflection.source === 'judged' && <p className="text-sm">No acceptance for this problem appears in the loaded activity this week. A verdict alone does not identify the cause.</p>}
+        {onOpenReflectionTopic && <button type="button" className={link}
+          onClick={() => onOpenReflectionTopic(reflection.topicId)}>Review {reflectionTopic.title}</button>}
+      </> : <p>No recent difficulty is available to suggest a topic. Rest days are fine.</p>}
+      <p className="text-sm">What felt difficult, and what would you try next? Reflect only if useful.</p>
+      {onBeginReflection && <button type="button" className={link}
+        onClick={() => onBeginReflection(reflection?.topicId, reflection?.problem)}>Write in the mistake journal</button>}
+    </section>
     {accountId && <p><a className={link} href="/settings">Configure optional weekly practice reminders in notification settings</a></p>}
     <p className="text-sm text-[rgb(var(--muted-foreground))]">Goals, reviews and contest sessions shown here use the current profile’s saved training data.</p>
   </section>;

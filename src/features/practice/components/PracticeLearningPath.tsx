@@ -638,7 +638,9 @@ function LearningPath({
         problems={problems} submissions={submissions} onSchedule={scheduleReview} />
       <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
         submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
-        storageError={training.error || goals.error} />
+        storageError={training.error || goals.error}
+        onOpenReflectionTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')}
+        onBeginReflection={(id, problem) => beginJournal(problem, id)} />
       <details onToggle={event => { if (event.currentTarget.open) onRequestFullBank?.(); }}
         className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>

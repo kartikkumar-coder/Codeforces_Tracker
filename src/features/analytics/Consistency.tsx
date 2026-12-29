@@ -51,6 +51,16 @@ export function Consistency({ stats, submissions, ratingHistory }: ConsistencyPr
           <Button variant="outline" onClick={() => requestNavigation('heatmap')}>
             Open the activity lab
           </Button>
+          <a href="/practice#weekly-dashboard"
+            onClick={event => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              requestNavigation('practice');
+              window.history.replaceState(window.history.state, '', '/practice#weekly-dashboard');
+            }}
+            className="ml-3 font-medium text-[rgb(var(--primary))] underline underline-offset-4">
+            Reflect on this week in Practice
+          </a>
         </div>
       </section>
     </div>
