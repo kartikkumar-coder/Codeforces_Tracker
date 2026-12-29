@@ -14,13 +14,22 @@ Route = Literal["home", "practice", "overview", "solving", "consistency", "activ
                 "problems", "solve", "contests", "friends", "settings", "pricing",
                 "privacy", "support", "topics", "recovery"]
 Device = Literal["small", "medium", "large"]
-Metric = Literal["LCP", "INP", "CLS", "PRACTICE_READY", "PRACTICE_UNAVAILABLE"]
+Metric = Literal["LCP", "INP", "CLS", "PRACTICE_READY", "PRACTICE_UNAVAILABLE",
+                 "CATALOG_BYTES", "CATALOG_PARSE_MS", "CATALOG_REQUEST_MS",
+                 "CATALOG_CACHE_CLIENT", "CATALOG_CACHE_SHARED", "CATALOG_CACHE_HIT",
+                 "CATALOG_CACHE_MISS", "CATALOG_CACHE_STALE", "CATALOG_CACHE_UNKNOWN", "CATALOG_FAILURE"]
+CATALOG_STATES = {"CATALOG_CACHE_CLIENT", "CATALOG_CACHE_SHARED", "CATALOG_CACHE_HIT",
+                  "CATALOG_CACHE_MISS", "CATALOG_CACHE_STALE", "CATALOG_CACHE_UNKNOWN", "CATALOG_FAILURE"}
 BOUNDS: dict[str, tuple[float, ...]] = {
     "LCP": (500, 1000, 1500, 2500, 4000, 8000, 16000, 60000),
     "INP": (100, 200, 500, 1000, 2000, 5000, 16000, 60000),
     "CLS": (0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 20),
     "PRACTICE_READY": (250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 60000),
     "PRACTICE_UNAVAILABLE": (250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 60000),
+    "CATALOG_BYTES": (1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 10000000),
+    "CATALOG_PARSE_MS": (1, 2, 5, 10, 20, 50, 100, 250, 1000, 60000),
+    "CATALOG_REQUEST_MS": (50, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 60000),
+    **{name: (1,) for name in CATALOG_STATES},
 }
 DAILY_LIMIT = 1000
 RETENTION_DAYS = 30
@@ -41,7 +50,8 @@ class PerformanceSample(BaseModel):
     device: Device
     consent: Literal[True]
     task_consent: Literal[True] | None = None
-    metrics: dict[Metric, float] = Field(min_length=1, max_length=3)
+    catalog_consent: Literal[True] | None = None
+    metrics: dict[Metric, float] = Field(min_length=1, max_length=4)
 
     @model_validator(mode="after")
     def bounded_metrics(self) -> PerformanceSample:
@@ -50,6 +60,18 @@ class PerformanceSample(BaseModel):
             raise ValueError("Practice task metrics require separate consent and a single Practice outcome.")
         if not task_metrics and self.task_consent is not None:
             raise ValueError("Task consent is only valid for a Practice task sample.")
+        catalog_metrics = {name for name in self.metrics if name.startswith("CATALOG_")}
+        if catalog_metrics:
+            states = catalog_metrics & CATALOG_STATES
+            if (self.route != "practice" or self.catalog_consent is not True or task_metrics
+                    or len(catalog_metrics) != len(self.metrics) or len(states) != 1):
+                raise ValueError("Catalog metrics require separate consent and one catalog state.")
+            state = next(iter(states))
+            if self.metrics[state] != 1 or (state in {"CATALOG_FAILURE", "CATALOG_CACHE_CLIENT", "CATALOG_CACHE_SHARED"}
+                                           and len(catalog_metrics) != 1):
+                raise ValueError("Invalid catalog state.")
+        elif self.catalog_consent is not None:
+            raise ValueError("Catalog consent is only valid for catalog samples.")
         if any(value < 0 or value > BOUNDS[name][-1] for name, value in self.metrics.items()):
             raise ValueError("Metric is outside the accepted range.")
         return self

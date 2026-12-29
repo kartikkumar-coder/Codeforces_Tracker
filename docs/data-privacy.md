@@ -21,10 +21,12 @@ tools from a CDN when running code. The hosting provider and external services
 may retain request metadata under their own policies. Review those settings and
 the current service policies before launch.
 
-Optional page performance diagnostics and Practice readiness measurements have
-separate browser-local consent controls. Practice measurements contain only a
-duration, a ready or unavailable outcome and a broad screen-size category.
-They exclude saved plans and account identifiers. Anonymous histograms become
+Optional page performance diagnostics, Practice readiness measurements and
+Practice catalog diagnostics have separate browser-local consent controls.
+Readiness measurements contain a duration, a ready or unavailable outcome and
+a broad screen-size category and exclude saved plans. Catalog diagnostics contain first-page decoded
+size, parse and request times, cache status or a failure, and screen-size
+category. They exclude topics, queries and account identifiers. Anonymous histograms become
 eligible for cleanup after 30 UTC days, subject to scheduled cleanup. Hosting
 providers may retain request metadata under their own policies.
 

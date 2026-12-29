@@ -169,3 +169,26 @@ non-entry chunk at or above 500,000 bytes. The initial static closure moved
 from 560,067 bytes (171,086 gzip) to 560,199 bytes (171,135 gzip). The added
 measurement is optional and does not establish field performance or a 30%
 gain.
+
+### Catalog stage diagnostics
+
+A separate opt-in records bounded first-page decoded size, JSON parsing and
+request timing, cache outcomes and failures. Cancelled and withdrawn requests
+are excluded. A read-only report provides observed failure rates and cache
+counts. Field coverage is voluntary and compressed transfer size remains a
+lab measurement. Representative field results are still unavailable.
+
+
+The final catalog diagnostics build passed 1,003 frontend tests in 144 files,
+589 backend tests with one deployed-Worker parity check skipped, type and
+architecture checks, Ruff and mypy. The browser fixture passed at 1280 and
+390 pixels in light and dark themes with reduced motion and keyboard consent.
+Its scoped accessibility scans reported no violations.
+
+The ten lint warnings matched the unchanged baseline. The backend emitted
+147 warnings versus 146 on the previous revision. The additional warning
+was an HTTPX test-client deprecation from the catalog endpoint test. Vite
+reported plugin timings on both builds. No non-entry chunk reached the
+500,000-byte reporting threshold. The initial static closure grew from
+560,067 bytes (171,086 gzip) to 561,798 bytes (172,068 gzip). The diagnostic
+observer loads only for opted-in browsers.
