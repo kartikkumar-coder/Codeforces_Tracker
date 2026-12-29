@@ -17,8 +17,8 @@ jobs:
           import json, os, time, urllib.request, urllib.error
           now = int(time.time() * 1000)
           url = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CF_ACCOUNT"] + "/workers/observability/telemetry/query"
-          def query(parameters):
-              body = {"queryId":"cf-tracker-probe", "dry":True, "view":"events", "limit":20,
+          def query(parameters, view="events"):
+              body = {"queryId":"cf-tracker-probe", "dry":True, "view":view, "limit":20,
                       "timeframe":{"from":now-14400000,"to":now-300000},"parameters":parameters}
               request = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization":"Bearer " + os.environ["CF_TOKEN"], "Content-Type":"application/json"}, method="POST")
               try:
@@ -28,10 +28,12 @@ jobs:
                   raise SystemExit("Telemetry query HTTP status " + str(error.code)) from None
               if not data.get("success"):
                   raise SystemExit("Telemetry query unsuccessful")
-              return data.get("result", {}).get("events", {})
+              return data.get("result", {}).get(view, {})
           for key in ["$workers.scriptName", "$metadata.service"]:
               result = query({"filters":[{"key":key,"operation":"eq","type":"string","value":"cf-tracker"}]})
               print("worker filter", key, "count", result.get("count"))
+          result = query({"calculations":[{"operator":"count"}]}, "calculations")
+          print("account aggregate present", bool(result))
           for term in ["notification_job", "upstream_cache", "cf_tracker.operations"]:
               result = query({"needle":{"value":term}})
               events = result.get("events", [])
