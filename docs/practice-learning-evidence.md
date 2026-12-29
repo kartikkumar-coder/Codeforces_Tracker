@@ -17,6 +17,15 @@ a repeatable synthetic comparison of payload sizes and local build/parse time.
 The script verifies eligible IDs across all pages. It does not measure browser
 rendering, upstream cache behavior or network latency.
 
+After building, run `python -m scripts.benchmark_practice_browser` with Python
+Playwright and Chromium to compare the current catalog with a synthetic unpaged
+response in the same client. Set `CHROME_PATH` if needed. The script simulates
+network delay from compressed bytes, cold and warm server delays, and 4× CPU
+throttling at a mobile viewport. It checks that the recommended link is identical
+and reports plan availability, time through scripted clicks to the link,
+JSON parse time, request counts and bytes. It aborts on a failed journey. These
+measurements exclude real upstream services, devices and user behavior.
+
 ## Solve boundaries
 
 The default local comparison treats whitespace as token separators. Exact comparison normalizes Windows and Unix line endings and preserves other whitespace. Failed cases identify the first mismatch. Local results never establish an official verdict. The first runtime download may contact the displayed runtime host. A third-party statement request requires an explicit action and discloses both possible hosts. The original statement link remains available.
