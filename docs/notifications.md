@@ -1,5 +1,11 @@
 # Notifications
 
+Settings includes a read-only example of the weekly summary. Opening it does
+not change preferences or send a notification. The example shows the rolling
+seven-day window and the 1,000-submission limit. Actual summaries use the
+selected handle's activity and link to Practice for the next session.
+Opening the preview's Practice link uses a new tab to preserve unsaved settings.
+
 Signed-in accounts can configure a Codeforces handle, contest alerts, rating
 changes, streak reminders, weekly summaries, and tracker announcements in
 Settings → Notifications. The bell opens the account inbox. Alerts can be

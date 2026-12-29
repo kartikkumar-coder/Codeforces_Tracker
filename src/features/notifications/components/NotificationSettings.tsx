@@ -131,6 +131,18 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
         {prefs.weekly_summary && windows.summary !== null &&
           <p>Next Monday summary target in your device’s time zone: {formatDeviceTime(windows.summary)}.</p>}
       </div>
+      <details className="notification-settings__delivery">
+        <summary className="cursor-pointer font-semibold">Preview weekly summary</summary>
+        <div className="mt-3 space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
+          <p className="text-sm text-[rgb(var(--muted-foreground))]">Example only. Your summary uses the selected handle’s recent activity.</p>
+          <p className="font-semibold">Your weekly activity summary</p>
+          <p>8 submissions and 3 distinct accepted problems in the last 7 days (up to 1,000 recent submissions).</p>
+          <a href="/practice" target="_blank" rel="noopener noreferrer" className="inline-block text-[rgb(var(--primary))] underline">
+            Open Practice <span className="text-sm">(opens in a new tab)</span>
+          </a>
+        </div>
+        <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]">Opening this preview does not enable or send notifications.</p>
+      </details>
       {prefs.practice_reminder && <fieldset className="notification-settings__field">
         <legend>Weekly practice reminder</legend>
         <label htmlFor="practice-reminder-zone">Time zone</label>
