@@ -100,3 +100,36 @@ include shared assets and fonts. The chart and editor chunks appear in the
 reported asset lists. The mocked runtime adds a local build asset during the
 run and a stubbed external module request. Measure real runtime downloads
 separately in an authorized browser session before making runtime size claims.
+
+## Cold and warm HTTP cache comparison
+
+Run `python -m scripts.benchmark_route_performance --cache-comparison` after
+building. This compares the same visible tasks with fresh and prepopulated
+Chromium HTTP caches. Only hashed static assets are cacheable. API responses and
+documents remain uncached. Each warm trial opens the same task once, navigates
+to a blank local fixture, then opens it again. Runtime execution is excluded.
+The script verifies cache hits, alternates trial order and reports failures.
+External HTTPS is blocked and external DNS resolution is disabled.
+
+The December 2026 comparison completed all 48 measured journeys with three
+trials per condition and no failed tasks. Values below are median milliseconds
+from navigation to the visible task, including automation overhead.
+
+| Task | Desktop cold / warm | Slow mobile cold / warm |
+| --- | --- | --- |
+| Search | 257 / 85 | 2,322 / 537 |
+| Practice plan | 633 / 219 | 3,715 / 1,272 |
+| Rating chart | 1,093 / 302 | 4,179 / 1,142 |
+| Solve editor | 594 / 937 | 3,945 / 1,427 |
+
+The corresponding p95 values in milliseconds were 339 / 86, 636 / 219,
+1,123 / 304 and 596 / 955 on desktop, and 2,488 / 564, 3,763 / 1,273,
+4,377 / 1,714 and 4,033 / 1,690 on slow mobile, in the same task order.
+
+Warm static transfers were zero except for a median 12,472 bytes on the
+slow-mobile editor journey. A late-loaded asset was not always in the cache
+after the prewarm checkpoint. The desktop editor was slower in this small
+warm sample. These results do not establish a general speed gain. The JSON
+output includes nearest-rank p95 values, cache hits and failure details.
+With three trials, p95 is the maximum. Real-device, production cache and
+field interaction measurements remain necessary.
