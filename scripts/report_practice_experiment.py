@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 EXPERIMENT_ID = "practice-next-step-v1"
+EXPERIMENT_V2 = "practice-next-step-v2"
 FOLLOWUP_SECONDS = 4 * 3600
 RETENTION_SECONDS = 35 * 86400
 MINIMUM_PRIVATE_CELL = 10
@@ -28,7 +29,8 @@ def timestamp(value: object) -> int:
 
 def build_report(database: Path, plan: dict[str, Any], now: int) -> dict[str, Any]:
     """Never export tokens or partial cohorts. Open the database read-only."""
-    if plan.get("experimentId") != EXPERIMENT_ID:
+    experiment_id = plan.get("experimentId")
+    if experiment_id not in (EXPERIMENT_ID, EXPERIMENT_V2):
         raise ValueError("Unexpected experiment ID.")
     if (plan.get("primaryMetric") != "Full Practice checklist completed within four hours"
             or plan.get("guardrailMetric") != "Confusing guidance reported within four hours"):
@@ -46,21 +48,36 @@ def build_report(database: Path, plan: dict[str, Any], now: int) -> dict[str, An
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         connection.execute("PRAGMA query_only = ON")
         run = connection.execute(
-            "SELECT starts_at,ends_at FROM practice_experiment_runs WHERE id=?", (EXPERIMENT_ID,),
+            "SELECT starts_at,ends_at FROM practice_experiment_runs WHERE id=?", (experiment_id,),
         ).fetchone()
         if run != (start, end):
             raise ValueError("Stored window does not match the predeclared plan.")
-        rows = connection.execute(
-            """SELECT arm,COUNT(*),SUM(completed),SUM(confusing)
-               FROM practice_experiment_sessions
-               WHERE experiment_id=? AND assigned_at>=? AND assigned_at<?
-                 AND revoked=0 AND arm IS NOT NULL GROUP BY arm""", (EXPERIMENT_ID, start, end),
-        ).fetchall()
-    counts = {arm: {"assigned": count, "completed": completed, "guardrailEvents": confusing}
-              for arm, count, completed, confusing in rows}
+        if experiment_id == EXPERIMENT_V2:
+            rows = connection.execute(
+                """SELECT s.arm,COUNT(*),SUM(s.completed),SUM(s.confusing),COUNT(o.token_hash),
+                          SUM(o.exposed),SUM(o.started),SUM(o.exposed*o.started)
+                   FROM practice_experiment_sessions s LEFT JOIN practice_experiment_observations o
+                     ON o.token_hash=s.token_hash
+                   WHERE s.experiment_id=? AND s.assigned_at>=? AND s.assigned_at<?
+                     AND s.revoked=0 AND s.arm IS NOT NULL GROUP BY s.arm""", (experiment_id, start, end),
+            ).fetchall()
+            if any(count != observed for _, count, _, _, observed, _, _, _ in rows):
+                raise ValueError("Observation records are incomplete. The report cannot be verified.")
+            counts = {arm: {"assigned": count, "completed": completed, "guardrailEvents": confusing,
+                            "exposed": exposed, "started": started, "exposedStarted": both}
+                      for arm, count, completed, confusing, _, exposed, started, both in rows}
+        else:
+            rows = connection.execute(
+                """SELECT arm,COUNT(*),SUM(completed),SUM(confusing)
+                   FROM practice_experiment_sessions
+                   WHERE experiment_id=? AND assigned_at>=? AND assigned_at<?
+                     AND revoked=0 AND arm IS NOT NULL GROUP BY arm""", (experiment_id, start, end),
+            ).fetchall()
+            counts = {arm: {"assigned": count, "completed": completed, "guardrailEvents": confusing}
+                      for arm, count, completed, confusing in rows}
     if any(counts.get(arm, {}).get("assigned", 0) < MINIMUM_PRIVATE_CELL for arm in ("control", "variant")):
         raise ValueError("Cohort suppressed because an arm has fewer than ten participants.")
-    return {"experimentId": EXPERIMENT_ID, "startsAt": plan["startsAt"], "endsAt": plan["endsAt"],
+    return {"experimentId": experiment_id, "startsAt": plan["startsAt"], "endsAt": plan["endsAt"],
             "asOf": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "control": counts["control"], "variant": counts["variant"]}
 

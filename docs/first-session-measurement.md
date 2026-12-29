@@ -26,6 +26,11 @@ For D1, use the same aggregate SQL in `scripts/report-first-session.py` against 
 
 The denominator includes only accepted opt-in starts. It excludes people who decline, cannot store data, abandon before a plan starts, or never deliver the start. Offline failures, blocked requests, server limits, browser resets, multiple devices, concurrent tabs and self-reported tasks can bias the result. The token deduplicates retries for a session, and the browser claim is best effort across simultaneous tabs. This is not a unique-person measure or a causal estimate of learning outcomes.
 
+The separately consented [Practice guidance study](experiments.md) also records
+ready-preview exposure and full-plan starts in v2. Its assigned and exposed
+denominators are reported separately. The two measures cannot be joined to
+identify a learner or interpreted as measurements of verified learning.
+
 ## Verification
 
 ~~~powershell

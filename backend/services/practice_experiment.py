@@ -16,11 +16,12 @@ from backend.services.first_session import CLOCK_SKEW_SECONDS, SESSION_SECONDS
 from backend.storage import D1Database, Database, SqliteDatabase, get_request_environment
 
 EXPERIMENT_ID = "practice-next-step-v1"
+EXPERIMENT_V2 = "practice-next-step-v2"
 RETENTION_SECONDS = 35 * 86400
 GLOBAL_LIMIT = 500
 WINDOW_SECONDS = 3600
 Arm = Literal["control", "variant"]
-Action = Literal["assign", "completed", "confusing", "revoke"]
+Action = Literal["assign", "exposed", "started", "completed", "confusing", "revoke"]
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS practice_experiment_runs (
@@ -37,6 +38,10 @@ SCHEMA = (
        window_start INTEGER PRIMARY KEY, hits INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS practice_experiment_event_windows (
        window_start INTEGER PRIMARY KEY, hits INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS practice_experiment_observations (
+       token_hash TEXT PRIMARY KEY,
+       exposed INTEGER NOT NULL DEFAULT 0 CHECK (exposed IN (0, 1)),
+       started INTEGER NOT NULL DEFAULT 0 CHECK (started IN (0, 1)))""",
 )
 
 
@@ -71,6 +76,7 @@ class ExperimentInput(BaseModel):
     token: str = Field(pattern=r"^v2[a-f0-9]{64}$")
     action: Action
     consent: bool
+    protocol: Literal[2] | None = None
 
     @field_validator("consent")
     @classmethod
@@ -98,13 +104,13 @@ class ExperimentService:
             await self.database.init_schema(SCHEMA)
             self.ready = True
 
-    async def _window(self, window: ExperimentWindow) -> None:
+    async def _window(self, window: ExperimentWindow, experiment_id: str) -> None:
         await self.database.execute(
             "INSERT INTO practice_experiment_runs(id,starts_at,ends_at) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING",
-            (EXPERIMENT_ID, window.starts_at, window.ends_at),
+            (experiment_id, window.starts_at, window.ends_at),
         )
         row = await self.database.fetch_one("SELECT starts_at,ends_at FROM practice_experiment_runs WHERE id=?",
-                                            (EXPERIMENT_ID,))
+                                            (experiment_id,))
         if not row or row["starts_at"] != window.starts_at or row["ends_at"] != window.ends_at:
             raise ExperimentConflict
 
@@ -119,24 +125,28 @@ class ExperimentService:
 
     async def record(self, data: ExperimentInput, window: ExperimentWindow | None, now: int) -> Arm | None:
         """Return the stable arm for assignment, and deduplicate all subsequent actions."""
+        experiment_id = EXPERIMENT_V2 if data.protocol == 2 else EXPERIMENT_ID
+        if data.action in ("exposed", "started") and data.protocol != 2:
+            raise ExperimentConflict
         issued = int(data.token[2:10], 16)
         if data.action != "revoke":
             if window is None or not -CLOCK_SKEW_SECONDS <= now - issued <= SESSION_SECONDS + CLOCK_SKEW_SECONDS:
                 raise ExperimentConflict
         await self.init_db()
         # Bound fabricated event work independently of assignment and withdrawal capacity.
-        if data.action in ("completed", "confusing") and not await self._reserve(now, events=True):
+        if data.action in ("exposed", "started", "completed", "confusing") and not await self._reserve(now, events=True):
             raise ExperimentConflict
         digest = hashlib.sha256(data.token.encode()).hexdigest()
         row = await self.database.fetch_one(
             "SELECT arm,assigned_at,revoked FROM practice_experiment_sessions WHERE token_hash=? AND experiment_id=?",
-            (digest, EXPERIMENT_ID),
+            (digest, experiment_id),
         )
         if data.action == "revoke" and row:
             await self.database.execute(
                 "UPDATE practice_experiment_sessions SET revoked=1,completed=0,confusing=0 WHERE token_hash=?",
                 (digest,),
             )
+            await self.database.execute("DELETE FROM practice_experiment_observations WHERE token_hash=?", (digest,))
             return None
         if data.action == "revoke" and now - issued > SESSION_SECONDS + CLOCK_SKEW_SECONDS:
             # No new assignment can use this expired token and no retained row exists.
@@ -150,12 +160,12 @@ class ExperimentService:
             await self.database.execute(
                 """INSERT INTO practice_experiment_sessions(token_hash,experiment_id,arm,assigned_at,revoked)
                    VALUES (?,?,NULL,?,1) ON CONFLICT(token_hash) DO UPDATE SET revoked=1,completed=0,confusing=0""",
-                (digest, EXPERIMENT_ID, now),
+                (digest, experiment_id, now),
             )
             return None
         if window is None:
             raise ExperimentConflict
-        await self._window(window)
+        await self._window(window, experiment_id)
         if data.action == "assign" and row is None:
             if not window.starts_at <= now < window.ends_at:
                 raise ExperimentConflict
@@ -164,23 +174,43 @@ class ExperimentService:
             arm: Arm = secrets.choice(("control", "variant"))
             await self.database.execute(
                 """INSERT INTO practice_experiment_sessions(token_hash,experiment_id,arm,assigned_at)
-                   VALUES (?,?,?,?) ON CONFLICT(token_hash) DO NOTHING""", (digest, EXPERIMENT_ID, arm, now),
+                   VALUES (?,?,?,?) ON CONFLICT(token_hash) DO NOTHING""", (digest, experiment_id, arm, now),
             )
+        if data.action == "assign" and data.protocol == 2:
+            await self.database.execute(
+                """INSERT INTO practice_experiment_observations(token_hash)
+                   SELECT token_hash FROM practice_experiment_sessions
+                   WHERE token_hash=? AND experiment_id=? AND revoked=0 AND arm IS NOT NULL
+                   ON CONFLICT(token_hash) DO NOTHING""", (digest, experiment_id),
+            )
+        if data.action in ("exposed", "started"):
+            column = "exposed" if data.action == "exposed" else "started"
+            result = await self.database.execute(
+                f"""UPDATE practice_experiment_observations SET {column}=1 WHERE token_hash=?
+                    AND EXISTS (SELECT 1 FROM practice_experiment_sessions s WHERE s.token_hash=?
+                    AND s.experiment_id=? AND s.revoked=0 AND s.assigned_at BETWEEN ? AND ?)""",
+                (digest, digest, experiment_id, now - SESSION_SECONDS, now),
+            )
+            if result.rowcount != 1:
+                raise ExperimentConflict
+            return None
         elif data.action in ("completed", "confusing"):
             # Only the two literal column names above can enter this statement.
             column = "completed" if data.action == "completed" else "confusing"
             result = await self.database.execute(
                 f"""UPDATE practice_experiment_sessions SET {column}=1
                     WHERE token_hash=? AND experiment_id=? AND revoked=0 AND arm IS NOT NULL
-                    AND assigned_at<=? AND assigned_at>=?""",
-                (digest, EXPERIMENT_ID, now, now - SESSION_SECONDS),
+                    AND assigned_at<=? AND assigned_at>=?
+                    AND (?=0 OR EXISTS (SELECT 1 FROM practice_experiment_observations o
+                        WHERE o.token_hash=practice_experiment_sessions.token_hash AND o.started=1))""",
+                (digest, experiment_id, now, now - SESSION_SECONDS, int(data.protocol == 2 and data.action == "completed")),
             )
             if result.rowcount != 1:
                 raise ExperimentConflict
             return None
         row = await self.database.fetch_one(
             "SELECT arm,assigned_at,revoked FROM practice_experiment_sessions WHERE token_hash=? AND experiment_id=?",
-            (digest, EXPERIMENT_ID),
+            (digest, experiment_id),
         )
         if (not row or row["revoked"] or row["arm"] not in ("control", "variant")
                 or not isinstance(row["assigned_at"], int) or not 0 <= now - row["assigned_at"] <= SESSION_SECONDS):
@@ -189,6 +219,13 @@ class ExperimentService:
 
     async def prune(self, now: int) -> None:
         await self.init_db()
+        await self.database.execute(
+            """DELETE FROM practice_experiment_observations WHERE token_hash IN
+               (SELECT o.token_hash FROM practice_experiment_observations o
+                LEFT JOIN practice_experiment_sessions s ON s.token_hash=o.token_hash
+                WHERE s.token_hash IS NULL OR s.revoked=1 OR s.assigned_at<? LIMIT 500)""",
+            (now - RETENTION_SECONDS,),
+        )
         await self.database.execute(
             """DELETE FROM practice_experiment_sessions WHERE token_hash IN
                (SELECT token_hash FROM practice_experiment_sessions WHERE assigned_at<?

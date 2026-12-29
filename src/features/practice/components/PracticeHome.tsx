@@ -16,6 +16,7 @@ interface Props {
   canUpgrade?: boolean;
   blockedReason?: string;
   experimentGuidance?: boolean;
+  onExperimentExposure?: () => void;
   continuation?: CompletionContinuation | null;
   continuationUnavailable?: boolean;
   partialHistory?: boolean;
@@ -31,13 +32,26 @@ function focusTask(id?: string) {
   element?.scrollIntoView?.({ block: 'center' });
 }
 
-export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, experimentGuidance = false, continuation, continuationUnavailable = false, partialHistory = false, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
+export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAvailable = false, canUpgrade = false, blockedReason, experimentGuidance = false, onExperimentExposure, continuation, continuationUnavailable = false, partialHistory = false, onStartLessonOnly, onStart, onLesson, onComplete }: Props) {
   const next = started ? nextTrainingTask(plan, completed) : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
+  const section = useRef<HTMLElement>(null);
   const focusAfter = useRef<string | null>(null);
   const [error, setError] = useState('');
   const topic = PRACTICE_TOPICS.find(item => item.id === (next?.topicId ?? plan.topicId));
   const count = plan.tasks.filter(task => completed.includes(task.id)).length;
+  useEffect(() => {
+    if (!onExperimentExposure || !section.current || typeof IntersectionObserver === 'undefined') return;
+    let visible = false;
+    const report = () => { if (visible && document.visibilityState === 'visible') onExperimentExposure(); };
+    const observer = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.1);
+      report();
+    }, { threshold: 0.1 });
+    observer.observe(section.current);
+    document.addEventListener('visibilitychange', report);
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', report); };
+  }, [onExperimentExposure]);
   useEffect(() => {
     if (focusAfter.current && focusAfter.current !== next?.id) {
       focusAfter.current = null;
@@ -58,7 +72,8 @@ export function PracticeHome({ plan, started, completed, canStart, lessonOnlyAva
     event.preventDefault();
     requestSolveNavigation(contestId, index, topicId, 'home', level);
   };
-  return <section aria-labelledby="practice-home-title" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
+  return <section ref={section} aria-labelledby="practice-home-title" onFocusCapture={onExperimentExposure} onClickCapture={onExperimentExposure}
+    className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
     <p className="text-sm font-medium text-[rgb(var(--primary))]">Your next action</p>
     <h2 ref={heading} id="practice-home-title" tabIndex={-1} className="font-display text-2xl font-semibold text-[rgb(var(--foreground))]">
       {!started ? 'Start today’s session' : !next ? 'Today’s session is complete' : next.kind === 'study' ? `Study ${topic?.title ?? 'the next lesson'}`

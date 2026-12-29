@@ -603,6 +603,8 @@ function LearningPath({
       </div>}
       <PracticeHome plan={plan} started={!!activePlan} completed={completedTasks}
         continuation={continuation} continuationUnavailable={continuationUnavailable} partialHistory={hasProfile && canLoadOlder}
+        onExperimentExposure={experiment.session?.protocol === 2 && experiment.session.arm && !experiment.paused
+          && !experiment.expired && !experiment.session.revoking && canStartFull && !activePlan ? experiment.expose : undefined}
         experimentGuidance={experiment.processing && !experiment.paused && !experiment.expired
           && !experiment.session?.revoking && experiment.session?.arm === 'variant'}
         canStart={canStartFull} onStart={() => startPlan(false)} onLesson={openLesson} onComplete={completeTask}

@@ -78,7 +78,8 @@ export function usePracticeExperiment(eligible: boolean, planCreatedAt: number |
     try {
       if (localStorage.getItem(EXPERIMENT_CLAIM)) return;
       const session: ExperimentSession = { token: newMeasurementToken(Date.now()), arm: null, revoking: false,
-        planCreatedAt: null, completed: false, confusing: false, confusionWanted: false };
+        planCreatedAt: null, completed: false, confusing: false, confusionWanted: false,
+        protocol: 2, exposureWanted: false, exposed: false, started: false };
       sessionStorage.setItem(EXPERIMENT_SESSION, JSON.stringify(session));
       localStorage.setItem(EXPERIMENT_CLAIM, '1');
       publish({ session, paused: false, error: null });
@@ -124,6 +125,14 @@ export function usePracticeExperiment(eligible: boolean, planCreatedAt: number |
     save({ ...old, session: { ...old.session, confusionWanted: true } });
   }, [eligible, save]);
 
+  const expose = useCallback(() => {
+    const old = current.current;
+    const s = old.session;
+    if (!eligible || !availability.processing || old.paused || !s?.arm || s.protocol !== 2
+      || s.revoking || s.exposureWanted || s.planCreatedAt !== null) return;
+    save({ ...old, session: { ...s, exposureWanted: true } });
+  }, [eligible, availability.processing, save]);
+
   useEffect(() => {
     const s = snapshot.session;
     if (!s) return;
@@ -149,15 +158,20 @@ export function usePracticeExperiment(eligible: boolean, planCreatedAt: number |
     }
     const expired = clock - Number.parseInt(s.token.slice(2, 10), 16) * 1000 > EXPERIMENT_DURATION;
     const action = s.revoking ? 'revoke' : expired ? null : !s.arm ? 'assign'
+      : s.protocol === 2 && s.exposureWanted && !s.exposed ? 'exposed'
+      : s.protocol === 2 && s.planCreatedAt !== null && !s.started ? 'started'
       : s.confusionWanted && !s.confusing ? 'confusing'
         : complete && s.planCreatedAt !== null && s.planCreatedAt === planCreatedAt && !s.completed ? 'completed' : null;
     if (!action) return;
     const controller = new AbortController();
-    void sendExperiment(s.token, action, controller.signal).then(arm => {
+    const request = s.protocol === 2 ? sendExperiment(s.token, action, controller.signal, 2)
+      : sendExperiment(s.token, action, controller.signal);
+    void request.then(arm => {
       if (controller.signal.aborted || current.current.session !== s) return;
       if (action === 'revoke') { save({ session: null, paused: true, error: null }); return; }
       save({ ...current.current, session: { ...s, ...(action === 'assign' ? { arm } : action === 'confusing'
-        ? { confusing: true } : { completed: true }) } });
+        ? { confusing: true } : action === 'exposed' ? { exposed: true } : action === 'started'
+          ? { started: true } : { completed: true }) } });
     }).catch(() => {
       if (!controller.signal.aborted) publish({ ...current.current, error: s.revoking
         ? 'Withdrawal could not be confirmed. Retry removal.' : 'Experiment request failed. Retry or withdraw.' });
@@ -175,5 +189,5 @@ export function usePracticeExperiment(eligible: boolean, planCreatedAt: number |
   const refreshAvailability = useCallback(() => setAvailabilityAttempt(n => n + 1), []);
   const expired = !!snapshot.session && clock - Number.parseInt(snapshot.session.token.slice(2, 10), 16) * 1000 > EXPERIMENT_DURATION;
   return { ...snapshot, available: eligible && availability.available, processing: eligible && availability.processing,
-    expired, join, resume, stop, retry, refreshAvailability, start, confusing };
+    expired, join, resume, stop, retry, refreshAvailability, start, confusing, expose };
 }

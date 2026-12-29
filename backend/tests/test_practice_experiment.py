@@ -20,10 +20,40 @@ NOW = 1_800_000_000
 WINDOW = ExperimentWindow(NOW - 60, NOW + 7200)
 
 
-def event(action: str, suffix: str = "a", issued: int = NOW) -> ExperimentInput:
+def event(action: str, suffix: str = "a", issued: int = NOW, protocol: int | None = None) -> ExperimentInput:
     return ExperimentInput.model_validate({
         "token": f"v2{issued:08x}" + suffix * 56, "action": action, "consent": True,
+        **({"protocol": protocol} if protocol else {}),
     })
+
+
+@pytest.mark.anyio
+async def test_versioned_observations_and_withdrawal(tmp_path: Path) -> None:
+    async def exercise(service: ExperimentService) -> None:
+        with pytest.raises(ExperimentConflict):
+            await service.record(event("exposed"), WINDOW, NOW)
+        with pytest.raises(ExperimentConflict):
+            await service.record(event("started", protocol=2), WINDOW, NOW)
+        arm = await service.record(event("assign", protocol=2), WINDOW, NOW)
+        assert arm in ("control", "variant")
+        with pytest.raises(ExperimentConflict):
+            await service.record(event("completed", protocol=2), WINDOW, NOW + 1)
+        for action in ("exposed", "exposed", "started", "started", "completed", "confusing"):
+            assert await service.record(event(action, protocol=2), WINDOW, NOW + 2) is None
+        observations = await service.database.fetch_all("SELECT exposed,started FROM practice_experiment_observations")
+        assert [(row["exposed"], row["started"]) for row in observations] == [(1, 1)]
+        rows = await service.database.fetch_all("SELECT experiment_id,completed,confusing FROM practice_experiment_sessions")
+        assert [(row["experiment_id"], row["completed"], row["confusing"]) for row in rows] == [(module.EXPERIMENT_V2, 1, 1)]
+        with pytest.raises(ExperimentConflict):
+            await service.record(event("assign"), WINDOW, NOW + 2)
+        await service.record(event("revoke", protocol=2), None, NOW + 3)
+        assert await service.database.fetch_all("SELECT * FROM practice_experiment_observations") == []
+        with pytest.raises(ExperimentConflict):
+            await service.record(event("started", protocol=2), WINDOW, NOW + 4)
+
+    await exercise(ExperimentService(SqliteDatabase(str(tmp_path / "v2.db"))))
+    async with d1_environment(migrated_connection()) as d1:
+        await exercise(ExperimentService(d1))
 
 
 @pytest.mark.anyio

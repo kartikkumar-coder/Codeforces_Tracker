@@ -32,15 +32,19 @@ describe('consented Practice experiment', () => {
     expect(storage.size).toBe(0);
     act(() => result.current.join());
     await waitFor(() => expect(result.current.session?.arm).toBe('variant'));
+    act(() => result.current.expose());
+    await waitFor(() => expect(result.current.session?.exposed).toBe(true));
+    expect(api.sendExperiment).toHaveBeenCalledWith(token, 'exposed', expect.any(AbortSignal), 2);
     act(() => result.current.start(now, true));
+    await waitFor(() => expect(result.current.session?.started).toBe(true));
     rerender({ plan: now + 1, complete: true });
-    expect(api.sendExperiment).toHaveBeenCalledTimes(1);
+    expect(api.sendExperiment).toHaveBeenCalledTimes(3);
     rerender({ plan: now, complete: true });
     await waitFor(() => expect(result.current.session?.completed).toBe(true));
     act(() => result.current.confusing());
     await waitFor(() => expect(result.current.session?.confusing).toBe(true));
     act(() => result.current.confusing());
-    expect(vi.mocked(api.sendExperiment).mock.calls.map(call => call[1])).toEqual(['assign', 'completed', 'confusing']);
+    expect(vi.mocked(api.sendExperiment).mock.calls.map(call => call[1])).toEqual(['assign', 'exposed', 'started', 'completed', 'confusing']);
   });
 
   it('withdraws before a delayed assignment and ignores its response', async () => {
@@ -72,6 +76,23 @@ describe('consented Practice experiment', () => {
       .toEqual([[token, 'assign'], [token, 'assign'], [token, 'revoke']]);
   });
 
+  it('retries exposure before sending a pending start and completion', async () => {
+    const { result, rerender } = renderHook(({ complete }) => usePracticeExperiment(true, complete ? now : null, complete),
+      { initialProps: { complete: false } });
+    await waitFor(() => expect(result.current.available).toBe(true));
+    act(() => result.current.join());
+    await waitFor(() => expect(result.current.session?.arm).toBe('variant'));
+    vi.mocked(api.sendExperiment).mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.expose());
+    await waitFor(() => expect(result.current.error).toMatch(/failed/));
+    act(() => result.current.start(now, true));
+    rerender({ complete: true });
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.session?.completed).toBe(true));
+    expect(vi.mocked(api.sendExperiment).mock.calls.map(call => call[1]))
+      .toEqual(['assign', 'exposed', 'exposed', 'started', 'completed']);
+  });
+
   it('pauses on reload, preserves withdrawal across failure and retries removal', async () => {
     const session: api.ExperimentSession = { token, arm: 'control', revoking: false, planCreatedAt: null,
       completed: false, confusing: false, confusionWanted: false };
@@ -98,6 +119,21 @@ describe('consented Practice experiment', () => {
     await waitFor(() => expect(result.current.session).toBeNull());
     expect(api.sendExperiment).toHaveBeenCalledWith(token, 'revoke', expect.any(AbortSignal));
     expect(api.sendExperiment).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an existing legacy session on its original protocol', async () => {
+    storage.set(api.EXPERIMENT_CLAIM, '1');
+    storage.set(api.EXPERIMENT_SESSION, JSON.stringify({ token, arm: 'control', revoking: false,
+      planCreatedAt: null, completed: false, confusing: false, confusionWanted: false }));
+    const { result } = renderHook(() => usePracticeExperiment(true, null, false));
+    await waitFor(() => expect(result.current.processing).toBe(true));
+    act(() => result.current.resume());
+    act(() => result.current.expose());
+    act(() => result.current.start(now, true));
+    expect(api.sendExperiment).not.toHaveBeenCalled();
+    act(() => result.current.stop());
+    await waitFor(() => expect(result.current.session).toBeNull());
+    expect(api.sendExperiment).toHaveBeenCalledWith(token, 'revoke', expect.any(AbortSignal));
   });
 
   it('fails closed when storage or availability is unavailable', async () => {
@@ -153,7 +189,7 @@ describe('consented Practice experiment', () => {
     const withdraw = await screen.findByRole('button', { name: 'Withdraw from study' });
     withdraw.focus();
     fireEvent.click(withdraw);
-    await waitFor(() => expect(api.sendExperiment).toHaveBeenCalledWith(token, 'revoke', expect.any(AbortSignal)));
+    await waitFor(() => expect(api.sendExperiment).toHaveBeenCalledWith(token, 'revoke', expect.any(AbortSignal), 2));
   });
 
   it('rejects malformed stored sessions', () => {

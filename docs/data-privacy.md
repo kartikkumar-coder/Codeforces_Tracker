@@ -36,7 +36,7 @@ and their messages from the application database. See
 An administrator reply creates an in-app notification without the message text.
 This does not send an email.
 Optional guest Practice guidance studies record a hashed token, assignment time,
-variant and completion or confusion flags. Records become eligible for cleanup
+variant and exposure, start, completion or confusion flags. Records become eligible for cleanup
 after 35 days, subject to the scheduled job. Withdrawal clears outcomes and
 excludes the assignment from reporting. See [Experiments](experiments.md).
 Optional payment checkout uses Stripe. See [Paid Practice reports](billing-reports.md)
