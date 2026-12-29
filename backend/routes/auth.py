@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Pa
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.config import get_settings
-from backend.middleware import CurrentSession, require_user
+from backend.middleware import CurrentSession, require_browser_intent, require_user
 from backend.models import (
     APIResponse,
     ErrorResponse,
@@ -457,10 +457,7 @@ async def logout(request: Request) -> dict[str, bool]:
     and expires normally or is replaced by the next login.
     """
     # Older same-origin browser clients send Origin without the custom header.
-    origin = request.headers.get("origin")
-    same_origin = origin == f"{request.url.scheme}://{request.url.netloc}"
-    if request.headers.get("x-requested-with") != "XMLHttpRequest" and not same_origin:
-        raise HTTPException(403, "Invalid request.", headers=_PRIVATE_HEADERS)
+    require_browser_intent(request)
     settings = get_settings()
     token = request.cookies.get(settings.session_cookie_name)
     if token:

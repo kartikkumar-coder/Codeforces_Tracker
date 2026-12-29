@@ -1,6 +1,7 @@
 """Regression tests for the account endpoints and the administrator gate."""
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import anyio
 import httpx
@@ -191,9 +192,40 @@ def test_every_cache_admin_surface_succeeds_for_an_admin(
     )
     assert login.status_code == 200
 
-    response = client.request(method, path)
+    response = client.request(method, path, headers={"X-Requested-With": "XMLHttpRequest"})
 
     assert response.status_code == 200, path
+
+
+@pytest.mark.parametrize(("path", "operation"), (
+    ("/api/general/cache/clear", "clear"),
+    ("/api/general/cache/cleanup", "cleanup_expired"),
+    ("/api/cache/clear", "clear"),
+))
+def test_cache_admin_mutations_require_browser_intent(
+    client: TestClient, auth: AuthService, monkeypatch: pytest.MonkeyPatch, path: str, operation: str,
+) -> None:
+    """A cookie alone cannot trigger cache mutations from a form or an opaque origin."""
+    anyio.run(auth.provision_admin, "admin@example.com", ORDINARY_PASSWORD)
+    assert client.post("/api/auth/login", json={
+        "email": "admin@example.com", "password": ORDINARY_PASSWORD,
+    }).status_code == 200
+    action = AsyncMock(return_value=0)
+    monkeypatch.setattr(cache_module.cache_service, operation, action)
+
+    for origin in (None, "null", "https://untrusted.example"):
+        headers = {"Origin": origin} if origin else {}
+        assert client.post(path, data={"submit": "1"}, headers=headers).status_code == 403
+    preflight = client.options(path, headers={
+        "Origin": "https://untrusted.example", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "X-Requested-With",
+    })
+    assert "access-control-allow-origin" not in preflight.headers
+    action.assert_not_awaited()
+
+    assert client.post(path, headers={"Origin": "http://testserver"}).status_code == 200
+    assert client.post(path, headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 200
+    assert action.await_count == 2
 
 
 def test_an_expired_session_is_rejected_and_the_account_survives(

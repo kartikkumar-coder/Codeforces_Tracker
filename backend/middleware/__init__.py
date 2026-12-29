@@ -226,6 +226,21 @@ async def require_admin(request: Request) -> CurrentSession:
     return CurrentSession(session=session, account=session.account)
 
 
+def require_browser_intent(request: Request) -> None:
+    """Reject simple cross-origin requests to cookie-authenticated mutations."""
+    origin = request.headers.get("origin")
+    same_origin = origin == f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("x-requested-with") != "XMLHttpRequest" and not same_origin:
+        raise HTTPException(403, "Invalid request.", headers={"Cache-Control": "no-store"})
+
+
+async def require_admin_mutation(request: Request) -> CurrentSession:
+    """Preserve the private admin gate before checking mutation intent."""
+    current = await require_admin(request)
+    require_browser_intent(request)
+    return current
+
+
 def setup_middleware(app):
     """Setup all middleware for the application."""
     settings = get_settings()
