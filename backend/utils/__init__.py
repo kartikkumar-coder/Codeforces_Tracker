@@ -7,6 +7,15 @@ from typing import Optional
 from backend.config import get_settings
 
 
+class WorkerLogFormatter(logging.Formatter):
+    """Keep operational events and omit application message and exception data."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if record.name == "cf_tracker.operations":
+            return record.getMessage()
+        return f"{record.name} {record.levelname}"
+
+
 def setup_logging() -> None:
     """Configure application logging."""
     settings = get_settings()
@@ -24,6 +33,15 @@ def setup_logging() -> None:
     logging.getLogger("uvicorn").setLevel(logging.INFO)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    if sys.platform == "emscripten":
+        # Persist only bounded operational messages in Worker logs.
+        logging.getLogger("cf_tracker.operations").setLevel(logging.INFO)
+        for handler in logging.getLogger().handlers:
+            handler.setLevel(logging.INFO)
+            handler.setFormatter(WorkerLogFormatter())
+            handler.addFilter(lambda record: record.name == "cf_tracker.operations" or record.levelno >= logging.WARNING)
+        return
 
     # Add file handler if log_file is configured
     if settings.log_file:

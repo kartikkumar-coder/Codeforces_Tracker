@@ -55,9 +55,13 @@ def local_config(source: str, upstream_port: int, database_id: str, experiment_n
     parsed = tomllib.loads(source)
     allowed = {"name", "main", "compatibility_date", "compatibility_flags", "base_dir",
                "build", "assets", "triggers", "vars", "rules", "d1_databases",
-               "durable_objects", "migrations"}
+               "durable_objects", "migrations", "observability"}
     if set(parsed) - allowed or len(parsed.get("d1_databases", [])) != 1:
         raise ValueError("Worker configuration changed. Review local isolation first.")
+    if parsed.get("observability") != {"redact_query_string": True, "logs": {
+        "enabled": True, "head_sampling_rate": 1, "invocation_logs": False, "persist": True,
+    }}:
+        raise ValueError("Unexpected Worker observability configuration.")
     if set(parsed["d1_databases"][0]) != {
         "binding", "database_name", "database_id", "migrations_dir", "migrations_table",
     }:
