@@ -6,6 +6,10 @@ import type { CFProblem } from '@/shared/types';
 
 class CatalogChangedError extends Error {}
 
+// A slightly larger first page avoids a second round trip for medium-sized topics.
+const FIRST_PAGE_SIZE = 3000;
+const NEXT_PAGE_SIZE = 5000;
+
 /** Read one consistent catalog version. Restart once if the index changes. */
 export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSignal): Promise<{ problems: CFProblem[]; stale: boolean }> {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -19,7 +23,7 @@ export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSign
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         const result = await cfApi.getPracticeCatalogPage({
           tags: topic.tags, curated: curatedTopicIds(topic.id), excluded: excludedTopicTags(topic.id),
-          minimumRating: topic.minimumRating, offset, limit: 2000, version,
+          minimumRating: topic.minimumRating, offset, limit: offset === 0 ? FIRST_PAGE_SIZE : NEXT_PAGE_SIZE, version,
         }, signal);
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         if (!result.version || (version && result.version !== version)) throw new CatalogChangedError('Catalog version changed.');

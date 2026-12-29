@@ -21,8 +21,8 @@ describe('topic catalog', () => {
     const result = await fetchTopicCatalog(topic, controller.signal);
     expect(result.problems.map(item => item.index)).toEqual(['A', 'B', 'C']);
     expect(fetch).toHaveBeenNthCalledWith(1, expect.objectContaining({ tags: topic.tags, minimumRating: topic.minimumRating,
-      excluded: ['trees', 'shortest paths', 'dsu', 'flows', '2-sat'], offset: 0, limit: 2000 }), controller.signal);
-    expect(fetch).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: 2, version: 'v1' }), controller.signal);
+      excluded: ['trees', 'shortest paths', 'dsu', 'flows', '2-sat'], offset: 0, limit: 3000 }), controller.signal);
+    expect(fetch).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: 2, limit: 5000, version: 'v1' }), controller.signal);
   });
 
   it('restarts once on an index change and never combines versions', async () => {

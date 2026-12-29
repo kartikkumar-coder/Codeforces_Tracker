@@ -11,7 +11,7 @@ remain open where evidence or owner approval is required.
 | First session and return | Practice exposes a reasoned next action, preserves the selected goal, and offers a lesson when problems are unavailable. Existing saved steps and reviews remain accessible. | Observe uncoached learners and measure task success, assistance and delayed transfer. Follow the [pilot guide](pilot-study.md). |
 | Prerequisites and evidence | Both learning paths share prerequisite decisions. Evidence distinguishes self-reports, judged work and checkpoint results. Implementation and Sorting include rotating diagnostic items, partially worked exercises and optional delayed coding tasks with local checks and reflection. | Review item quality with subject specialists and calibrate against delayed unseen tasks. Other topics retain a single diagnostic item. |
 | Feedback and solving | Local example results are explained separately from official verdicts. Output comparison, a statement-reader choice and draft export support recovery and independent attempts. | Test whether learners understand feedback and transfer their approach to a fresh problem. |
-| Practice data | Versioned, filtered catalog pages reduce the first response and retain the full-bank fallback. Tests cover version changes, cancellation, stale data and target changes. | Compare cold and warm time to a usable recommendation on representative devices and networks. The proposed 30% timing gain remains unmeasured. |
+| Practice data | Versioned, filtered catalog pages reduce the first response and retain the full-bank fallback. Tests cover version changes, cancellation, stale data and target changes. A controlled browser benchmark compares unpaged and paged responses. | Compare on representative devices and networks. The proposed 30% timing gain was not reached in the controlled benchmark. |
 | Profile, problems and contests | Metrics identify their denominator and history scope. Rating changes can be unknown. Contest and tag recommendations explain their destination and preserve the learner's target. Search cancels superseded previews. | Observe whether users interpret metrics correctly and can return from Practice. |
 | Accounts and privacy | Settings have stable sections and a data inventory. Account indicators and controls distinguish the viewed profile from the signed-in owner. Recovery remains single-use and isolated from the new flows. | Review actual retention, processor rights, contacts and jurisdiction with the owner and qualified advisers. |
 | Appearance and notifications | A reversible focus preset, keyboard controls and local-time reminder previews are available. Shared goals show update times and can be revoked. | Manually test assistive technology, zoom, low-powered devices and notification fatigue. |
@@ -71,3 +71,21 @@ Solver detail requests pass through the Worker to validate the identifier
 before forwarding valid requests to static assets. Malformed identifiers
 receive a 404 with a link back to Practice. This adds a Worker invocation to
 direct solver page loads. Other known pages and assets retain static routing.
+
+### Controlled catalog browser benchmark
+
+The built client was tested with 11,643 synthetic problems and three measured
+trials per condition after a warm-up. All 24 measured journeys produced the same
+recommendation. The unpaged response was 1,308,143 decoded bytes and 80,748 gzip
+bytes. The paged response was 258,750 decoded bytes and 14,853 gzip bytes, an
+82% reduction in first-response gzip bytes. A 3,000-item first page avoided a
+second request for this fixture. Subsequent pages allow up to 5,000 items.
+
+Median time from navigation through scripted clicks to the recommendation link
+was 2,078 ms unpaged and 2,065 ms paged on desktop with a cold simulated cache,
+and 1,572 ms and 1,753 ms with a warm cache. On the 4× CPU, 390-pixel,
+slow-network simulation the corresponding times were 2,891 ms and 2,955 ms cold,
+and 3,117 ms and 2,720 ms warm. The 30% target was not met. The experiment
+simulates server and network delays and includes browser automation overhead.
+It does not establish field latency, real cache performance or results for dense
+submission histories. See `scripts/benchmark_practice_browser.py` to repeat it.
