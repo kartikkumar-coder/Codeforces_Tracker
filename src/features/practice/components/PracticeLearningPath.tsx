@@ -25,6 +25,7 @@ import { localDay, mergeTrainingProgress, readTrainingState, trainingStorageKey,
 import { useTrainingState } from '@/features/practice/model/useTrainingState';
 import { useLearningPreferences } from '@/features/practice/model/useLearningPreferences';
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
+import { usePracticeTaskMeasurement } from '@/features/practice/model/usePracticeTaskMeasurement';
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
 import { isTrainingSyncOff, useTrainingSync } from '@/features/practice/model/useTrainingSync';
 import { normalizeBackupProfile, parseTrainingBackup, previewTrainingBackup, type TrainingBackup } from '@/features/practice/model/trainingBackup';
@@ -394,6 +395,8 @@ function LearningPath({
   const experiment = usePracticeExperiment(measurementEligible, activePlan?.createdAt ?? null,
     !!activePlan && activePlan.tasks.length > 0 && activePlan.tasks.every(task => completedTasks.includes(task.id)));
   const canStartFull = !problemsLoading && !problemsFailed && !submissionsLoading && dailySuggestions.length > 0;
+  usePracticeTaskMeasurement(activePlan ? 'skip' : problemsLoading || submissionsLoading ? 'pending'
+    : canStartFull ? 'ready' : 'unavailable');
   const lessonOnlyAvailable = !activePlan && !problemsLoading && !submissionsLoading && (problemsFailed || !dailySuggestions.length);
   const canUpgrade = !!activePlan && canStartFull && !activePlan.tasks.some(task => task.kind === 'practice' || task.kind === 'stretch');
   const planChanged = !!activePlan && (plan.topicId !== topic.id || plan.level !== level || plan.target !== planTarget

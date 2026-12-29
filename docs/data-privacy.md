@@ -7,7 +7,7 @@ required disclosures for the actual service and hosting configuration.
 
 Practice keeps local progress in browser storage. Optional training sync sends
 the supported snapshot, including journal notes, to the signed-in account.
-Diagnostics, delayed transfer schedules and results, coding lab drafts,
+Learning diagnostic answers, delayed transfer schedules and results, coding lab drafts,
 competition opportunity plans, self-reported prize amounts and certain
 preferences remain local. Lab code can be downloaded separately. Transfer
 drafts can be cleared in the transfer editor. Transfer reflection text stays
@@ -20,6 +20,13 @@ fallbacks can contact a public archive or reader. The browser loads execution
 tools from a CDN when running code. The hosting provider and external services
 may retain request metadata under their own policies. Review those settings and
 the current service policies before launch.
+
+Optional page performance diagnostics and Practice readiness measurements have
+separate browser-local consent controls. Practice measurements contain only a
+duration, a ready or unavailable outcome and a broad screen-size category.
+They exclude saved plans and account identifiers. Anonymous histograms become
+eligible for cleanup after 30 UTC days, subject to scheduled cleanup. Hosting
+providers may retain request metadata under their own policies.
 
 Feedback is submitted only after consent. Its record excludes account and
 handle fields, although people can include identifying information in free text.

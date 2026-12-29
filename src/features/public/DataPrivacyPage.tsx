@@ -34,7 +34,7 @@ export function DataPrivacyPage({ onNavigate, signedIn }: DataPrivacyPageProps) 
           <h2>Codeforces and external services</h2>
           <p>Profile lookups and problem data use Codeforces. The information available through Codeforces depends on its own visibility rules. Opening a statement may request its public URL from a statement archive or reader. Running code downloads language tools from public CDN services. The runtime runs in an isolated browser frame with network access limited to those services.</p>
           <p>External services and hosting infrastructure may receive network information under their own policies.</p>
-          <p>Optional anonymous page performance diagnostics can be enabled in Settings. They do not include account identifiers, handles, code or journal text.</p>
+          <p>Optional anonymous page performance diagnostics and separate Practice readiness measurements can be enabled in Settings. Practice measurements send a duration, outcome and broad screen-size category. They exclude saved plans, account identifiers, handles, code and journal text.</p>
         </section>
         <section>
           <h2>Feedback and payments</h2>

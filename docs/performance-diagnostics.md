@@ -199,3 +199,24 @@ Network delay is simulated from gzip size, RTT and a cache delay. Mobile uses
 The best observed gain was about 24.6%, below the proposed 30% target.
 The cold mobile median regressed about 3.8%. Field performance and larger
 samples remain unverified.
+
+
+## Optional Practice readiness measurement
+
+The separate Settings control is off by default and does not change the
+existing page-vitals preference. On a new Practice workspace mount, an opted-in
+browser measures elapsed time until a new full plan can start or the first
+settled result has no available plan. Saved plans are excluded. A profile switch
+can start a new mount. The first outcome is recorded at most once per mount.
+Withdrawal before the outcome prevents the send. Durations over 60 seconds
+are omitted, and background tabs can inflate elapsed time.
+
+The request contains only the Practice route, broad viewport category,
+separate consent, and one duration with its outcome. It omits credentials,
+URLs, topic, handle, target and code. The existing daily cap and 30-day
+histogram retention also apply. The read-only report shows p75 bucket upper
+bounds and sample counts for each outcome when the minimum count is met.
+Use comparable cohorts and windows. These counts do not identify unique
+people or establish a causal improvement. Failed delivery, opt-in selection,
+timeouts and excluded saved plans can bias the results. Catalog size, parse
+cost and cache behavior remain measured by the controlled lab benchmarks.

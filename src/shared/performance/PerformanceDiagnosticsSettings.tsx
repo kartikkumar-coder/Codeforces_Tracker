@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
 import { PERFORMANCE_CONSENT_EVENT, PERFORMANCE_CONSENT_KEY, performanceConsent, setPerformanceConsent } from './diagnostics';
+import { PRACTICE_TASK_CONSENT_EVENT, PRACTICE_TASK_CONSENT_KEY, practiceTaskConsent, setPracticeTaskConsent } from './practiceTask';
 
 export function PerformanceDiagnosticsSettings() {
   const [enabled, setEnabled] = useState(performanceConsent);
+  const [taskEnabled, setTaskEnabled] = useState(practiceTaskConsent);
   const [error, setError] = useState(false);
   useEffect(() => {
-    const refresh = () => setEnabled(performanceConsent());
+    const refresh = () => { setEnabled(performanceConsent()); setTaskEnabled(practiceTaskConsent()); };
     const storage = (event: StorageEvent) => {
-      if (event.key === PERFORMANCE_CONSENT_KEY || event.key === null) refresh();
+      if (event.key === PERFORMANCE_CONSENT_KEY || event.key === PRACTICE_TASK_CONSENT_KEY || event.key === null) refresh();
     };
     window.addEventListener(PERFORMANCE_CONSENT_EVENT, refresh);
+    window.addEventListener(PRACTICE_TASK_CONSENT_EVENT, refresh);
     window.addEventListener('storage', storage);
     return () => {
       window.removeEventListener(PERFORMANCE_CONSENT_EVENT, refresh);
+      window.removeEventListener(PRACTICE_TASK_CONSENT_EVENT, refresh);
       window.removeEventListener('storage', storage);
     };
   }, []);
@@ -28,6 +32,17 @@ export function PerformanceDiagnosticsSettings() {
         else setError(true);
       }} />
       Share anonymous performance measurements
+    </label>
+    <p className="text-sm">Separately, you can share the time from starting the Practice workspace until a new full plan is ready,
+      or whether no plan was available. This sends only a duration, outcome and screen-size category.
+      Saved plans are excluded. This choice is off by default.</p>
+    <label className="inline-flex min-h-11 items-center gap-2">
+      <input type="checkbox" checked={taskEnabled} onChange={event => {
+        const next = event.target.checked;
+        if (setPracticeTaskConsent(next)) { setTaskEnabled(next); setError(false); }
+        else setError(true);
+      }} />
+      Share anonymous Practice readiness measurements
     </label>
     {error && <p role="alert">Browser storage is unavailable. The preference could not be saved.</p>}
   </section>;
