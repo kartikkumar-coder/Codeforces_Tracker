@@ -2,6 +2,7 @@ import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/c
 import { MASTERY_STUDY } from '@/features/practice/model/masteryStudy';
 import { STUDY_REASONING } from '@/features/practice/study/reasoning';
 import type { MasteryLevel } from '@/features/practice/model/mastery';
+import { WORKED_QUESTIONS } from '@/features/public/topics/workedQuestions';
 
 export type TopicRoute = { kind: 'index' } | { kind: 'topic'; id: string } | { kind: 'missing' };
 
@@ -37,7 +38,8 @@ export function publicTopic(id: string) {
   const topic = PRACTICE_TOPICS.find(item => item.id === id);
   const study = MASTERY_STUDY[id];
   if (!topic || !study) return null;
-  return { topic, study, check: STUDY_REASONING[id]?.checks.foundation };
+  return { topic, study, check: STUDY_REASONING[id]?.checks.foundation,
+    workedQuestion: WORKED_QUESTIONS.find(question => question.topicId === id) };
 }
 
 export function topicGroups(): { stage: string; topics: PracticeTopic[] }[] {
@@ -54,5 +56,7 @@ export function topicMetadata(route: TopicRoute) {
   };
   const lesson = route.kind === 'topic' ? publicTopic(route.id) : null;
   if (!lesson) return { title: 'Topic not found | CF Tracker', description: 'This topic is not in the public curriculum.', path: null };
-  return { title: `${lesson.topic.title} lesson | CF Tracker`, description: lesson.topic.goal, path: topicPath(lesson.topic.id) };
+  return { title: `${lesson.topic.title} lesson | CF Tracker`,
+    description: lesson.workedQuestion ? lesson.workedQuestion.question + ' ' + lesson.topic.goal : lesson.topic.goal,
+    path: topicPath(lesson.topic.id) };
 }

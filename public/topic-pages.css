@@ -48,3 +48,7 @@ body { margin: 0; background: #f5f6fb; color: #20243a; }
   .topic-site { --surface: #191c29; --border: #34394c; --muted: #aab4ca; --accent: #b4a6ff; }
 }
 @media (prefers-reduced-motion: reduce) { .topic-site { scroll-behavior: auto; } }
+
+.topic-main #worked-question { scroll-margin-top: 16px; }
+.topic-starter ul { margin: 12px 0 0; }
+.topic-starter ul a { min-height: 44px; display: inline-flex; align-items: center; }

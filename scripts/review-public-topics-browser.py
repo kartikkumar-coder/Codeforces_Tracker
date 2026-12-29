@@ -116,7 +116,20 @@ def main():
                 assert not api_calls, api_calls
                 page.get_by_role('link', name='All topics').first.click()
                 expect(page.get_by_role('heading', name='Competitive programming topics')).to_be_visible()
-                print(f'PASS {width}x{height}: standalone HTML, keyboard, lesson links and disclosure without JavaScript')
+                for topic in ('prefix-sums', 'binary-search', 'graphs'):
+                    page.locator(f'a[href="/topics/{topic}/#worked-question"]').click()
+                    worked = page.locator('#worked-question')
+                    expect(worked.get_by_role('heading')).to_be_visible()
+                    check = worked.get_by_text('Try a related check')
+                    check.focus()
+                    page.keyboard.press('Enter')
+                    answer = worked.get_by_text('Show the answer')
+                    answer.focus()
+                    page.keyboard.press('Enter')
+                    expect(answer.locator('..')).to_have_attribute('open', '')
+                    page.get_by_role('link', name='All topics').first.click()
+                assert not api_calls, api_calls
+                print(f'PASS {width}x{height}: standalone HTML, worked questions, keyboard, links and disclosure without JavaScript')
                 context.close()
             context = browser.new_context(viewport={'width': 390, 'height': 844}, reduced_motion='reduce', service_workers='block')
             context.route('**/*', route_request)
