@@ -134,6 +134,15 @@ async def test_cache_get_expired_returns_a_falsy_expired_payload(cache_service: 
 
 
 @pytest.mark.anyio
+async def test_expired_entry_preserves_payload_and_exact_deadline(cache_service: CacheService) -> None:
+    """The fallback deadline comes from the stored row, including fractional seconds."""
+    await cache_service.set("deadline", [], ttl=-1)
+    await cache_service.database.execute("UPDATE cache SET expires_at = ? WHERE key = ?", (1234.25, "deadline"))
+    assert await cache_service.get_expired_entry("deadline") == ([], 1234.25)
+    assert await cache_service.get_expired_entry("missing") is None
+
+
+@pytest.mark.anyio
 async def test_cache_get_expired_does_not_refresh_the_row(cache_service: CacheService) -> None:
     """Reading an expired row leaves its expiry untouched."""
     await cache_service.set("kept", {"v": 1}, ttl=-1)

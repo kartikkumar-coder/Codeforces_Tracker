@@ -152,7 +152,7 @@ class CFApi {
   private readonly CACHE_MAX_ENTRIES: number;
   private inflightRequests = new Map<string, Promise<{ data: unknown; stale: boolean }>>();
   private cacheGeneration = 0;
-  private readonly staleProfileResources = new Map<string, Set<'profile' | 'rating' | 'submissions'>>();
+  private readonly staleProfileResources = new Map<string, Map<string, number | null>>();
 
   constructor(config: Partial<CFApiConfig> = {}) {
     this.CACHE_DURATION = config.cacheDuration ?? 5 * 60 * 1000;
@@ -181,7 +181,8 @@ class CFApi {
         const match = (response.config.url ?? '').match(/^\/user\/([^/]+)(?:\/(rating|submissions))?$/);
         if (match?.[1]) {
           const resource = match[2] === 'rating' || match[2] === 'submissions' ? match[2] : 'profile';
-          this.recordProfileResponse(decodeURIComponent(match[1]), resource, response.headers['x-cf-stale']);
+          this.recordProfileResponse(decodeURIComponent(match[1]), resource, response.headers['x-cf-stale'],
+            response.headers['x-cf-cache-expired-at'], response.config.params?.from);
         }
         return response;
       },
@@ -204,19 +205,43 @@ class CFApi {
     this.staleProfileResources.delete(handle.trim().toLowerCase());
   }
 
+  /** Forget metadata for older pages when their data is discarded. */
+  clearOlderSubmissionFreshness(handle: string): void {
+    const key = handle.trim().toLowerCase();
+    const resources = this.staleProfileResources.get(key);
+    if (!resources) return;
+    for (const resource of resources.keys()) if (resource.startsWith('submissions:')) resources.delete(resource);
+    if (!resources.size) this.staleProfileResources.delete(key);
+  }
+
   hasStaleProfileData(handle: string): boolean {
     return (this.staleProfileResources.get(handle.trim().toLowerCase())?.size ?? 0) > 0;
+  }
+
+  isStaleProfileResource(handle: string, resource: 'profile' | 'rating' | 'submissions'): boolean {
+    return this.staleProfileResources.get(handle.trim().toLowerCase())?.has(resource) ?? false;
+  }
+
+  /** Earliest reported cache freshness deadline among stale profile resources. */
+  getStaleProfileExpiredAt(handle: string): number | null {
+    const values = [...(this.staleProfileResources.get(handle.trim().toLowerCase())?.values() ?? [])]
+      .filter((value): value is number => value !== null);
+    return values.length ? Math.min(...values) : null;
   }
 
   private recordProfileResponse(
     handle: string,
     resource: 'profile' | 'rating' | 'submissions',
-    staleHeader: unknown
+    staleHeader: unknown,
+    expiryHeader: unknown,
+    from: unknown
   ): void {
     const key = handle.trim().toLowerCase();
-    const resources = this.staleProfileResources.get(key) ?? new Set<'profile' | 'rating' | 'submissions'>();
-    if (String(staleHeader ?? '') === '1') resources.add(resource);
-    else resources.delete(resource);
+    const resources = this.staleProfileResources.get(key) ?? new Map<string, number | null>();
+    const resourceKey = resource === 'submissions' && typeof from === 'number' && from > 1 ? `submissions:${from}` : resource;
+    const expiry = typeof expiryHeader === 'string' && /^\d{1,16}$/.test(expiryHeader) ? Number(expiryHeader) : NaN;
+    if (String(staleHeader ?? '') === '1') resources.set(resourceKey, Number.isSafeInteger(expiry) && expiry <= 8_640_000_000_000_000 ? expiry : null);
+    else resources.delete(resourceKey);
     if (resources.size > 0) this.staleProfileResources.set(key, resources);
     else this.staleProfileResources.delete(key);
   }
@@ -512,9 +537,10 @@ class CFApi {
     }
   }
 
-  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT, from = 1, fresh = false): Promise<CFSubmission[]> {
+  async getUserSubmissions(handle: string, count = SUBMISSION_FETCH_LIMIT, from = 1, fresh = false, signal?: AbortSignal): Promise<CFSubmission[]> {
     const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/submissions`, {
       params: { ...(from === 1 ? { count } : { count, from }), ...(fresh ? { fresh: true } : {}) },
+      ...(signal ? { signal } : {}),
     });
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
@@ -548,8 +574,8 @@ class CFApi {
     }));
   }
 
-  async getUserRatingHistory(handle: string): Promise<CFRatingChange[]> {
-    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/rating`);
+  async getUserRatingHistory(handle: string, signal?: AbortSignal): Promise<CFRatingChange[]> {
+    const response = await this.client.get<APIResponse<any[]>>(`/user/${encodeURIComponent(handle)}/rating`, signal ? { signal } : undefined);
     if (!response.data.success) {
       throw new ApiError({ kind: 'unknown', message: response.data.error || 'API request failed' });
     }

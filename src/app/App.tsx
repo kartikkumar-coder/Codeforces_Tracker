@@ -98,6 +98,9 @@ function AppContent() {
   const [submissionsAvailable, setSubmissionsAvailable] = useState(false);
   const [isSubmissionHistoryLoading, setIsSubmissionHistoryLoading] = useState(false);
   const [profileDataStale, setProfileDataStale] = useState(false);
+  const [refreshingStale, setRefreshingStale] = useState(false);
+  const staleRefreshRef = useRef(0);
+  const staleRefreshControllerRef = useRef<AbortController | null>(null);
   const [nextSubmissionOffset, setNextSubmissionOffset] = useState<number | null>(null);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [olderHistoryError, setOlderHistoryError] = useState<string | null>(null);
@@ -177,6 +180,9 @@ function AppContent() {
   const loadUserData = useCallback(async (handle: string, navigateTo: Page | null = null, knownUser?: CFUser): Promise<boolean> => {
     const generation = loadGenerationRef.current + 1;
     loadGenerationRef.current = generation;
+    staleRefreshRef.current++;
+    staleRefreshControllerRef.current?.abort();
+    staleRefreshControllerRef.current = null;
     const submissionRequest = ++submissionRequestRef.current;
     const previousPending = pendingRef.current;
     pendingRef.current = null;
@@ -194,6 +200,7 @@ function AppContent() {
     setIsLoadingOlder(false);
     setOlderHistoryError(null);
     setProfileDataStale(false);
+    setRefreshingStale(false);
     olderRequestRef.current = null;
     try {
       const userRequest = knownUser ? Promise.resolve(knownUser) : cfApi.getUserInfo(handle);
@@ -310,6 +317,7 @@ function AppContent() {
       const data = fresh ? await cfApi.getUserSubmissions(currentUser.handle, SUBMISSION_FETCH_LIMIT, 1, true)
         : await cfApi.getUserSubmissions(currentUser.handle);
       if (loadGenerationRef.current !== generation || submissionRequestRef.current !== submissionRequest) return false;
+      cfApi.clearOlderSubmissionFreshness(currentUser.handle);
       setSubmissions(data);
       setSubmissionsAvailable(true);
       setStats(calculateProblemStats(data));
@@ -325,8 +333,49 @@ function AppContent() {
     }
   }, [currentUser]);
 
+  const refreshStaleProfile = useCallback(async () => {
+    if (!currentUser || refreshingStale || isLoadingOlder || isSubmissionHistoryLoading || ratingStatus === 'loading') return;
+    const generation = loadGenerationRef.current;
+    const refresh = ++staleRefreshRef.current;
+    const controller = new AbortController();
+    staleRefreshControllerRef.current = controller;
+    const submissionRequest = ++submissionRequestRef.current;
+    setRefreshingStale(true);
+    const [profile, rating, history] = await Promise.allSettled([
+      cfApi.getUserInfo(currentUser.handle, controller.signal),
+      cfApi.getUserRatingHistory(currentUser.handle, controller.signal),
+      cfApi.getUserSubmissions(currentUser.handle, SUBMISSION_FETCH_LIMIT, 1, true, controller.signal),
+    ]);
+    if (generation !== loadGenerationRef.current || refresh !== staleRefreshRef.current) return;
+    staleRefreshControllerRef.current = null;
+    if (profile.status === 'fulfilled' && !cfApi.isStaleProfileResource(currentUser.handle, 'profile')) setCurrentUser(profile.value);
+    if (rating.status === 'fulfilled' && !cfApi.isStaleProfileResource(currentUser.handle, 'rating')) {
+      setRatingHistory(rating.value);
+      setRatingStatus('ready');
+    }
+    if (history.status === 'fulfilled' && !cfApi.isStaleProfileResource(currentUser.handle, 'submissions')
+      && submissionRequest === submissionRequestRef.current) {
+      if (history.value.length < SUBMISSION_FETCH_LIMIT) cfApi.clearOlderSubmissionFreshness(currentUser.handle);
+      const seen = new Set(history.value.map(item => item.id));
+      const older = history.value.length === SUBMISSION_FETCH_LIMIT
+        ? submissions.slice(SUBMISSION_FETCH_LIMIT).filter(item => !seen.has(item.id)) : [];
+      const combined = [...history.value, ...older];
+      setSubmissions(combined);
+      setSubmissionsAvailable(true);
+      setStats(calculateProblemStats(combined));
+      // Revisit older pages after a refresh so shifting offsets cannot silently skip rows.
+      setNextSubmissionOffset(history.value.length === SUBMISSION_FETCH_LIMIT ? SUBMISSION_FETCH_LIMIT + 1 : null);
+    }
+    const stale = cfApi.hasStaleProfileData(currentUser.handle);
+    setProfileDataStale(stale);
+    setRefreshingStale(false);
+    setNotice(profile.status === 'rejected' || rating.status === 'rejected' || history.status === 'rejected' || stale
+      ? { tone: 'warning', message: 'Some profile data could not be refreshed. Your available data is still shown. Try again later.' }
+      : null);
+  }, [currentUser, refreshingStale, isLoadingOlder, isSubmissionHistoryLoading, ratingStatus, submissions]);
+
   const handleLoadOlderSubmissions = async () => {
-    if (!currentUser || isLoading || nextSubmissionOffset === null || olderRequestRef.current !== null) return;
+    if (!currentUser || isLoading || refreshingStale || nextSubmissionOffset === null || olderRequestRef.current !== null) return;
     const generation = loadGenerationRef.current;
     const submissionRequest = submissionRequestRef.current;
     olderRequestRef.current = generation;
@@ -440,6 +489,9 @@ function AppContent() {
 
   const clearWorkspace = useCallback(() => {
     loadGenerationRef.current += 1;
+    staleRefreshRef.current++;
+    staleRefreshControllerRef.current?.abort();
+    staleRefreshControllerRef.current = null;
     pendingRef.current = null;
     setIsLoading(false);
     setFriendProfileContext(null);
@@ -449,6 +501,7 @@ function AppContent() {
     setIsLoadingOlder(false);
     setOlderHistoryError(null);
     setProfileDataStale(false);
+    setRefreshingStale(false);
     setCurrentUser(null);
     setSubmissions([]);
     setRatingHistory([]);
@@ -837,6 +890,9 @@ function AppContent() {
                 loadingOlder={isLoadingOlder}
                 olderError={olderHistoryError}
                 stale={profileDataStale}
+                staleExpiredAt={profileDataStale ? cfApi.getStaleProfileExpiredAt(currentUser.handle) : null}
+                onRefreshStale={() => void refreshStaleProfile()}
+                refreshingStale={refreshingStale || isLoadingOlder || isSubmissionHistoryLoading || ratingStatus === 'loading'}
               />
             )}
             <RouteLoadBoundary key={activePage === 'solve' ? `solve-${solveTarget?.contestId}-${solveTarget?.index}` : activePage}>

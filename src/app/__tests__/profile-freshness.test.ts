@@ -57,4 +57,39 @@ describe('profile freshness tracking', () => {
     await cfApi.getUserRatingHistory('tourist');
     expect(cfApi.hasStaleProfileData('tourist')).toBe(false);
   });
+
+  it('tracks the earliest reported deadline and ignores invalid headers', async () => {
+    const deadlines = ['1700000000250', '1690000000000', 'not-a-date', undefined];
+    mock().state.handle = () => {
+      const deadline = deadlines.shift();
+      return { status: 200, data: { success: true, data: [] }, headers: {
+        'x-cf-stale': '1', ...(deadline ? { 'x-cf-cache-expired-at': deadline } : {}),
+      } };
+    };
+    await cfApi.getUserSubmissions('tourist');
+    await cfApi.getUserRatingHistory('tourist');
+    expect(cfApi.getStaleProfileExpiredAt('TOURIST')).toBe(1690000000000);
+    await cfApi.getUserRatingHistory('tourist');
+    expect(cfApi.getStaleProfileExpiredAt('tourist')).toBe(1700000000250);
+    await cfApi.getUserSubmissions('tourist');
+    expect(cfApi.getStaleProfileExpiredAt('tourist')).toBeNull();
+    expect(cfApi.hasStaleProfileData('tourist')).toBe(true);
+  });
+
+  it('keeps older-page freshness separate from the first page', async () => {
+    let stale = true;
+    mock().state.handle = () => ({ status: 200, data: { success: true, data: [] },
+      headers: stale ? { 'x-cf-stale': '1', 'x-cf-cache-expired-at': '1700000000250' } : {} });
+    await cfApi.getUserSubmissions('tourist', 1000, 10001);
+    stale = false;
+    await cfApi.getUserSubmissions('tourist');
+    expect(cfApi.hasStaleProfileData('tourist')).toBe(true);
+    expect(cfApi.getStaleProfileExpiredAt('tourist')).toBe(1700000000250);
+    await cfApi.getUserSubmissions('tourist', 1000, 10001);
+    expect(cfApi.hasStaleProfileData('tourist')).toBe(false);
+    stale = true;
+    await cfApi.getUserSubmissions('tourist', 1000, 11001);
+    cfApi.clearOlderSubmissionFreshness('tourist');
+    expect(cfApi.hasStaleProfileData('tourist')).toBe(false);
+  });
 });

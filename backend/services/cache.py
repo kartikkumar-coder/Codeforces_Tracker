@@ -1,5 +1,6 @@
 """Cache service for managing API response caching."""
 import json
+import math
 import sys
 import time
 from typing import Any, Dict, Optional
@@ -104,15 +105,24 @@ class CacheService:
         eviction removes them, so an expired row is the stale fallback the
         upstream-failure path serves. Returns None when no row exists at all.
         """
+        entry = await self.get_expired_entry(key)
+        return entry[0] if entry is not None else None
+
+    async def get_expired_entry(self, key: str) -> tuple[Any, float] | None:
+        """Read a fallback payload and its actual expiry without refreshing it."""
         row = await self.database.fetch_one(
-            "SELECT data FROM cache WHERE key = ?",
+            "SELECT data, expires_at FROM cache WHERE key = ?",
             (key,),
         )
         if row is None:
             return None
+        expiry = row["expires_at"]
+        if (isinstance(expiry, bool) or not isinstance(expiry, (int, float))
+                or not math.isfinite(expiry) or abs(expiry) > 8_640_000_000_000):
+            raise InvalidCacheDataError("Cache expiry is not numeric.")
         match row["data"]:
             case str() | bytes() as payload:
-                return json.loads(payload)
+                return json.loads(payload), float(expiry)
             case bool() | int() | float() | None:
                 raise InvalidCacheDataError(f"Cache entry {key!r} does not contain JSON text.")
 

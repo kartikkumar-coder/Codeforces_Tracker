@@ -16,7 +16,10 @@ vi.mock('@/shared/api/api', () => ({
   cfApi: {
     clearCache: vi.fn(),
     clearProfileFreshness: vi.fn(),
+    clearOlderSubmissionFreshness: vi.fn(),
     hasStaleProfileData: vi.fn(() => false),
+    isStaleProfileResource: vi.fn(() => false),
+    getStaleProfileExpiredAt: vi.fn(() => null),
     getContestCatalog: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),

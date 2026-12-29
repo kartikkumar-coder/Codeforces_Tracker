@@ -11,7 +11,10 @@ vi.mock('@/shared/api/api', () => ({
   cfApi: {
     clearCache: vi.fn(),
     clearProfileFreshness: vi.fn(),
+    clearOlderSubmissionFreshness: vi.fn(),
     hasStaleProfileData: vi.fn(() => false),
+    isStaleProfileResource: vi.fn(() => false),
+    getStaleProfileExpiredAt: vi.fn(() => null),
     getContestCatalog: vi.fn(),
     getHealth: vi.fn(),
     getUserInfo: vi.fn(),
@@ -43,6 +46,7 @@ vi.mock('@/features/analytics/Overview', () => ({
     <div
       data-testid="overview-page"
       data-handle={user?.handle ?? ''}
+      data-user-rating={user?.rating ?? ''}
       data-rating-handle={ratingHistory[0]?.handle ?? ''}
       data-rating-status={ratingStatus ?? ''}
     >
@@ -240,6 +244,9 @@ beforeEach(() => {
   setNavigatorPlatform('Win32');
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   vi.mocked(cfApi.clearCache).mockImplementation(() => undefined);
+  vi.mocked(cfApi.hasStaleProfileData).mockReturnValue(false);
+  vi.mocked(cfApi.isStaleProfileResource).mockReturnValue(false);
+  vi.mocked(cfApi.getStaleProfileExpiredAt).mockReturnValue(null);
   vi.mocked(cfApi.getContestCatalog).mockResolvedValue({ contests: [], stale: false });
   vi.mocked(cfApi.getHealth).mockResolvedValue({ status: 'healthy', version: '1.0.0', timestamp: 0, uptime_seconds: 0 });
   vi.mocked(cfApi.getUserInfo).mockResolvedValue(TEST_USER);
@@ -382,6 +389,66 @@ describe('history routing', () => {
     act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'solving' })));
 
     expect(await screen.findByTestId('solving-page')).toHaveAttribute('data-submission-handle', INDEPENDENT_HANDLE);
+  });
+
+  it('keeps the new profile when a stale-data retry resolves after a switch', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.hasStaleProfileData).mockImplementation(handle => handle === 'tourist');
+    vi.mocked(cfApi.getStaleProfileExpiredAt).mockReturnValue(1700000000250);
+    renderApp();
+    expect(await screen.findByTestId('overview-page')).toHaveAttribute('data-handle', 'tourist');
+    const retry = await screen.findByRole('button', { name: 'Retry fresh profile data' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(document.querySelector('time[datetime="2023-11-14T22:13:20.250Z"]')).toBeInTheDocument();
+    let finishRetry!: (user: CFUser) => void;
+    let retrySignal: AbortSignal | undefined;
+    vi.mocked(cfApi.getUserInfo).mockImplementation((handle, signal) => handle === 'tourist'
+      ? new Promise(resolve => { finishRetry = resolve; retrySignal = signal; }) : Promise.resolve(makeUser(handle)));
+    fireEvent.click(retry);
+    await waitFor(() => expect(finishRetry).toBeTypeOf('function'));
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:navigate', { detail: 'search' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Search independent-user' }));
+    await waitFor(() => expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE));
+    expect(retrySignal?.aborted).toBe(true);
+    await act(async () => finishRetry(makeUser('tourist')));
+    expect(screen.getByTestId('overview-page')).toHaveAttribute('data-handle', INDEPENDENT_HANDLE);
+    vi.mocked(cfApi.hasStaleProfileData).mockReturnValue(false);
+  });
+
+  it('keeps the selected Practice target and existing data when a stale retry fails', async () => {
+    window.history.replaceState({}, '', '/practice');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockImplementation(async handle => makeUser(handle));
+    vi.mocked(cfApi.hasStaleProfileData).mockReturnValue(true);
+    renderApp();
+    const retry = await screen.findByRole('button', { name: 'Retry fresh profile data' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Choose 1800' }));
+    expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
+    vi.mocked(cfApi.getUserInfo).mockRejectedValue(new Error('offline'));
+    vi.mocked(cfApi.getUserRatingHistory).mockRejectedValue(new Error('offline'));
+    vi.mocked(cfApi.getUserSubmissions).mockRejectedValue(new Error('offline'));
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Your available data is still shown/)).toBeInTheDocument();
+    expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
+  });
+
+  it('does not replace a displayed profile with a stale fallback during retry', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    vi.mocked(cfApi.hasStaleProfileData).mockReturnValue(true);
+    vi.mocked(cfApi.isStaleProfileResource).mockReturnValue(true);
+    renderApp();
+    const page = await screen.findByTestId('overview-page');
+    const retry = await screen.findByRole('button', { name: 'Retry fresh profile data' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    vi.mocked(cfApi.getUserInfo).mockResolvedValue({ ...TEST_USER, rating: 1000 });
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Your available data is still shown/)).toBeInTheDocument();
+    expect(page).toHaveAttribute('data-user-rating', String(TEST_USER.rating));
+    vi.mocked(cfApi.isStaleProfileResource).mockReturnValue(false);
   });
 
   it('preserves the selected Practice target across navigation and scopes it to the profile', async () => {
