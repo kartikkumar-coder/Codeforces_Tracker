@@ -17,13 +17,14 @@ export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSign
     const seen = new Set<string>();
     let offset = 0;
     let version: string | undefined;
+    let cursor: string | undefined;
     let stale = false;
     try {
       for (let page = 0; page < 1000; page++) {
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         const result = await cfApi.getPracticeCatalogPage({
           tags: topic.tags, curated: curatedTopicIds(topic.id), excluded: excludedTopicTags(topic.id),
-          minimumRating: topic.minimumRating, offset, limit: offset === 0 ? FIRST_PAGE_SIZE : NEXT_PAGE_SIZE, version,
+          minimumRating: topic.minimumRating, offset, limit: offset === 0 ? FIRST_PAGE_SIZE : NEXT_PAGE_SIZE, version, cursor,
         }, signal);
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         if (!result.version || (version && result.version !== version)) throw new CatalogChangedError('Catalog version changed.');
@@ -36,6 +37,7 @@ export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSign
         if (result.nextOffset === null) return { problems, stale };
         if (!Number.isSafeInteger(result.nextOffset) || result.nextOffset <= offset) throw new Error('Invalid catalog cursor.');
         offset = result.nextOffset;
+        cursor = result.nextCursor || undefined;
       }
       throw new Error('Catalog exceeded the page limit.');
     } catch (error) {

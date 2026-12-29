@@ -91,6 +91,11 @@ class CodeforcesAPIService:
         """Report the last upstream decision: "hit", "miss" or ""."""
         return _cache_state.get()
 
+    def record_local_cache_hit(self, elapsed_ms: int) -> None:
+        """Record a fresh derived-cache hit without making an upstream request."""
+        _cache_state.set("hit")
+        upstream_event("cache", "hit", elapsed_ms)
+
     def stale_expired_at(self) -> int | None:
         """Return the earliest fallback expiry in Unix milliseconds."""
         expiry = _stale_expiry.get()

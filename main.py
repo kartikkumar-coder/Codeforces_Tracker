@@ -22,6 +22,7 @@ from backend.routes.notifications import router as notifications_router
 from backend.routes.peer_study import router as peer_study_router
 from backend.routes.billing import router as billing_router
 from backend.routes.support import router as support_router
+from backend.services.practice_catalog_index import practice_catalog_index_store
 from backend.services.peer_study import peer_study_service
 from backend.services.notifications import notification_service
 from backend.services.support_conversations import support_service
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI):
 
     # Initialize database
     await cache_service.init_db()
+    await practice_catalog_index_store.init_db()
     await friends_service.init_db()
     await auth_service.init_db()
     await peer_study_service.init_db()

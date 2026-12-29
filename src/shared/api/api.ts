@@ -861,17 +861,18 @@ class CFApi {
 
   async getPracticeCatalogPage(options: {
     tags: readonly string[]; curated: readonly string[]; excluded: readonly string[];
-    minimumRating: number; maximumRating?: number; offset?: number; limit?: number; version?: string;
+    minimumRating: number; maximumRating?: number; offset?: number; limit?: number; version?: string; cursor?: string;
   }, signal?: AbortSignal): Promise<{
-    problems: CFProblem[]; nextOffset: number | null; version: string; total: number; stale?: boolean;
+    problems: CFProblem[]; nextOffset: number | null; nextCursor?: string | null; version: string; total: number; stale?: boolean;
   }> {
     const { data, stale } = await this.requestResult<{
-      problems: CFProblem[]; nextOffset: number | null; version: string; total: number;
+      problems: CFProblem[]; nextOffset: number | null; nextCursor?: string | null; version: string; total: number;
     }>('/general/practice/catalog', {
       tags: options.tags.join(','), curated: options.curated.join(','), exclude: options.excluded.join(','),
-      min_rating: options.minimumRating, offset: options.offset ?? 0, limit: options.limit ?? 2000,
+      min_rating: options.minimumRating, limit: options.limit ?? 2000,
+      ...(options.cursor ? { cursor: options.cursor } : { offset: options.offset ?? 0 }),
       ...(options.maximumRating !== undefined ? { max_rating: options.maximumRating } : {}),
-      ...(options.version ? { version: options.version } : {}),
+      ...(!options.cursor && options.version ? { version: options.version } : {}),
     }, signal);
     return stale ? { ...data, stale: true } : data;
   }
