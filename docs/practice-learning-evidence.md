@@ -25,6 +25,7 @@ throttling at a mobile viewport. It checks that the recommended link is identica
 and reports plan availability, time through scripted clicks to the link,
 JSON parse time, request counts and bytes. It aborts on a failed journey. These
 measurements exclude real upstream services, devices and user behavior.
+Add `--history-size 10000` to load a synthetic dense submission history.
 
 ## Solve boundaries
 

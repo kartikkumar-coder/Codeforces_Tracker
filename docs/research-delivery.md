@@ -87,5 +87,8 @@ and 1,572 ms and 1,753 ms with a warm cache. On the 4× CPU, 390-pixel,
 slow-network simulation the corresponding times were 2,891 ms and 2,955 ms cold,
 and 3,117 ms and 2,720 ms warm. The 30% target was not met. The experiment
 simulates server and network delays and includes browser automation overhead.
-It does not establish field latency, real cache performance or results for dense
-submission histories. See `scripts/benchmark_practice_browser.py` to repeat it.
+It does not establish field latency or real cache performance. A separate
+10,000-submission synthetic run completed all eight journeys with the same
+recommendation. It used one trial per condition, so its timings are exploratory.
+See `scripts/benchmark_practice_browser.py` to
+repeat it with `--history-size 10000`.
