@@ -71,3 +71,9 @@ Run focused checks from the repository root.
 python -m pytest backend/tests/test_product_feedback.py backend/tests/test_d1_adapter.py backend/tests/test_notifications.py -q
 npm.cmd run test:run -- src/features/feedback/__tests__/FeedbackControl.test.tsx --maxWorkers=1 --minWorkers=1
 ```
+
+The scheduled job emits bounded feedback health gauges after cleanup. The
+operational monitor checks capacity, cleanup lag and missing gauges. Rejection
+logs contain only fixed categories, sampled per isolate. They cannot establish
+an exact rejection rate. See the [operations guide](operations-monitoring.md)
+for thresholds and startup timing.

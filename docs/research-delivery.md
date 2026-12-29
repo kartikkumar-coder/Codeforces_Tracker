@@ -202,3 +202,14 @@ This replaces a public GitHub API probe that received HTTP 403 from the Worker.
 Manual workflow runs do not refresh the markers. Scheduled execution, alert
 routing, cron health and sustained production delivery still require verification.
 See the [operations guide](operations-monitoring.md).
+
+### Feedback operations
+
+Feedback rejection categories and post-cleanup capacity and backlog gauges are
+covered by the operational monitor. Controlled SQLite and D1 fixtures verify
+bounded gauges and sampling. Production alert routing, representative traffic
+and operator response still require verification. New health events need two
+complete monitoring windows plus ingestion delay.
+The local backend suite passed 613 tests with one deployed parity check skipped.
+Its 148 warnings include one additional HTTPX test-client deprecation from the
+new feedback route test, compared with 147 on the previous revision.

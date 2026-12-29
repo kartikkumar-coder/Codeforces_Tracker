@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.services.notifications import now_seconds
+from backend.services.operational_metrics import feedback_health_event
 from backend.config import get_settings
 from backend.storage import D1Database, Database, SqliteDatabase, Statement
 
@@ -139,6 +140,26 @@ class FeedbackService:
         if isinstance(saved_mac, str) and hmac.compare_digest(saved_mac, payload_mac):
             return "duplicate"
         return "conflict"
+
+    async def report_health(self, now: int) -> None:
+        """Read bounded backlog and capacity gauges after cleanup."""
+        cutoff_day = now // 86400 - RETENTION_DAYS
+        window = now - now % GLOBAL_WINDOW
+        row = await self.database.fetch_one(
+            """SELECT (SELECT MIN(created_day) FROM product_feedback WHERE created_day<?) AS oldest,
+                      (SELECT COUNT(*) FROM (SELECT 1 FROM product_feedback WHERE created_day<? LIMIT 201)) AS eligible,
+                      COALESCE((SELECT hits FROM feedback_rate_windows WHERE window_start=?), 0) AS capacity""",
+            (cutoff_day, cutoff_day, window),
+        )
+        if row is None:
+            raise ValueError("Feedback health unavailable")
+        oldest, eligible, capacity = row["oldest"], row["eligible"], row["capacity"]
+        if not isinstance(eligible, int) or not isinstance(capacity, int):
+            raise ValueError("Feedback health unavailable")
+        if oldest is not None and not isinstance(oldest, int):
+            raise ValueError("Feedback health unavailable")
+        age = max(0, now - (oldest + RETENTION_DAYS + 1) * 86400) if oldest is not None else None
+        feedback_health_event(eligible, age, capacity)
 
     async def prune(self, now: int) -> None:
         """Remove expired records in bounded batches, including old global counters."""

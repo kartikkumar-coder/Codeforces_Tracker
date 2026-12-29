@@ -12,11 +12,12 @@ from collections import Counter
 from typing import Any
 
 EVENTS = {"upstream_cache", "upstream_queue", "notification_job",
-          "retention_notifications", "retention_support", "workflow_watchdog"}
+          "retention_notifications", "retention_support", "workflow_watchdog", "feedback_health", "feedback_rejection"}
 OUTCOMES = {"upstream_cache": {"hit", "miss", "stale", "error"},
             "upstream_queue": {"complete", "error", "overloaded", "expired"},
             "notification_job": {"complete", "error"},
-            "workflow_watchdog": {"fresh", "overdue", "unavailable"}}
+            "workflow_watchdog": {"fresh", "overdue", "unavailable"},
+            "feedback_rejection": {"invalid", "local_limit", "global_limit", "conflict", "storage_error"}}
 WINDOW_MS = 30 * 60 * 1000
 INGESTION_DELAY_MS = 5 * 60 * 1000
 LIMIT = 2000
@@ -45,7 +46,7 @@ def query_window(start: int, end: int, account: str, token: str) -> list[dict[st
         "timeframe": {"from": start, "to": end},
         "parameters": {
             "filters": [{"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": "cf-tracker"}],
-            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support|workflow_watchdog",
+            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support|workflow_watchdog|feedback_health|feedback_rejection",
                        "isRegex": True},
         },
     }
@@ -87,6 +88,10 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
         queue_times = []
         lag = 0
         retention_samples: Counter[str] = Counter()
+        feedback_samples = 0
+        feedback_capacity = 0
+        feedback_backlog = 0
+        feedback_oldest: int | None = None
         for event in events:
             name = event.get("event")
             outcome = event.get("outcome")
@@ -106,6 +111,18 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
                     counts[f"{name}:{workflow}:{reason}"] += 1
             elif name in OUTCOMES and isinstance(outcome, str):
                 counts[f"{name}:{outcome}"] += 1
+            if name == "feedback_health":
+                eligible, age, capacity = event.get("eligible"), event.get("oldest_eligible_seconds"), event.get("capacity_used")
+                if (type(eligible) is not int or not 0 <= eligible <= 201 or
+                    type(capacity) is not int or not 0 <= capacity <= 100 or
+                    not (age is None or (type(age) is int and 0 <= age <= 315_360_000)) or
+                    (eligible == 0) != (age is None)):
+                    raise ValueError("Operational event has invalid feedback gauges")
+                feedback_samples += 1
+                feedback_capacity = max(feedback_capacity, capacity)
+                feedback_backlog = max(feedback_backlog, eligible)
+                if age is not None:
+                    feedback_oldest = max(feedback_oldest or 0, age)
             if name == "upstream_queue":
                 elapsed = event.get("elapsed_ms")
                 if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and 0 <= elapsed <= 120000:
@@ -121,6 +138,8 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
         p95 = queue_times[math.ceil(len(queue_times) * .95) - 1] if queue_times else None
         summaries.append({"counts": dict(counts), "cacheSamples": cache, "cacheBadFraction": bad / cache if cache else None,
                           "queueSamples": len(queue_times), "queueP95Ms": p95,
+                          "feedbackSamples": feedback_samples, "feedbackCapacityMax": feedback_capacity,
+                          "feedbackBacklogMax": feedback_backlog, "feedbackOldestSeconds": feedback_oldest,
                           "retentionSamples": dict(retention_samples),
                           "oldestRetentionSeconds": lag if retention_samples else None})
     alerts = []
@@ -134,6 +153,15 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
     for workflow in ("operational", "availability"):
         if any(not s["counts"].get(f"workflow_watchdog:{workflow}:fresh", 0) for s in summaries):
             alerts.append(f"{workflow} workflow schedule not confirmed fresh")
+    if any(not s["feedbackSamples"] for s in summaries):
+        alerts.append("feedback health telemetry missing")
+    if all(s["feedbackCapacityMax"] >= 100 or s["counts"].get("feedback_rejection:global_limit", 0)
+           for s in summaries):
+        alerts.append("sustained feedback capacity exhaustion")
+    if all(s["counts"].get("feedback_rejection:storage_error", 0) for s in summaries):
+        alerts.append("sustained feedback storage failures")
+    if all(s["feedbackBacklogMax"] >= 201 or (s["feedbackOldestSeconds"] or 0) > 86400 for s in summaries):
+        alerts.append("sustained feedback cleanup backlog")
     if all(s["cacheSamples"] >= 10 and s["cacheBadFraction"] >= .2 for s in summaries):
         alerts.append("sustained stale or failed cache responses")
     if all(s["queueSamples"] >= 5 and (s["queueP95Ms"] >= 10000 or

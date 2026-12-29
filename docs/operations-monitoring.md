@@ -135,3 +135,20 @@ does not run the monitor. It cannot page an operator by itself. Configure and
 verify Cloudflare alert routing and review Worker and D1 usage before relying
 on it. A failed Worker cron or unavailable log delivery also prevents this
 signal. Check scheduled invocation health independently.
+
+## Feedback health
+
+The notification cron reports bounded feedback capacity and cleanup gauges after
+pruning. The eligible count is capped at 201, the capacity gauge at 100, and the
+oldest age measures time since the UTC day became eligible for deletion. A
+missing gauge in either window fails the monitor. Allow two complete windows
+plus ingestion delay after deployment before expecting the new signal.
+
+The monitor alerts when both windows show capacity exhaustion or a global-limit
+rejection, storage errors, or a cleanup backlog of at least 201 eligible rows
+or an oldest eligible age over 24 hours. Each condition is evaluated separately.
+Rejection categories are sampled at most once per reason per minute per runtime
+isolate. Counts are sampled observations, not request totals or rejection rates.
+No feedback text, submission identifiers or addresses are included in these
+events. Review capacity and cleanup health with an authorized operator before
+changing limits or retention.

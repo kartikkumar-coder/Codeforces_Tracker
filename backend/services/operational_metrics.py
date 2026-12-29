@@ -1,6 +1,7 @@
 """Low-cardinality operational events. Never include request inputs."""
 import json
 import logging
+import time
 
 logger = logging.getLogger("cf_tracker.operations")
 
@@ -55,3 +56,40 @@ def workflow_event(workflow: str, outcome: str, reason: str | None = None) -> No
     if reason is not None:
         event["reason"] = reason
     logger.info(json.dumps(event, separators=(",", ":")))
+
+
+FEEDBACK_REJECTIONS = {"invalid", "local_limit", "global_limit", "conflict", "storage_error"}
+
+
+class FeedbackRejectionSampler:
+    """Emit at most one event per reason per minute per runtime isolate."""
+
+    def __init__(self) -> None:
+        self._last: dict[str, float] = {}
+
+    def record(self, reason: str, now: float) -> None:
+        if reason not in FEEDBACK_REJECTIONS:
+            raise ValueError("Unknown feedback rejection")
+        previous = self._last.get(reason)
+        if previous is not None and now - previous < 60:
+            return
+        self._last[reason] = now
+        logger.info(json.dumps({"event": "feedback_rejection", "outcome": reason}, separators=(",", ":")))
+
+
+_feedback_rejections = FeedbackRejectionSampler()
+
+
+def feedback_rejection_event(reason: str) -> None:
+    """Sample rejection categories without request or message data."""
+    _feedback_rejections.record(reason, time.monotonic())
+
+
+def feedback_health_event(eligible: int, oldest_seconds: int | None, capacity_used: int) -> None:
+    """Report bounded cleanup and capacity gauges without feedback text."""
+    logger.info(json.dumps({
+        "event": "feedback_health",
+        "eligible": max(0, min(201, int(eligible))),
+        "oldest_eligible_seconds": None if oldest_seconds is None else max(0, min(315_360_000, int(oldest_seconds))),
+        "capacity_used": max(0, min(100, int(capacity_used))),
+    }, separators=(",", ":")))
