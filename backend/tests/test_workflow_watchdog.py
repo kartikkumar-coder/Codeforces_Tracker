@@ -12,7 +12,7 @@ from backend.services.workflow_watchdog import check_heartbeats, workflow_outcom
 from backend.storage import Database, D1Database, SqliteDatabase
 from backend.tests.d1_fakes import FakeD1Binding, migrated_connection
 from scripts.check_operational_alerts import evaluate
-from scripts.record_workflow_heartbeat import HEARTBEAT_SQL, NoRedirect, database_id, record
+from scripts.record_workflow_heartbeat import HEARTBEAT_SQL, NoRedirect, check, database_id, record
 
 MIGRATION = Path("migrations/0023_workflow_heartbeats.sql")
 
@@ -78,12 +78,17 @@ def test_record_uses_fixed_bound_query_and_redacts_failures() -> None:
     request = opener.open.call_args.args[0]
     assert json.loads(request.data) == {"sql": HEARTBEAT_SQL, "params": ["operational"]}
     assert request.get_method() == "POST"
+    response.__enter__.return_value.seek(0)
+    with patch("scripts.record_workflow_heartbeat.urllib.request.build_opener", return_value=opener):
+        check("a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
+    read_request = opener.open.call_args.args[0]
+    assert json.loads(read_request.data) == {"sql": "SELECT workflow FROM workflow_heartbeats LIMIT 2", "params": []}
     assert NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.test") is None
     with pytest.raises(ValueError, match="configuration"):
         record("other", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
     opener.open.side_effect = OSError("private response")
     with patch("scripts.record_workflow_heartbeat.urllib.request.build_opener", return_value=opener):
-        with pytest.raises(ValueError, match="Heartbeat write failed") as exc:
+        with pytest.raises(ValueError, match="Heartbeat query failed") as exc:
             record("operational", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
     assert "private" not in str(exc.value)
 
