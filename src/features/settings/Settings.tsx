@@ -40,7 +40,7 @@ function DataInventory() {
       <li><strong>Practice training</strong> — Plans, reviews, goals and journal entries can be synced to your account. Manage sync and the server copy in{' '}
         <PublicLink className="underline" href="/practice" destination="practice" onNavigate={() => requestNavigation('practice')}>Practice → Goals, insights and tools</PublicLink>.
         {' '}Turning sync off leaves the existing server copy in place.</li>
-      <li><strong>Local backups</strong> — The training backup excludes goals, diagnostics, drafts and preferences. Competition plans have a separate backup in Practice. Lab code can be downloaded separately. Keep these files private.</li>
+      <li><strong>Local backups</strong> — The training backup excludes goals, diagnostics, transfer tasks, drafts and preferences. Competition plans have a separate backup in Practice. Lab code can be downloaded separately. Keep these files private.</li>
       <li><strong>Tracker account</strong> — Account deletion is available under Data. Browser-local records and provider records may remain under separate retention policies.</li>
     </ul>
     <PublicLink className="public-back-link" href="/privacy" destination="privacy" onNavigate={() => requestNavigation('privacy')}>Read the full data inventory</PublicLink>

@@ -89,6 +89,7 @@ interface PracticeLearningPathProps {
 const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
 const EMPTY_PROBLEMS: readonly CFProblem[] = [];
 const CheckpointReviewQueue = lazy(() => import('@/features/practice/components/CheckpointReviewQueue'));
+const TransferQueue = lazy(() => import('@/features/practice/components/TransferQueue'));
 
 function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
   topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
@@ -623,6 +624,7 @@ function LearningPath({
         onLesson={openLesson} onGrade={grade} />
       <AsyncErrorBoundary fallback={<p role="status" className="text-sm">Recall suggestions are unavailable. You can still open any topic.</p>}>
         <Suspense fallback={null}>
+          <TransferQueue key={'transfer:' + storageKey} learningKey={storageKey} />
           <CheckpointReviewQueue key={storageKey} learningKey={storageKey} skippedTopicIds={preferences.skipped}
             onOpen={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
         </Suspense>

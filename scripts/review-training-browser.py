@@ -441,6 +441,68 @@ def main():
                 context.close()
                 print(f"PASS {study_arm} study consent, keyboard, completion, withdrawal and reduced motion")
             study_arm = None
+            context = browser.new_context(viewport={"width": 390, "height": 844},
+                                          reduced_motion="reduce", service_workers="block")
+            def transfer_route(route):
+                if urlparse(route.request.url).path == "/solution-runner.worker.js":
+                    # Exercise the real sandbox transport with a deterministic runtime fixture.
+                    route.fulfill(content_type="text/javascript", body="""self.onmessage = event => {
+                      postMessage({type: 'ready'});
+                      for (const test of event.data.cases) postMessage({type: 'case', result: {
+                        ...test, actual: test.expected, stderr: '', exitCode: 0, durationMs: 1
+                      }});
+                      postMessage({type: 'complete'});
+                    };""")
+                else:
+                    route_request(route)
+            context.route("**/*", transfer_route)
+            page = context.new_page()
+            page.goto(origin + "/practice?topic=implementation&level=foundation", wait_until="networkidle")
+            schedule = page.get_by_role("button", name="Schedule transfer in 24 hours")
+            expect(schedule).to_be_visible(timeout=30000)
+            schedule.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_text("Transfer task due", exact=False)).to_be_visible()
+            expect(page.get_by_role("heading", name="Delayed transfer practice")).to_be_focused()
+            page.get_by_label("Choose a topic").select_option("binary-search")
+            levels = page.get_by_role("group", name="Study and problem levels")
+            advanced = levels.get_by_role("button", name=re.compile("^Advanced"))
+            advanced.click()
+            page.evaluate("""() => {
+              const key = 'cf-tracker-transfer-v1:' + encodeURIComponent('cf-tracker-learning-v1:guest:') + ':implementation';
+              const value = JSON.parse(localStorage.getItem(key));
+              value.scheduledAt = Date.now() - 86400000 - 1000;
+              value.dueAt = value.scheduledAt + 86400000;
+              localStorage.setItem(key, JSON.stringify(value));
+              dispatchEvent(new StorageEvent('storage', { key }));
+            }""")
+            queue = page.get_by_role("region", name="Transfer practice")
+            entry = queue.get_by_text("Implementation transfer · Ready")
+            expect(entry).to_be_visible()
+            entry.focus()
+            page.keyboard.press("Enter")
+            queue.get_by_role("button", name="Start transfer task").focus()
+            page.keyboard.press("Enter")
+            expect(queue.get_by_text("Inventory ledger")).to_be_visible()
+            expect(queue.get_by_role("heading", name="Delayed transfer practice")).to_be_focused()
+            queue.get_by_role("button", name="Show hint 1").click()
+            expect(queue.get_by_text("Identify the two pieces of state", exact=False)).to_be_visible()
+            expect(page.get_by_label("Choose a topic")).to_have_value("binary-search")
+            expect(advanced).to_have_attribute("aria-pressed", "true")
+            page.reload(wait_until="networkidle")
+            queue.get_by_text("Implementation transfer · Ready").click()
+            expect(queue.get_by_text("Identify the two pieces of state", exact=False)).to_be_visible()
+            queue.get_by_role("textbox", name="Transfer code").fill("fixture code")
+            queue.get_by_role("button", name="Check transfer").click()
+            expect(queue.get_by_text("All local checks passed", exact=False)).to_be_visible(timeout=30000)
+            queue.get_by_role("textbox", name="Explain your approach").fill("Track inventory and rejected withdrawals.")
+            queue.get_by_role("button", name="Record transfer result").click()
+            expect(queue.get_by_text("Implementation transfer · Completed")).to_be_visible()
+            queue.get_by_role("button", name="Delete transfer record").click()
+            queue.get_by_role("button", name="Confirm delete record").click()
+            expect(queue).to_have_count(0)
+            context.close()
+            print("PASS delayed transfer scheduling, keyboard return, target preservation and deletion")
             browser.close()
         assert not writes, writes
         print("PASS no API writes")
