@@ -18,9 +18,12 @@ class Page(HTMLParser):
         self.scripts = 0
         self.details = 0
         self.in_title = False
+        self.ids = set()
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if 'id' in attrs:
+            self.ids.add(attrs['id'])
         if tag == 'title':
             self.in_title = True
         if tag == 'meta' and attrs.get('name') == 'description':
@@ -61,6 +64,7 @@ def main():
     topic_paths = [path for path in paths if path.startswith('/topics/') and path != '/topics/']
     assert topic_paths, 'No topic pages'
     titles, descriptions = set(), set()
+    worked = {'prefix-sums': 'two-pointers', 'binary-search': 'sorting', 'graphs': 'data-structures'}
     for path in ['/topics/', *topic_paths]:
         page = Page()
         html = (dist / path.strip('/') / 'index.html').read_text(encoding='utf8')
@@ -76,8 +80,14 @@ def main():
             for level in ('foundation', 'developing'):
                 assert f'/practice?topic={topic_id}&level={level}#practice-topic-problems' in page.links, (path, level)
             assert page.details >= 1, path
+            if topic_id in worked:
+                assert 'worked-question' in page.ids and page.details >= 3, path
+                assert f'/topics/{worked[topic_id]}/' in page.links, path
+            else:
+                assert 'worked-question' not in page.ids, path
         else:
             assert all(topic in page.links for topic in topic_paths), 'Index is missing a topic link'
+            assert all(f'/topics/{topic}/#worked-question' in page.links for topic in worked)
     robots = (dist / 'robots.txt').read_text(encoding='utf8')
     assert f'Sitemap: {origin}/sitemap.xml' in robots
     rules = [line.split() for line in (dist / '_redirects').read_text(encoding='utf8').splitlines() if line]

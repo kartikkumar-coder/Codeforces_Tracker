@@ -37,7 +37,8 @@ describe('public curriculum', () => {
       if (!route) throw new Error('Expected a topic route');
       const metadata = topicMetadata(route);
       expect(metadata.path).toBe(topicPath(topic.id));
-      expect(metadata.description).toBe(topic.goal);
+      expect(metadata.description).toBe(lesson?.workedQuestion
+        ? lesson.workedQuestion.question + ' ' + topic.goal : topic.goal);
       titles.add(metadata.title);
     }
     expect(titles.size).toBe(ids.size);

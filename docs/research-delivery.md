@@ -133,3 +133,13 @@ availability still need the full bank.
 The frontend passed 983 tests in 141 files, type checking, architecture,
 lint and build. The training and accessibility browser fixtures passed
 without API writes.
+
+
+### Question-focused public lessons
+
+The existing Prefix sums, Binary search and Graph traversal pages now include
+an original worked question, a check with a separate answer, a related lesson
+and a Practice handoff. The topic index links directly to each walkthrough.
+The generated HTML works without JavaScript. These are curriculum-based
+examples. Search demand, subject-specialist review and learner outcomes
+remain unverified. No new search pages or traffic claims are implied.

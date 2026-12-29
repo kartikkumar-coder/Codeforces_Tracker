@@ -1,5 +1,6 @@
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { beginnerTopics, parseTopicRoute, publicTopic, topicGroups, topicPath, topicPracticePath } from '@/features/public/topics/publicTopics';
+import { WORKED_QUESTIONS } from '@/features/public/topics/workedQuestions';
 
 export function PublicTopicSite({ pathname }: { pathname: string }) {
   const route = parseTopicRoute(pathname);
@@ -30,6 +31,12 @@ export function PublicTopicSite({ pathname }: { pathname: string }) {
               <a href={topicPath(topic.id)}>{topic.title}</a><span>{topic.goal}</span>
             </li>)}</ol>
           </section>
+          <section className="topic-starter" aria-labelledby="worked-questions-title">
+            <h2 id="worked-questions-title">Questions with worked answers</h2>
+            <ul>{WORKED_QUESTIONS.map(question => <li key={question.topicId}>
+              <a href={topicPath(question.topicId) + '#worked-question'}>{question.question}</a>
+            </li>)}</ul>
+          </section>
           {topicGroups().map(({ stage, topics }) => <section className="topic-group" key={stage} aria-label={stage}>
             <h2>{stage}</h2>
             <ul className="topic-grid">{topics.map(topic => <li key={topic.id}>
@@ -51,6 +58,20 @@ export function PublicTopicSite({ pathname }: { pathname: string }) {
               <ol>{lesson.study.foundation.example.map(step => <li key={step}>{step}</li>)}</ol>
               <p><strong>Complexity.</strong> {lesson.study.foundation.complexity}</p>
             </section>
+            {lesson.workedQuestion && <section id="worked-question" aria-labelledby="worked-question-title">
+              <h2 id="worked-question-title">{lesson.workedQuestion.question}</h2>
+              <p>{lesson.workedQuestion.setup}</p>
+              <ol>{lesson.workedQuestion.steps.map(step => <li key={step}>{step}</li>)}</ol>
+              <p><strong>Complexity.</strong> {lesson.workedQuestion.complexity}</p>
+              <p><strong>Watch for.</strong> {lesson.workedQuestion.limitation}</p>
+              <details><summary>Try a related check</summary><p>{lesson.workedQuestion.check}</p>
+                <details><summary>Show the answer</summary><p>{lesson.workedQuestion.answer}</p></details>
+              </details>
+              <p>Continue with <a href={topicPath(lesson.workedQuestion.relatedTopicId)}>
+                {PRACTICE_TOPICS.find(topic => topic.id === lesson.workedQuestion?.relatedTopicId)?.title}
+              </a>. {lesson.workedQuestion.relatedReason}</p>
+              <a className="topic-cta" href={topicPracticePath(lesson.topic.id, 'foundation')}>Practice this question's topic</a>
+            </section>}
             <section><h2>Common mistakes</h2><ul>{lesson.study.foundation.pitfalls.map(item => <li key={item}>{item}</li>)}</ul></section>
             {lesson.check && <section><h2>Check your reasoning</h2><p>{lesson.check.prompt}</p>
               <details><summary>Show a hint</summary><p>{lesson.check.hint}</p></details>
