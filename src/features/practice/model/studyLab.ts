@@ -3,12 +3,13 @@ import { readLocalRecordStatus } from '@/features/solve/model/localRecords';
 import { starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
 
 export type RunnableLabTopic = keyof typeof labCases;
+export type LabDraftTopic = RunnableLabTopic | 'transfer-implementation' | 'transfer-sorting';
 
-export function labDraftKey(scope: string, topic: RunnableLabTopic, language: SolutionLanguage): string {
+export function labDraftKey(scope: string, topic: LabDraftTopic, language: SolutionLanguage): string {
   return `cf-tracker-study-lab-v2:${encodeURIComponent(scope)}:${topic}:${language}`;
 }
 
-export function readLabDraft(scope: string, topic: RunnableLabTopic, language: SolutionLanguage): { source: string; readable: boolean } {
+export function readLabDraft(scope: string, topic: LabDraftTopic, language: SolutionLanguage): { source: string; readable: boolean } {
   const record = readLocalRecordStatus(labDraftKey(scope, topic, language));
   const source = record.value.source;
   return {
@@ -37,7 +38,7 @@ function updateWarning(): void {
   else window.removeEventListener('beforeunload', warnAboutHeldDrafts);
 }
 
-export function openLabDraft(scope: string, topic: RunnableLabTopic, language: SolutionLanguage) {
+export function openLabDraft(scope: string, topic: LabDraftTopic, language: SolutionLanguage) {
   const held = heldDrafts.get(labDraftKey(scope, topic, language));
   if (held) return { ...held, readable: true };
   const draft = readLabDraft(scope, topic, language);
@@ -45,7 +46,7 @@ export function openLabDraft(scope: string, topic: RunnableLabTopic, language: S
 }
 
 /** Check the saved version before writing so another tab's code is not silently replaced. */
-export function saveLabDraft(scope: string, topic: RunnableLabTopic, language: SolutionLanguage, source: string, base: string,
+export function saveLabDraft(scope: string, topic: LabDraftTopic, language: SolutionLanguage, source: string, base: string,
   replace = false): LabSaveStatus {
   const key = labDraftKey(scope, topic, language);
   const current = readLabDraft(scope, topic, language);
@@ -66,7 +67,16 @@ export function saveLabDraft(scope: string, topic: RunnableLabTopic, language: S
   }
 }
 
-export function discardHeldLabDraft(scope: string, topic: RunnableLabTopic, language: SolutionLanguage): void {
+export function discardHeldLabDraft(scope: string, topic: LabDraftTopic, language: SolutionLanguage): void {
   heldDrafts.delete(labDraftKey(scope, topic, language));
   updateWarning();
+}
+
+/** Remove a draft only after the caller has obtained an explicit confirmation. */
+export function deleteLabDraft(scope: string, topic: LabDraftTopic, language: SolutionLanguage): boolean {
+  try {
+    window.localStorage.removeItem(labDraftKey(scope, topic, language));
+    discardHeldLabDraft(scope, topic, language);
+    return true;
+  } catch { return false; }
 }

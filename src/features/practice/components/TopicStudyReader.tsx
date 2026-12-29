@@ -10,6 +10,8 @@ import { GuidedReasoning } from '@/features/practice/components/GuidedReasoning'
 import { AlgorithmWalkthrough } from '@/features/practice/components/AlgorithmWalkthrough';
 import { StudyLabWorkspace } from '@/features/practice/components/StudyLabWorkspace';
 import { TransferPractice } from '@/features/practice/components/TransferPractice';
+import { TransferChallenge } from '@/features/practice/components/TransferChallenge';
+import { isTransferTopic } from '@/features/practice/model/transferTask';
 import type { RunnableLabTopic } from '@/features/practice/model/studyLab';
 import labCases from '@/features/practice/study/labCases.json';
 import { WALKTHROUGH_TOPICS } from '@/features/practice/study/walkthroughs';
@@ -76,6 +78,7 @@ export default function TopicStudyReader({ learningKey = 'guest', allowLegacyLab
       </section> : <GuidedReasoning key={topicId + ':' + level} example={chapter.example} check={check} />}
       {interactive && <InteractiveStudy key={topicId + ':' + level} lesson={interactive} />}
       {level === 'foundation' && <TransferPractice key={'transfer:' + topicId} topicId={topicId} onPractice={onPractice} />}
+      {level === 'foundation' && isTransferTopic(topicId) && <TransferChallenge key={learningKey + ':' + topicId} learningKey={learningKey} topic={topicId} />}
       {chapter.code && <section>
         <h6 className="font-semibold">Implementation outline</h6>
         <p className="text-[rgb(var(--muted-foreground))]">Language-neutral pseudocode</p>
