@@ -1,0 +1,39 @@
+name: Operational telemetry probe
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/operational-alerts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query operational telemetry without printing records
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          now = int(time.time() * 1000)
+          body = {"queryId":"cf-tracker-probe", "dry":True, "view":"events", "limit":20,
+                  "timeframe":{"from":now-7200000,"to":now-300000},
+                  "parameters":{"filters":[{"key":"$workers.scriptName","operation":"eq","type":"string","value":"cf-tracker"}],
+                                "needle":{"value":"notification_job"}}}
+          url = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CF_ACCOUNT"] + "/workers/observability/telemetry/query"
+          request = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization":"Bearer " + os.environ["CF_TOKEN"], "Content-Type":"application/json"}, method="POST")
+          try:
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit("Telemetry query HTTP status " + str(error.code)) from None
+          if not data.get("success"):
+              raise SystemExit("Telemetry query unsuccessful")
+          result = data.get("result", {}).get("events", {})
+          events = result.get("events", [])
+          print("matching count", result.get("count"), "returned", len(events))
+          print("recognizable messages", sum("notification_job" in str(e.get("$metadata", {}).get("message", "")) for e in events))
+          print("timestamp present", sum(isinstance(e.get("timestamp"), (int, float)) for e in events))
+          if not events:
+              raise SystemExit("No matching operational events")
+          PY
