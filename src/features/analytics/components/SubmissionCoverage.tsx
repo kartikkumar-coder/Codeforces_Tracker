@@ -16,6 +16,9 @@ interface SubmissionCoverageProps {
   loadingOlder?: boolean;
   olderError?: string | null;
   stale?: boolean;
+  staleExpiredAt?: number | null;
+  onRefreshStale?: () => void;
+  refreshingStale?: boolean;
 }
 
 export function SubmissionCoverage({
@@ -25,6 +28,9 @@ export function SubmissionCoverage({
   loadingOlder = false,
   olderError,
   stale = false,
+  staleExpiredAt = null,
+  onRefreshStale,
+  refreshingStale = false,
 }: SubmissionCoverageProps) {
   let description = 'Submission history is unavailable. Submission-based statistics may be incomplete.';
   if (loading) {
@@ -57,9 +63,13 @@ export function SubmissionCoverage({
         <p role="status" className="flex items-start gap-2">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {description}{stale && ' Some profile data is cached and may be out of date.'}
+          {stale && staleExpiredAt !== null && <> Oldest reported cache deadline{' '}
+            <time dateTime={new Date(staleExpiredAt).toISOString()}>{new Date(staleExpiredAt).toLocaleString(undefined, { timeZoneName: 'short' })}</time>.</>}
         </p>
+        {stale && onRefreshStale && <Button type="button" variant="outline" size="sm" onClick={onRefreshStale}
+          disabled={refreshingStale}>{refreshingStale ? 'Refreshing profile…' : 'Retry fresh profile data'}</Button>}
         {onLoadOlder && (
-          <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder}>
+          <Button type="button" variant="outline" size="sm" onClick={onLoadOlder} disabled={loadingOlder || refreshingStale}>
             {loadingOlder ? 'Loading older submissions…' : 'Load older submissions'}
           </Button>
         )}

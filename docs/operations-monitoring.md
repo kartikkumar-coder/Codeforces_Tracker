@@ -26,6 +26,14 @@ notification settings. It does not measure upstream queue percentiles or
 provide an on-call paging service. Confirm alert recipients and delivery in
 the hosting dashboard before relying on incident notifications.
 
+When an upstream refusal causes a cached fallback, the API returns
+`X-CF-Stale: 1` and `X-CF-Cache-Expired-At` in Unix milliseconds. The latter
+is the stored freshness deadline, which can still be in the future after a
+forced refresh. Compound responses report the earliest fallback deadline.
+Profile views show the oldest reported deadline and offer a retry. Older
+submission pages retain separate freshness information until reloaded or
+discarded. A retry can remain stale while the upstream service is unavailable.
+
 Compare these signals with Worker errors and CPU, D1 rows read and written,
 and scheduled invocation failures. Review actual plan quotas and costs.
 When upstream traffic is degraded, preserve the global pacer and use stale

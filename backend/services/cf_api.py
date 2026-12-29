@@ -42,10 +42,12 @@ STALE_HEADER_NAME: Final = "X-CF-Stale"
 #: The response header that tells a client whether the payload came from the
 #: cache or from an upstream request.
 CACHE_HEADER_NAME: Final = "X-CF-Cache"
+STALE_EXPIRY_HEADER_NAME: Final = "X-CF-Cache-Expired-At"
 
 #: Count stale fallbacks in this task. Compound operations can detect a new
 #: fallback even if an earlier call in the same task was already stale.
 _stale_response: ContextVar[int] = ContextVar("cf_stale_response", default=0)
+_stale_expiry: ContextVar[float | None] = ContextVar("cf_stale_expiry", default=None)
 
 #: Whether the last upstream decision was a cache hit or a cache miss.
 _cache_state: ContextVar[str] = ContextVar("cf_cache_state", default="")
@@ -89,9 +91,21 @@ class CodeforcesAPIService:
         """Report the last upstream decision: "hit", "miss" or ""."""
         return _cache_state.get()
 
-    def _mark_stale(self) -> None:
-        """Mark the current request as having served stale cached data."""
+    def stale_expired_at(self) -> int | None:
+        """Return the earliest fallback expiry in Unix milliseconds."""
+        expiry = _stale_expiry.get()
+        return int(expiry * 1000) if expiry is not None else None
+
+    async def _stale_cached(self, key: str) -> Any | None:
+        """Read a fallback and retain the oldest expiry for compound responses."""
+        entry = await cache_service.get_expired_entry(key)
+        if entry is None or entry[0] is None:
+            return None
+        value, expiry = entry
         _stale_response.set(_stale_response.get() + 1)
+        previous = _stale_expiry.get()
+        _stale_expiry.set(expiry if previous is None else min(previous, expiry))
+        return value
 
     def _build_cache_key(self, endpoint: str, params: Dict[str, Any]) -> str:
         """Build cache key from endpoint and params."""
@@ -154,10 +168,9 @@ class CodeforcesAPIService:
         except CodeforcesAPIError as error:
             if not (use_cache and error.upstream_refusal):
                 raise
-            stale = await cache_service.get_expired(cache_key)
+            stale = await self._stale_cached(cache_key)
             if stale is None:
                 raise
-            self._mark_stale()
             logger.warning(
                 f"Serving stale cached data for {endpoint} after an upstream refusal"
             )
@@ -165,14 +178,13 @@ class CodeforcesAPIService:
         except PacerQuotaExhausted as error:
             # The shared upstream budget is gone. Serve what we have; never
             # bypass the pacer to catch up, and never issue an upstream call.
-            stale = await cache_service.get_expired(cache_key) if use_cache else None
+            stale = await self._stale_cached(cache_key) if use_cache else None
             if stale is None:
                 raise CodeforcesAPIError(
                     "Codeforces request budget is temporarily exhausted",
                     status_code=503,
                     upstream_refusal=True,
                 ) from error
-            self._mark_stale()
             logger.warning(
                 f"Serving stale cached data for {endpoint}: upstream budget spent"
             )
@@ -227,19 +239,13 @@ class CodeforcesAPIService:
 
     async def _stale_single(self, handle: str) -> Any | None:
         """Return the expired per-handle row and mark the response stale."""
-        stale = await cache_service.get_expired(
+        return await self._stale_cached(
             self._build_cache_key("user.info", {"handles": handle})
         )
-        if stale is not None:
-            self._mark_stale()
-        return stale
 
     async def _stale_batch(self, batch_key: str) -> Any | None:
         """Return the expired batch row and mark the response stale."""
-        stale = await cache_service.get_expired(batch_key)
-        if stale is not None:
-            self._mark_stale()
-        return stale
+        return await self._stale_cached(batch_key)
 
     async def get_users_info(self, handles: List[str]) -> Dict[str, Optional[CFUser]]:
         """Resolve normalized handles with one batched Codeforces request when possible."""

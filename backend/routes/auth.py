@@ -37,7 +37,7 @@ from backend.services.account_data import (
     SavedHandlesResponse,
     account_data_service,
 )
-from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
+from backend.services.cf_api import CACHE_HEADER_NAME, STALE_EXPIRY_HEADER_NAME, STALE_HEADER_NAME
 from backend.services.auth import Account, AuthError, Session
 from backend.services import login_throttle, password_reset
 from backend.services.account_deletion import DeletionUnavailableError, delete_account
@@ -70,6 +70,8 @@ def _apply_cache_headers(response: Response) -> None:
     """
     if cf_api_service.is_stale_response():
         response.headers[STALE_HEADER_NAME] = "1"
+        if (expiry := cf_api_service.stale_expired_at()) is not None:
+            response.headers[STALE_EXPIRY_HEADER_NAME] = str(expiry)
     cache_state = cf_api_service.cache_state()
     if cache_state:
         response.headers[CACHE_HEADER_NAME] = cache_state.upper()

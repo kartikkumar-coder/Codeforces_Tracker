@@ -101,6 +101,7 @@ app.add_middleware(
     allow_credentials=settings.cors_allow_credentials,
     allow_methods=settings.cors_allow_methods,
     allow_headers=settings.cors_allow_headers,
+    expose_headers=["X-CF-Stale", "X-CF-Cache", "X-CF-Cache-Expired-At"],
 )
 # Include security headers on CORS preflight responses as well as API responses.
 app.add_middleware(SecurityHeadersMiddleware)

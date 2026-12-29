@@ -90,6 +90,8 @@ def test_user_route_reports_a_stale_response(
     monkeypatch.setattr(cf_api_module, "cache_service", cache_service)
     client = TestClient(app)
     _seed_row(cache_service, "user.info", {"handles": HANDLE}, -1)
+    key = cf_api_module.cf_api_service._build_cache_key("user.info", {"handles": HANDLE})
+    anyio.run(cache_service.database.execute, "UPDATE cache SET expires_at = ? WHERE key = ?", (1_700_000_000.25, key))
     try:
         with mock_upstream_refusing():
             response = client.get(f"/api/user/{HANDLE}")
@@ -98,6 +100,7 @@ def test_user_route_reports_a_stale_response(
 
     assert response.status_code == 200
     assert response.headers["x-cf-stale"] == "1"
+    assert response.headers["x-cf-cache-expired-at"] == "1700000000250"
 
 
 def test_user_route_does_not_change_the_response_body(
