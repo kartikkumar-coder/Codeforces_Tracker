@@ -41,6 +41,7 @@ SCHEMA = (
        next_attempt_at REAL NOT NULL DEFAULT 0)""",
     "CREATE INDEX IF NOT EXISTS idx_notifications_owner ON notifications(user_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_notifications_email ON notifications(email_state, next_attempt_at)",
+    "CREATE INDEX IF NOT EXISTS idx_notifications_retention ON notifications(created_at, id)",
     "CREATE TABLE IF NOT EXISTS notification_scan (id INTEGER PRIMARY KEY, cursor TEXT NOT NULL DEFAULT '')",
 )
 

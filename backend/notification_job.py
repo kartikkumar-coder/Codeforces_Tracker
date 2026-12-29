@@ -11,6 +11,7 @@ from backend.services.auth_retention import prune_auth_limits
 from backend.services.performance import PerformanceService
 from backend.services.operational_metrics import scheduled_event
 from backend.services.notification_email import email_configured, send_email
+from backend.services.notification_retention import prune_notifications, report_support_retention
 from backend.services.product_feedback import FeedbackService
 from backend.services.first_session import FirstSessionService
 from backend.services.practice_experiment import ExperimentService
@@ -189,7 +190,9 @@ async def _run_notifications() -> None:
     except Exception:
         logger.warning("Practice experiment retention cleanup failed")
     try:
-        await prune_support_conversations(notification_service.database, int(now_seconds()))
+        retention_now = int(now_seconds())
+        removed = await prune_support_conversations(notification_service.database, retention_now)
+        await report_support_retention(notification_service.database, retention_now, removed)
     except Exception:
         logger.warning("Support conversation retention cleanup failed")
     db = notification_service.database
@@ -209,11 +212,7 @@ async def _run_notifications() -> None:
     next_cursor = str(rows[-1]["user_id"]) if len(rows) == SCAN_SIZE else ""
     await db.execute("UPDATE notification_scan SET cursor=? WHERE id=1", (next_cursor,))
     await deliver_email()
-    await db.execute(
-        "DELETE FROM notifications WHERE created_at<? AND kind<>'new_features' "
-        "AND email_state IN ('none','sent','failed','cancelled')",
-        (now - 90 * 86400,),
-    )
+    await prune_notifications(db, now)
 
 
 async def local_notification_loop() -> None:

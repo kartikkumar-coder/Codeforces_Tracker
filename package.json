@@ -23,7 +23,7 @@
     "test:language-examples": "node scripts/test-language-examples.mjs",
     "economics": "node scripts/unit-economics.mjs",
     "test:public-topics": "node --test scripts/public-topics-config.test.mjs && python scripts/check-public-topics.py",
-    "test:operations": "node --test scripts/unit-economics.test.mjs scripts/evaluate-experiment.test.mjs",
+    "test:operations": "node --test scripts/unit-economics.test.mjs scripts/evaluate-experiment.test.mjs scripts/learner-service-costs.test.mjs",
     "test:runners": "node --test scripts/java-runner.test.mjs scripts/solution-runner-output.test.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
   },

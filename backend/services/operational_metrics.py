@@ -28,3 +28,14 @@ def scheduled_event(outcome: str, elapsed_ms: int) -> None:
         "outcome": outcome,
         "elapsed_ms": max(0, min(3_600_000, int(elapsed_ms))),
     }, separators=(",", ":")))
+
+
+def retention_event(kind: str, removed: int, oldest_eligible_seconds: int | None) -> None:
+    """Report bounded cleanup counts and lag without record identifiers."""
+    if kind not in {"notifications", "support"}:
+        raise ValueError("Unknown retention event")
+    logger.info(json.dumps({
+        "event": "retention_" + kind,
+        "removed": max(0, min(500, int(removed))),
+        "oldest_eligible_seconds": None if oldest_eligible_seconds is None else max(0, min(315_360_000, int(oldest_eligible_seconds))),
+    }, separators=(",", ":")))
