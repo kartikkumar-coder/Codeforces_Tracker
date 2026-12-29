@@ -364,6 +364,13 @@ body { font-family: var(--font-sans); }
   .workspace-brand-mark { width: 34px; height: 34px; }
   .workspace-content { padding-bottom: 40px; }
 }
+@media (max-width: 420px) {
+  /* Keep every header control reachable on narrow screens, including signed-in accounts. */
+  .workspace-topbar-inner > .workspace-brand .workspace-brand-name { display: none; }
+  .workspace-topbar-inner > .workspace-brand, .workspace-topbar-actions { flex-shrink: 0; }
+  .workspace-breadcrumb { flex: 1; }
+  .workspace-breadcrumb .workspace-menu-button { flex-shrink: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .workspace-nav-item, .practice-row, .surface-card { transition: none; }
 }
