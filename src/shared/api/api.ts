@@ -456,7 +456,7 @@ class CFApi {
 
   async logoutAccount(): Promise<void> {
     try {
-      await this.client.post('/auth/logout');
+      await this.client.post('/auth/logout', null, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     } catch (error) {
       throw toApiError(error);
     }

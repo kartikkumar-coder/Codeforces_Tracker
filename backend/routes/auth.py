@@ -456,6 +456,11 @@ async def logout(request: Request) -> dict[str, bool]:
     not clear a newer login cookie from another tab. The revoked token is inert
     and expires normally or is replaced by the next login.
     """
+    # Older same-origin browser clients send Origin without the custom header.
+    origin = request.headers.get("origin")
+    same_origin = origin == f"{request.url.scheme}://{request.url.netloc}"
+    if request.headers.get("x-requested-with") != "XMLHttpRequest" and not same_origin:
+        raise HTTPException(403, "Invalid request.", headers=_PRIVATE_HEADERS)
     settings = get_settings()
     token = request.cookies.get(settings.session_cookie_name)
     if token:

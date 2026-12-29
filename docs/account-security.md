@@ -1,5 +1,17 @@
 # Sign-in attempt limits
 
+## Logout request protection
+
+Logout requires `X-Requested-With: XMLHttpRequest` or an `Origin` matching the
+request's scheme and host. This rejects cross-origin form posts before session
+revocation. The custom header requires a CORS preflight for cross-origin
+browser requests, so keep credentialed CORS origins restricted to trusted
+clients. The same-origin fallback supports older open tabs. Logout revokes the
+server-side session and leaves the now-inert cookie in place to avoid clearing
+a newer login cookie after a delayed response.
+
+## Sign-in limits
+
 Sign-in reserves a slot in shared storage before verifying a password. Each
 15-minute fixed window allows eight attempts for an email and client address
 pair and 200 attempts for an address across accounts. A successful sign-in

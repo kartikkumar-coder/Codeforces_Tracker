@@ -110,8 +110,24 @@ def test_login_me_and_logout_round_trip(client: TestClient) -> None:
     assert me.status_code == 200
     assert me.json()["user"]["email"] == "owner@example.com"
 
-    logged_out = client.post("/api/auth/logout")
+    rejected = client.post("/api/auth/logout", data={"form": "submit"}, headers={"Origin": "https://other.example"})
+    assert rejected.status_code == 403
+    assert client.post("/api/auth/logout").status_code == 403
+    preflight = client.options("/api/auth/logout", headers={
+        "Origin": "https://other.example", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "X-Requested-With",
+    })
+    assert "access-control-allow-origin" not in preflight.headers
+    assert client.get("/api/auth/me").status_code == 200
+    logged_out = client.post("/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})
     assert logged_out.status_code == 200
+
+
+def test_logout_accepts_same_origin_for_older_tabs(client: TestClient) -> None:
+    registered = client.post("/api/auth/register", json={"email": "older@example.com", "password": ORDINARY_PASSWORD})
+    assert registered.status_code == 200
+    assert client.post("/api/auth/logout", headers={"Origin": "http://testserver"}).status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
 
 
 def test_the_friend_mutation_requires_a_session(client: TestClient) -> None:

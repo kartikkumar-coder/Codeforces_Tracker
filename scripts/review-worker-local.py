@@ -231,7 +231,7 @@ def compare(port: int, marker: str) -> None:
             return _to_parity_response(response.status_code, response.headers, response.content)
 
         def sign_out(self) -> None:
-            response = self.call("POST", "/api/auth/logout")
+            response = self.call("POST", "/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})
             assert response.status == 200, response.status
             self.client.cookies.clear()
 
