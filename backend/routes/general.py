@@ -4,7 +4,7 @@ from typing import List, Literal
 import time
 from datetime import datetime, timezone
 
-from backend.middleware import CurrentSession, require_admin
+from backend.middleware import CurrentSession, require_admin, require_admin_mutation
 from backend.services import cf_api_service, CodeforcesAPIError
 from backend.services.cf_api import CACHE_HEADER_NAME, STALE_HEADER_NAME
 from backend.models import (
@@ -239,7 +239,7 @@ async def get_cache_stats(
     tags=["cache"],
 )
 async def clear_cache(
-    current: CurrentSession = Depends(require_admin),
+    current: CurrentSession = Depends(require_admin_mutation),
 ) -> APIResponse[dict]:
     """Clear all cache entries."""
     from backend.services.cache import cache_service
@@ -253,7 +253,7 @@ async def clear_cache(
     tags=["cache"],
 )
 async def cleanup_cache(
-    current: CurrentSession = Depends(require_admin),
+    current: CurrentSession = Depends(require_admin_mutation),
 ) -> APIResponse[dict]:
     """Remove expired cache entries."""
     from backend.services.cache import cache_service

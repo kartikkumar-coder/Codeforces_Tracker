@@ -320,9 +320,11 @@ class CFApi {
     return (await this.requestResult<T>(url, params, signal)).data;
   }
 
-  private async post<T>(url: string, params: Record<string, unknown> = {}): Promise<T> {
+  private async post<T>(url: string, params: Record<string, unknown> = {}, headers?: Record<string, string>): Promise<T> {
     try {
-      const response = await this.client.post<T>(url, params);
+      const response = headers
+        ? await this.client.post<T>(url, params, { headers })
+        : await this.client.post<T>(url, params);
       return response.data;
     } catch (error) {
       throw toApiError(error);
@@ -870,12 +872,16 @@ class CFApi {
   }
 
   async clearRemoteCache(): Promise<{ cleared_entries: number }> {
-    const response = await this.post<APIResponse<{ cleared_entries: number }>>('/general/cache/clear', {});
+    const response = await this.post<APIResponse<{ cleared_entries: number }>>('/general/cache/clear', {}, {
+      'X-Requested-With': 'XMLHttpRequest',
+    });
     return response.data ?? { cleared_entries: 0 };
   }
 
   async cleanupRemoteCache(): Promise<{ removed_entries: number }> {
-    const response = await this.post<APIResponse<{ removed_entries: number }>>('/general/cache/cleanup', {});
+    const response = await this.post<APIResponse<{ removed_entries: number }>>('/general/cache/cleanup', {}, {
+      'X-Requested-With': 'XMLHttpRequest',
+    });
     return response.data ?? { removed_entries: 0 };
   }
 

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.config import get_settings
 from backend.utils import setup_logging, get_logger
 from backend.services import auth_service, cache_service, cf_api_service, friends_service
-from backend.middleware import CurrentSession, require_admin, setup_middleware
+from backend.middleware import CurrentSession, require_admin, require_admin_mutation, setup_middleware
 from backend.middleware.security_headers import SecurityHeadersMiddleware
 from backend.routes import auth_router, users_router, general_router
 from backend.routes.notifications import router as notifications_router
@@ -162,7 +162,7 @@ async def cache_stats(
 
 @app.post("/api/cache/clear", response_model=APIResponse[dict])
 async def clear_cache(
-    current: CurrentSession = Depends(require_admin),
+    current: CurrentSession = Depends(require_admin_mutation),
 ) -> APIResponse[dict]:
     """Clear all cache entries."""
     count = await cache_service.clear()
