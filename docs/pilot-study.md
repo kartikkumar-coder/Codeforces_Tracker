@@ -65,3 +65,50 @@ handling. Review support ownership, privacy, tax responsibilities and costs
 with the owner. Use the [operations guide](billing-operations.md) and
 [unit economics](unit-economics.md) to reconcile receipts and expenses.
 The owner makes the launch decision after reviewing the evidence.
+
+## Local pilot reporting
+
+The optional report tool reads a UTF-8 JSON Lines file from a protected local
+location. Keep it outside the repository and restrict access. Use random
+participant codes. Do not include names, handles, email, source code, recordings
+or free-text notes. Keep consent records and any separately consented notes
+under the agreed retention and withdrawal procedure. Remove withdrawn
+participants' observations immediately. Retain a withdrawal count only if
+the consent procedure permits it.
+
+Run from the repository root with a predeclared delay:
+
+~~~powershell
+python -m scripts.report_learner_pilot --input PATH_TO_PRIVATE_FILE --minimum-delay-hours 24
+~~~
+
+Each line describes one invitation to a distinct person. These examples are fictional.
+
+~~~jsonl
+{"code":"A1B2","consent":"invited"}
+{"code":"C3D4","consent":"declined"}
+{"code":"E5F6","consent":"consented","segment":"beginner","tasks":{"find_next":{"outcome":"assisted","seconds":45,"barrier":"navigation","severity":"low"}},"transfer":{"fresh":true,"different_form":true,"reviewed":true,"delay_hours":48,"outcome":"independent","hint_revealed":false,"explanation":"clear"},"offer":{"explains_use":"partly","interest":"unsure"},"return_status":"window_open"}
+~~~
+
+Consent values are `invited`, `declined`, `withdrawn` and `consented`.
+Only consenting participants may have observations, and they need a segment
+of `beginner`, `returning` or `experienced`. Tasks are `find_next`,
+`choose_target`, `solve_review`, `recover_unavailable` and
+`return_and_data`. Record `independent`, `assisted`, `failed` or
+`missing`. An omitted task counts as missing. Barrier and severity must be
+provided together. Durations are optional seconds.
+
+A transfer object represents an assignment. Record missing follow-up explicitly.
+Qualified independent transfer requires a reviewed, fresh problem with a
+different form, no revealed hint and a delay at least as long as the
+predeclared threshold. Explanation is reported separately. An offer object
+means the fictional report was shown. Interest is not a purchase. Optional
+return status uses `returned`, `not_returned`, `missing` or `window_open`
+for the days 7-14 window.
+
+The output contains aggregate counts and medians by segment and overall.
+The task denominator is all consenting participants, and transfer outcomes
+use assigned participants. Small groups can still be identifying. Keep
+reports private and suppress small groups before sharing. The tool does not
+recruit participants, validate consent, determine causality or establish
+commercial demand.
