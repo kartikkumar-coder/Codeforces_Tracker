@@ -27,6 +27,12 @@ class StaticHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def open_tools(page):
+    summary = page.get_by_text("Goals, insights and tools")
+    if not summary.locator("..").evaluate("(details) => details.open"):
+        summary.click()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", default="dist")
@@ -176,7 +182,7 @@ def main():
                 plan.get_by_role("button", name="Good", exact=True).focus()
                 page.keyboard.press("Enter")
                 expect(plan.get_by_text("1 of", exact=False)).to_be_visible()
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 insights = page.get_by_role("region", name="Progress insights")
                 date_range = insights.get_by_label("Insight date range")
                 date_range.focus()
@@ -193,7 +199,7 @@ def main():
                 expect(note).to_be_focused()
                 note.fill("Check the boundary case first.")
                 page.reload(wait_until="networkidle")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(date_range).to_have_value("7")
                 expect(insights.get_by_text("1 of 1 known due cycles")).to_be_visible()
                 expect(journal.get_by_label("What will you change next time?")).to_have_value("Check the boundary case first.")
@@ -219,7 +225,7 @@ def main():
                 page.get_by_text("Adjust problem difficulty").click()
                 expect(difficulty).to_have_value("adaptive")
                 difficulty.select_option("auto")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(page.get_by_text("Sign in and open a profile to sync", exact=False)).to_be_visible()
                 page.get_by_role("button", name="Set learning goal").focus()
                 page.keyboard.press("Enter")
@@ -234,7 +240,7 @@ def main():
                 page.get_by_role("button", name="Stop and save answers").click()
                 expect(page.get_by_text("Last diagnostic", exact=False)).to_be_visible()
                 page.reload(wait_until="networkidle")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(page.get_by_text("Topic goal Binary search", exact=False)).to_be_visible()
                 contest = page.get_by_role("region", name="Contest preparation")
                 contest.get_by_role("button", name="Set up timed practice").focus()
@@ -247,7 +253,7 @@ def main():
                 contest.get_by_role("button", name="Pause timer").focus()
                 page.keyboard.press("Enter")
                 page.reload(wait_until="networkidle")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(contest.get_by_role("heading", name="Fixture Round · paused")).to_be_visible()
                 contest.get_by_role("button", name="Resume timer").click()
                 contest.get_by_role("button", name="Finish session").click()
@@ -310,7 +316,7 @@ def main():
                   return data.anchorVariant === 'B' && data.lastRecallAt !== null && data.legacy &&
                     !!localStorage.getItem(key.replace(':checkpoint-v2:', ':checkpoint-v1:'));
                 }""")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 backup = page.get_by_role("region", name="Local training backup")
                 fixture = {
                     "format": "cf-tracker-practice-training", "version": 1, "exportedAt": 1700000000000,
@@ -332,7 +338,7 @@ def main():
                 page.keyboard.press("Enter")
                 expect(backup.get_by_role("status")).to_contain_text("merged locally")
                 page.reload(wait_until="networkidle")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(journal.get_by_text("Verify backup fixture")).to_be_visible()
                 opportunities = page.get_by_role("region", name="Competition opportunities")
                 opportunities.get_by_text("Back up or restore opportunity plans").click()
@@ -355,7 +361,7 @@ def main():
                 page.keyboard.press("Enter")
                 expect(opportunities.get_by_text("USD 12.34", exact=False)).to_be_visible()
                 page.reload(wait_until="networkidle")
-                page.get_by_text("Goals, insights and tools").click()
+                open_tools(page)
                 expect(opportunities.get_by_role("heading", name="Fixture hackathon")).to_be_visible()
                 page.get_by_label("Choose a topic", exact=True).select_option("implementation")
                 mark = page.get_by_role("button", name="Mark practiced in this browser").first

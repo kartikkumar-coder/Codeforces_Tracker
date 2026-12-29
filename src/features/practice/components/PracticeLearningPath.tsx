@@ -1,9 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
-import { ContestPreparation } from '@/features/practice/components/ContestPreparation';
-import { OpportunityPlanner } from '@/features/practice/components/OpportunityPlanner';
-import { ProgressInsightsPanel } from '@/features/practice/components/ProgressInsights';
+import { focusPracticeSection } from '@/features/practice/components/revealPracticeSection';
 import { CheckCircle2, ChevronRight, Lightbulb, Play, Route } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TopicProblemBank } from '@/features/practice/components/TopicProblemBank';
@@ -29,10 +27,7 @@ import { useLearningPreferences } from '@/features/practice/model/useLearningPre
 import { useAdaptivePreference } from '@/features/practice/model/useAdaptivePreference';
 import { getAdaptiveRecommendation, type AdaptiveRecommendation } from '@/features/practice/model/adaptiveTraining';
 import { isTrainingSyncOff, useTrainingSync } from '@/features/practice/model/useTrainingSync';
-import { TrainingSyncPanel } from '@/features/practice/components/TrainingSyncPanel';
-import { TrainingBackupPanel } from '@/features/practice/components/TrainingBackupPanel';
 import { normalizeBackupProfile, parseTrainingBackup, previewTrainingBackup, type TrainingBackup } from '@/features/practice/model/trainingBackup';
-import { GoalPathPanel } from '@/features/practice/components/GoalPathPanel';
 import { pathGoal, useLearningGoal } from '@/features/practice/model/learningGoal';
 import { getGoalLearningPath } from '@/features/practice/model/goalLearningPath';
 import type { TrainingSyncSnapshot } from '@/features/practice/model/useTrainingSync';
@@ -80,7 +75,11 @@ interface PracticeLearningPathProps {
   saving: boolean;
   topicScoped?: boolean;
   catalogTopicId?: string | null;
-  onTopicNeeded?: (topicId: string) => void;
+  catalogLevelId?: MasteryLevel | null;
+  reviewProblems?: readonly CFProblem[];
+  reviewCatalogError?: boolean;
+  onRetryReviewCatalog?: () => void;
+  onTopicNeeded?: (topicId: string, level: MasteryLevel, fullTopic: boolean) => void;
   onRequestFullBank?: () => void;
   fullBankFailed?: boolean;
   onRetryFullBank?: () => void;
@@ -90,6 +89,24 @@ const stages = [...new Set(PRACTICE_TOPICS.map(topic => topic.stage))];
 const EMPTY_PROBLEMS: readonly CFProblem[] = [];
 const CheckpointReviewQueue = lazy(() => import('@/features/practice/components/CheckpointReviewQueue'));
 const TransferQueue = lazy(() => import('@/features/practice/components/TransferQueue'));
+const ContestPreparation = lazy(() => import('@/features/practice/components/ContestPreparation').then(m => ({ default: m.ContestPreparation })));
+const OpportunityPlanner = lazy(() => import('@/features/practice/components/OpportunityPlanner').then(m => ({ default: m.OpportunityPlanner })));
+const ProgressInsightsPanel = lazy(() => import('@/features/practice/components/ProgressInsights').then(m => ({ default: m.ProgressInsightsPanel })));
+const TrainingSyncPanel = lazy(() => import('@/features/practice/components/TrainingSyncPanel').then(m => ({ default: m.TrainingSyncPanel })));
+const TrainingBackupPanel = lazy(() => import('@/features/practice/components/TrainingBackupPanel').then(m => ({ default: m.TrainingBackupPanel })));
+const GoalPathPanel = lazy(() => import('@/features/practice/components/GoalPathPanel').then(m => ({ default: m.GoalPathPanel })));
+const TOOL_SECTIONS = new Set(['opportunity-planner-title', 'contest-preparation-title', 'goal-path-title']);
+
+function FocusOpenedTool() {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (TOOL_SECTIONS.has(id) && focusPracticeSection(id)) {
+      document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+    }
+  }, []);
+  return null;
+}
+
 
 function ProblemDifficulty({ topic, level, target, levelTarget, customTarget, adaptive, recommendation, savedTarget, onModeChange }: {
   topic: PracticeTopic; level: MasteryLevel; target: number; levelTarget: number;
@@ -180,7 +197,7 @@ function LearningPath({
   storageKey, initialTopic = null, initialLevel = null, target, customTarget, onTargetChange, problems: providedProblems, problemsLoading: providedLoading, problemsFailed,
   problemsStale = false, problemsFetching = false, problemError, onRetryProblems, submissions,
   submissionsLoading, onRetryHistory, onRefreshHistory, historyStale = false, canLoadOlder = false, queued, onSave, saving, accountId, handle, hasProfile,
-  topicScoped = false, catalogTopicId, onTopicNeeded, onRequestFullBank, fullBankFailed = false, onRetryFullBank,
+  topicScoped = false, catalogTopicId, catalogLevelId = null, reviewProblems, reviewCatalogError = false, onRetryReviewCatalog, onTopicNeeded, onRequestFullBank, fullBankFailed = false, onRetryFullBank,
 }: PracticeLearningPathProps & { storageKey: string }) {
   const { preferences, setPreferences, error: preferenceError, retry: retryPreferences } = useLearningPreferences(storageKey, initialTopic);
   const trainingKey = trainingStorageKey(accountId, handle);
@@ -252,6 +269,18 @@ function LearningPath({
   const focusLesson = useRef(Boolean(initialTopic && !window.location.hash));
   const lessonHeading = useRef<HTMLHeadingElement>(null);
   const [guestImported, setGuestImported] = useState(false);
+  const [toolsOpened, setToolsOpened] = useState(false);
+  const toolsDetails = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const reveal = () => {
+      if (!TOOL_SECTIONS.has(window.location.hash.slice(1))) return;
+      if (toolsDetails.current) toolsDetails.current.open = true;
+      setToolsOpened(true);
+    };
+    reveal();
+    window.addEventListener('hashchange', reveal);
+    return () => window.removeEventListener('hashchange', reveal);
+  }, []);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(
     () => initialTopic && initialLevel ? { topicId: initialTopic, level: initialLevel } : null);
   const guestPreferences = useMemo(() => hasProfile ? readLearningPreferences(learningStorageKey(null, '')) : null, [hasProfile]);
@@ -295,12 +324,15 @@ function LearningPath({
   }, [goals.goal, goals.diagnostic, masteries, availableTopicIds, progress, preferences.skipped]);
   const selected = progress.find(item => item.topic.id === preferences.selectedTopic) ?? recommended ?? progress[0];
   const topic = selected.topic;
-  const catalogMatches = !topicScoped || catalogTopicId === topic.id;
-  const problems = catalogMatches ? providedProblems : EMPTY_PROBLEMS;
-  const problemsLoading = !catalogMatches || providedLoading;
-  useEffect(() => { onTopicNeeded?.(topic.id); }, [onTopicNeeded, topic.id]);
+
   const mastery = masteries.get(topic.id)!;
   const level = levelChoice?.topicId === topic.id ? levelChoice.level : mastery.nextLevel;
+  // Review follow-ups can use other levels, so request the full topic separately.
+  const needsFullTopic = training.state.cards.length > 0;
+  const catalogMatches = !topicScoped || (catalogTopicId === topic.id && catalogLevelId === level);
+  const problems = catalogMatches ? providedProblems : EMPTY_PROBLEMS;
+  const problemsLoading = !catalogMatches || providedLoading;
+  useEffect(() => { if (topicScoped) onTopicNeeded?.(topic.id, level, needsFullTopic); }, [topicScoped, onTopicNeeded, topic.id, level, needsFullTopic]);
   const adaptiveRecommendation = useMemo(() => getAdaptiveRecommendation({
     topic, baseline: adaptivePreference.preference.manualTarget ?? target, submissions: submissions ?? [],
     records: preferences.practiced, cards: training.state.cards, now,
@@ -336,11 +368,11 @@ function LearningPath({
   const completedTasks = useMemo(() => activePlan ? [...new Set([...plan.done, ...automatic])] : [], [activePlan, plan, automatic]);
   // The saved plan can belong to a different topic from the one currently
   // selected. Its continuation must use that topic's catalog.
-  const continuationTopic = activePlan && topicScoped && activePlan.topicId !== topic.id
+  const continuationTopic = activePlan && topicScoped && (activePlan.topicId !== topic.id || activePlan.level !== level)
     ? PRACTICE_TOPICS.find(item => item.id === activePlan.topicId) : undefined;
   const continuationCatalog = useQuery({
-    queryKey: ['practice-topic-catalog', continuationTopic?.id],
-    queryFn: ({ signal }) => fetchTopicCatalog(continuationTopic!, signal),
+    queryKey: ['practice-topic-catalog', continuationTopic?.id, activePlan?.level],
+    queryFn: ({ signal }) => fetchTopicCatalog(continuationTopic!, signal, activePlan!.level),
     enabled: !!continuationTopic && !!activePlan && activePlan.tasks.every(task => completedTasks.includes(task.id)),
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -631,19 +663,30 @@ function LearningPath({
             onOpen={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
         </Suspense>
       </AsyncErrorBoundary>
+      {topicScoped && needsFullTopic && catalogMatches && !reviewProblems && (reviewCatalogError
+        ? <div role="alert" className="space-y-2 text-sm"><p>Related review suggestions could not be loaded.</p>
+          <Button type="button" variant="outline" onClick={onRetryReviewCatalog}>Retry review suggestions</Button></div>
+        : <p role="status" className="text-sm text-[rgb(var(--muted-foreground))]">Loading related review suggestions...</p>)}
       <TrainingDashboard plan={plan} started={!!activePlan} changed={planChanged || canUpgrade} minutes={training.state.minutes}
         canStart={canStartFull} cards={training.state.cards} now={now}
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
         onStart={() => startPlan(false)} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
-        problems={problems} submissions={submissions} onSchedule={scheduleReview} />
+        problems={topicScoped ? (catalogMatches ? reviewProblems : undefined) : problems} submissions={submissions} onSchedule={scheduleReview} />
       <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
         submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
         storageError={training.error || goals.error}
         onOpenReflectionTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')}
         onBeginReflection={(id, problem) => beginJournal(problem, id)} />
-      <details onToggle={event => { if (event.currentTarget.open) onRequestFullBank?.(); }}
+      <details ref={toolsDetails} onToggle={event => {
+        if (event.currentTarget.open) { setToolsOpened(true); onRequestFullBank?.(); }
+      }}
         className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
+      {toolsOpened && <AsyncErrorBoundary fallback={<div role="alert" className="space-y-2">
+        <p>These tools could not be loaded. Your daily plan remains available.</p>
+        <Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload tools</Button>
+      </div>}>
+        <Suspense fallback={<p role="status">Loading goals, insights and tools...</p>}>
       {topicScoped && (fullBankFailed
         ? <div role="alert" className="space-y-2 text-sm">
           <p>The full problem bank is unavailable. Topic suggestions remain available.</p>
@@ -677,6 +720,9 @@ function LearningPath({
       <OpportunityPlanner accountId={accountId} handle={handle} onOpenTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')} />
       <GoalPathPanel goal={goals.goal} diagnostic={goals.diagnostic} masteries={masteries} skippedTopicIds={preferences.skipped}
         availableTopicIds={availableTopicIds} onGoal={goals.setGoal} onDiagnostic={goals.setDiagnostic} onOpen={openLesson} />
+      <FocusOpenedTool />
+        </Suspense>
+      </AsyncErrorBoundary>}
       </details>
       {goals.error && <p role="alert" className="text-sm">{goals.error}</p>}
       {adaptivePreference.error && <p role="alert" className="text-sm">{adaptivePreference.error}</p>}

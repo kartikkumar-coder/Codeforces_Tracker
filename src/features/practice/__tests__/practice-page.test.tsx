@@ -59,7 +59,7 @@ describe('Practice page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
     expect(await screen.findByRole('heading', { name: 'Advanced study material' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Advanced study' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Implementation problem bank' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Implementation problem bank' })).toBeInTheDocument();
     expect(screen.getByLabelText('Implementation pseudocode')).toBeInTheDocument();
     expect(screen.getByText('Derive a safe event order')).toBeInTheDocument();
     const bank = screen.getByRole('heading', { name: 'Implementation problem bank' }).closest('section')!;

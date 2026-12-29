@@ -17,7 +17,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--size", type=int, default=11643)
     parser.add_argument("--history-size", type=int, default=0, help="Synthetic public submissions to load")
     parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--modes", nargs="+", choices=("unpaged", "topic", "paged"), default=("unpaged", "topic", "paged"))
     args = parser.parse_args()
     if args.size < 10 or not 0 <= args.history_size <= 10000 or args.repetitions < 1 or not (Path(args.dist) / "index.html").is_file():
         parser.error("Build dist first and use a size of at least 10 and positive repetitions.")
@@ -71,7 +72,7 @@ def main():
             for network, rtt, bytes_per_second, cpu in (("desktop", .02, 10_000_000, 1), ("slow-mobile", .15, 200_000, 4)):
                 for repetition in range(-1, args.repetitions):
                     # Alternate order to reduce systematic warm-up bias.
-                    modes = ("unpaged", "paged") if repetition % 2 == 0 else ("paged", "unpaged")
+                    modes = args.modes if repetition % 2 == 0 else reversed(args.modes)
                     for mode in modes:
                         for cache in ("cold", "warm"):
                             requests = []
@@ -104,7 +105,15 @@ def main():
                                         if mode == "unpaged":
                                             data = {"success": True, "data": {"problems": problems, "total": len(problems), "version": "a" * 64, "nextOffset": None}}
                                         else:
-                                            data = catalog_response(request.url, problems)
+                                            catalog_url = request.url
+                                            if mode == "topic":
+                                                # The previous client requested the entire topic.
+                                                parts = urlsplit(catalog_url)
+                                                query = dict(parse_qsl(parts.query))
+                                                query.pop("max_rating", None)
+                                                query["min_rating"] = "800"  # Implementation minimum
+                                                catalog_url = urlunsplit(parts._replace(query=urlencode(query)))
+                                            data = catalog_response(catalog_url, problems)
                                         body = payload_bytes(data)
                                         payload_cache[key] = (body, len(gzip.compress(body, mtime=0)))
                                     body, compressed = payload_cache[key]
@@ -150,7 +159,7 @@ def main():
     assert len({row["recommendation"] for row in rows}) == 1, "Recommendation changed between fixtures"
     for network in ("desktop", "slow-mobile"):
         for cache in ("cold", "warm"):
-            groups = {mode: [row for row in rows if (row["network"], row["cache"], row["mode"]) == (network, cache, mode)] for mode in ("unpaged", "paged")}
+            groups = {mode: [row for row in rows if (row["network"], row["cache"], row["mode"]) == (network, cache, mode)] for mode in args.modes}
             medians = {mode: {key: round(statistics.median(row[key] for row in group), 1)
                               for key in ("planEnabledMs", "readyMs", "parseMs", "requests", "decodedBytes", "gzipBytes", "firstGzipBytes")}
                        for mode, group in groups.items()}

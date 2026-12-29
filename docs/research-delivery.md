@@ -95,3 +95,26 @@ It does not establish field latency or real cache performance. A separate
 recommendation. It used one trial per condition, so its timings are exploratory.
 See `scripts/benchmark_practice_browser.py` to
 repeat it with `--history-size 10000`.
+
+
+### Level-scoped catalog verification
+
+The selected-level catalog and deferred Practice tools preserve the full-bank
+fallback and saved-plan continuation. The browser benchmark compared main
+13a7475 with the updated build on 11,643 synthetic problems. First-response
+gzip fell 89.6% from 14,853 to 1,551 bytes. The strongest median ready-time
+gain was 24.6% on warm simulated slow mobile, while cold slow mobile was
+about 3.8% slower. The proposed 30% gain remains unproven. See
+[performance diagnostics](performance-diagnostics.md) for conditions and
+tradeoffs.
+
+The updated frontend passed 982 tests in 141 files, type checking,
+architecture checks, lint and build. The training browser fixture passed on
+desktop and mobile with keyboard and reduced motion. The accessibility
+fixture completed 61 scans with zero reported violations. No API writes were
+made. Lint reported the same ten warnings at identical locations on main
+13a7475 and the updated tree. Both builds reported plugin timing notices.
+The initial static closure changed from 559,371 to 560,067 bytes
+(170,475 to 171,093 gzip bytes). Neither bundle report found a non-entry
+chunk of at least 500,000 bytes. These are local checks, and manual
+assistive-technology and field measurements remain open.

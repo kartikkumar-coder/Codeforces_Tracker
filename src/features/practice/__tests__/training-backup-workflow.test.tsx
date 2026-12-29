@@ -40,9 +40,9 @@ function fileText(p: BackupProfile = profile) {
   if (result.error !== null) throw new Error(result.error);
   return result.value;
 }
-function tools() {
+async function tools() {
   fireEvent.click(screen.getByText('Goals, insights and tools'));
-  return screen.getByRole('region', { name: 'Local training backup' });
+  return screen.findByRole('region', { name: 'Local training backup' });
 }
 async function select(region: HTMLElement, text = fileText()) {
   fireEvent.change(within(region).getByLabelText('Choose a training backup to preview'), { target: { files: [fileFor(text)] } });
@@ -64,7 +64,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('training backup workflow', () => {
   it('previews before merging locally and keeps targets and settings untouched', async () => {
     render(<PracticeLearningPath {...props} />);
-    const region = tools();
+    const region = await tools();
     await select(region);
     expect(within(region).getByText('Review cards to add · 1')).toBeInTheDocument();
     expect(within(region).getByText('Journal entries to add · 1')).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('training backup workflow', () => {
 
   it('rejects another profile, malformed files and oversized files without writing', async () => {
     render(<PracticeLearningPath {...props} />);
-    const region = tools();
+    const region = await tools();
     const input = within(region).getByLabelText('Choose a training backup to preview');
     fireEvent.change(input, { target: { files: [fileFor(fileText({ accountId: 'account-b', handle: 'tourist' }))] } });
     expect(await within(region).findByRole('alert')).toHaveTextContent(/different account/);
@@ -93,7 +93,7 @@ describe('training backup workflow', () => {
 
   it('blocks a merge while a journal draft is open and rechecks stale local data', async () => {
     render(<PracticeLearningPath {...props} />);
-    const region = tools();
+    const region = await tools();
     await select(region);
     const journal = screen.getByRole('region', { name: 'Mistake journal' });
     fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
@@ -109,7 +109,7 @@ describe('training backup workflow', () => {
     const meta = 'cf-tracker-training-sync-v1:account-a:tourist';
     store.set(meta, JSON.stringify({ enabled: true, revision: null, fingerprint: null }));
     render(<PracticeLearningPath {...props} />);
-    const region = tools();
+    const region = await tools();
     await select(region);
     expect(within(region).getByRole('button', { name: 'Confirm local merge' })).toBeDisabled();
     expect(isTrainingSyncOff('account-a', 'tourist')).toBe(false);
@@ -127,7 +127,7 @@ describe('training backup workflow', () => {
     const file = fileFor('');
     Object.defineProperty(file, 'text', { value: () => new Promise<string>(done => { resolve = done; }) });
     const { rerender } = render(<PracticeLearningPath {...props} />);
-    const region = tools();
+    const region = await tools();
     fireEvent.change(within(region).getByLabelText('Choose a training backup to preview'), { target: { files: [file] } });
     rerender(<PracticeLearningPath {...props} accountId="account-b" handle="other" />);
     await act(async () => { resolve(fileText()); });

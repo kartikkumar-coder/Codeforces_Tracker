@@ -57,7 +57,7 @@ afterEach(() => {
 async function conflict() {
   render(<Harness />);
   fireEvent.click(screen.getByText('Goals, insights and tools'));
-  fireEvent.click(screen.getByRole('button', { name: 'Enable training sync' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Enable training sync' }));
   await screen.findByRole('button', { name: 'Use server copy' });
 }
 
