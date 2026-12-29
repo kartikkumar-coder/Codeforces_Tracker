@@ -51,20 +51,27 @@ def fixture_data():
 class FixtureHandler(SimpleHTTPRequestHandler):
     data = None
 
-    def send_body(self, body, content_type, status=200, compress=True):
+    def send_body(self, body, content_type, status=200, compress=True, cache_control="no-store"):
         encoded = gzip.compress(body, mtime=0) if compress else body
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(encoded)))
-        if compress:
-            self.send_header("Content-Encoding", "gzip")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(encoded)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(encoded)))
+            if compress:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Cache-Control", cache_control)
+            self.end_headers()
+            self.wfile.write(encoded)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # A navigation may cancel an in-flight fixture asset.
+            pass
 
     def do_GET(self):
         problems, user, ratings, submissions, statement = self.data
         path = urlsplit(self.path).path
+        if path == "/__fixture_blank__":
+            self.send_body(b"<!doctype html><title>Fixture</title>", "text/html", compress=False)
+            return
         if path.startswith("/api/"):
             if path == "/api/auth/me":
                 payload, status = {"detail": "Anonymous fixture"}, 401
@@ -89,7 +96,8 @@ class FixtureHandler(SimpleHTTPRequestHandler):
         if file.suffix == ".js":
             content_type = "text/javascript"
         self.send_body(file.read_bytes(), content_type,
-                       compress=file.suffix in (".html", ".js", ".css", ".json", ".svg"))
+                       compress=file.suffix in (".html", ".js", ".css", ".json", ".svg"),
+                       cache_control="public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-store")
 
     def log_message(self, _format, *_args):
         pass
@@ -246,11 +254,96 @@ def journey(browser, origin, route, mobile):
         context.close()
 
 
+def cache_journey(browser, origin, route, mobile, warm):
+    """Measure the same visible task with a new or prepopulated HTTP cache."""
+    paths = {"search": "/", "practice": "/practice?topic=implementation&level=foundation",
+             "profile": "/overview", "solve": "/solve/1801/A"}
+    context = browser.new_context(viewport={"width": 390 if mobile else 1280, "height": 900},
+                                  service_workers="block", reduced_motion="reduce")
+    context.add_init_script(OBSERVERS)
+    if route == "profile":
+        context.add_init_script("localStorage.setItem('cf-last-handle', 'FixtureLearner')")
+    unexpected = []
+
+    def observe(request):
+        if not request.url.startswith(origin + "/") or request.method != "GET":
+            unexpected.append(request.method + " " + urlsplit(request.url).path)
+
+    context.on("request", observe)
+    page = context.new_page()
+    cdp = context.new_cdp_session(page)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4 if mobile else 1})
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {
+        "offline": False, "latency": 150 if mobile else 20,
+        "downloadThroughput": 200000 if mobile else 10000000, "uploadThroughput": 1000000,
+    })
+    # Routing disables Chromium's HTTP cache. Block external HTTPS at the
+    # browser boundary instead and reject unexpected requests after each run.
+    cdp.send("Network.setBlockedURLs", {"urls": ["https://*"]})
+
+    def open_task():
+        page.goto(origin + paths[route], wait_until="domcontentloaded", timeout=90000)
+        if route == "search":
+            expect(page.get_by_label("Codeforces handle")).to_be_visible(timeout=90000)
+        elif route == "practice":
+            expect(page.get_by_role("button", name="Start today’s plan").first).to_be_enabled(timeout=90000)
+        elif route == "profile":
+            expect(page.locator(".recharts-surface").first).to_be_visible(timeout=90000)
+        else:
+            expect(page.get_by_text("Read two integers.")).to_be_visible(timeout=90000)
+            expect(page.get_by_label("Solution code editor")).to_be_visible(timeout=90000)
+
+    try:
+        if warm:
+            open_task()
+            page.wait_for_timeout(250)
+            page.goto(origin + "/__fixture_blank__", wait_until="load")
+        open_task()
+        ready_ms = page.evaluate("performance.now()")
+        page.wait_for_timeout(250)
+        result = page.evaluate(SNAPSHOT)
+        assets = [r for r in result["resources"] if r["name"].startswith(origin + "/assets/")]
+        hits = sum(r["transfer"] == 0 and r["encoded"] > 0 for r in assets)
+        assert not unexpected, unexpected
+        assert assets and (hits > 0 if warm else hits == 0), f"Unexpected cache state, hits={hits}"
+        return {"readyMs": ready_ms, "cls": result["cls"], "cacheHits": hits,
+                "staticTransferBytes": sum(r["transfer"] for r in assets)}
+    finally:
+        context.close()
+
+
+def compare_caches(browser, origin, repetitions):
+    for mobile in (False, True):
+        for route in ("search", "practice", "profile", "solve"):
+            groups = {"cold": [], "warm": []}
+            failures = []
+            for trial in range(repetitions):
+                for mode in (("cold", "warm") if trial % 2 == 0 else ("warm", "cold")):
+                    try:
+                        groups[mode].append(cache_journey(browser, origin, route, mobile, mode == "warm"))
+                    except Exception as error:
+                        failures.append({"mode": mode, "trial": trial + 1, "error": str(error)[:300]})
+            for mode, samples in groups.items():
+                ready = sorted(s["readyMs"] for s in samples)
+                print(json.dumps({"device": "slow-mobile" if mobile else "desktop", "route": route,
+                    "cache": mode, "trials": repetitions, "successes": len(samples),
+                    "medianReadyMs": round(statistics.median(ready), 1) if ready else None,
+                    "p95ReadyMs": round(ready[math.ceil(.95 * len(ready)) - 1], 1) if ready else None,
+                    "medianCls": round(statistics.median(s["cls"] for s in samples), 4) if samples else None,
+                    "medianStaticTransferBytes": round(statistics.median(s["staticTransferBytes"] for s in samples)) if samples else None,
+                    "medianCacheHits": statistics.median(s["cacheHits"] for s in samples) if samples else None,
+                    "failures": [f for f in failures if f["mode"] == mode]}, separators=(",", ":")), flush=True)
+            if failures:
+                raise AssertionError("Cache comparison had failed journeys")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", default="dist")
     parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
     parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--cache-comparison", action="store_true", help="Compare cold and warm HTTP caches without running code")
     args = parser.parse_args()
     dist = Path(args.dist).resolve()
     if args.repetitions < 1 or not (dist / "index.html").is_file():
@@ -261,7 +354,13 @@ def main():
     origin = f"http://127.0.0.1:{server.server_port}"
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, executable_path=args.chrome)
+            launch_args = ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                           "--disable-background-networking"] if args.cache_comparison else []
+            browser = playwright.chromium.launch(headless=True, executable_path=args.chrome, args=launch_args)
+            if args.cache_comparison:
+                compare_caches(browser, origin, args.repetitions)
+                browser.close()
+                return
             for mobile in (False, True):
                 for route in ("search", "practice", "profile", "solve"):
                     trials = [journey(browser, origin, route, mobile) for _ in range(args.repetitions)]
