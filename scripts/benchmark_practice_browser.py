@@ -44,11 +44,22 @@ def main():
     parser.add_argument("--dist", default="dist")
     parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
     parser.add_argument("--size", type=int, default=11643)
+    parser.add_argument("--history-size", type=int, default=0, help="Synthetic public submissions to load")
     parser.add_argument("--repetitions", type=int, default=3)
     args = parser.parse_args()
-    if args.size < 10 or args.repetitions < 1 or not (Path(args.dist) / "index.html").is_file():
+    if args.size < 10 or not 0 <= args.history_size <= 10000 or args.repetitions < 1 or not (Path(args.dist) / "index.html").is_file():
         parser.error("Build dist first and use a size of at least 10 and positive repetitions.")
     problems = [{k: p[k] for k in FIELDS if k in p} for p in fixture(args.size)]
+    history = []
+    for i in range(args.history_size):
+        problem = problems[i % len(problems)]
+        history.append({"id": 100000 + i, "contest_id": problem["contestId"],
+                        "creation_time_seconds": 1_790_000_000 - i * 60,
+                        "relative_time_seconds": i * 60, "problem": problem,
+                        "author": {"handle": "FixtureLearner"},
+                        "verdict": "OK" if i % 3 == 0 else "WRONG_ANSWER"})
+    history_body = payload_bytes({"success": True, "data": history})
+    history_gzip = len(gzip.compress(history_body, mtime=0))
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticHandler, directory=str(Path(args.dist).resolve())))
     Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{server.server_port}"
@@ -64,6 +75,7 @@ def main():
                     for mode in modes:
                         for cache in ("cold", "warm"):
                             requests = []
+                            history_requests = []
                             context = browser.new_context(viewport={"width": 390 if cpu > 1 else 1280, "height": 900}, service_workers="block")
                             page = context.new_page()
                             cdp = context.new_cdp_session(page)
@@ -78,6 +90,8 @@ def main():
                                 finally { window.catalogParseMs += performance.now() - start; }
                               };
                             })();""")
+                            if args.history_size:
+                                context.add_init_script("localStorage.setItem('cf-last-handle', 'FixtureLearner');")
 
                             def route_request(route):
                                 request = route.request
@@ -97,6 +111,14 @@ def main():
                                     requests.append((len(body), compressed))
                                     time.sleep(rtt + compressed / bytes_per_second + (.35 if cache == "cold" and len(requests) == 1 else .01))
                                     route.fulfill(content_type="application/json", body=body)
+                                elif args.history_size and path == "/api/user/FixtureLearner/submissions":
+                                    history_requests.append(path)
+                                    time.sleep(rtt + history_gzip / bytes_per_second + (.35 if cache == "cold" else .01))
+                                    route.fulfill(content_type="application/json", body=history_body)
+                                elif args.history_size and path == "/api/user/FixtureLearner":
+                                    route.fulfill(json={"success": True, "data": {"handle": "FixtureLearner", "rating": 1000,
+                                        "max_rating": 1000, "contribution": 0, "last_online_time_seconds": 1790000000,
+                                        "registration_time_seconds": 1500000000, "friend_of_count": 0, "avatar": ""}})
                                 elif path.startswith("/api/"):
                                     route.fulfill(status=401, json={"detail": "Anonymous fixture"}) if path == "/api/auth/me" else route.fulfill(json={"success": True, "data": []})
                                 else:
@@ -114,6 +136,7 @@ def main():
                             ready_ms = page.evaluate("performance.now()")
                             href = link.get_attribute("href")
                             assert href and requests, "No usable recommendation or catalog response"
+                            assert not args.history_size or history_requests, "Synthetic submission history was not loaded"
                             if repetition >= 0:
                                 rows.append({"network": network, "cache": cache, "mode": mode, "trial": repetition + 1,
                                          "planEnabledMs": round(plan_ms, 1), "readyMs": round(ready_ms, 1), "parseMs": round(page.evaluate("window.catalogParseMs"), 1),
@@ -133,7 +156,7 @@ def main():
                        for mode, group in groups.items()}
             p95 = {mode: sorted(row["readyMs"] for row in group)[math.ceil(len(group) * .95) - 1]
                    for mode, group in groups.items()}
-            print(json.dumps({"network": network, "cache": cache, "trials": args.repetitions,
+            print(json.dumps({"network": network, "cache": cache, "trials": args.repetitions, "historySize": args.history_size,
                               "medians": medians, "p95ReadyMs": p95, "failures": 0}))
     print("PASS identical recommendation across controlled trials; timing is simulated and excludes field conditions.")
 
