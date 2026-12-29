@@ -58,9 +58,9 @@ remote drill.
 
 Optional browser measurements are described in
 [performance diagnostics](performance-diagnostics.md). They cover document
-vitals, and cannot measure SPA task completion on their own. Use repeated
-controlled runs for time to a usable recommendation, cold and warm cache
-behavior, transferred bytes and request failures.
+vitals. A separate opt-in measures first Practice plan readiness or
+unavailability from workspace mount. Use repeated controlled runs for cold
+and warm cache behavior, transferred bytes and request failures.
 
 ## Retention and initial service objectives
 

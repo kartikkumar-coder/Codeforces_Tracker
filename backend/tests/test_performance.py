@@ -54,3 +54,45 @@ def test_endpoint_rejects_private_or_invalid_fields_and_requires_consent(
         assert client.post("/api/general/performance", json={**SAMPLE, "metrics": {"LCP": -1}}).status_code == 422
         assert client.post("/api/general/performance", content="x" * 513,
                            headers={"Content-Type": "application/json"}).status_code == 413
+
+
+@pytest.mark.anyio
+async def test_practice_task_histograms_in_both_databases(tmp_path: Path) -> None:
+    sample = PerformanceSample.model_validate({
+        "route": "practice", "device": "small", "consent": True, "task_consent": True,
+        "metrics": {"PRACTICE_READY": 720},
+    })
+    connection = migrated_connection()
+    try:
+        async def exercise(database) -> None:
+            service = PerformanceService(database)
+            assert await service.record(sample, 50)
+            rows = await database.fetch_all("SELECT route,device,metric,bucket,count FROM performance_histograms")
+            assert [(r["route"], r["device"], r["metric"], r["bucket"], r["count"]) for r in rows] == [
+                ("practice", "small", "PRACTICE_READY", 2, 1)
+            ]
+            await service.prune(81)
+            assert not await database.fetch_all("SELECT * FROM performance_histograms")
+        await exercise(SqliteDatabase(str(tmp_path / "task-performance.db")))
+        async with d1_environment(connection) as database:
+            await exercise(database)
+    finally:
+        connection.close()
+
+
+def test_practice_task_endpoint_requires_separate_consent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = PerformanceService(SqliteDatabase(str(tmp_path / "task-endpoint.db")))
+    monkeypatch.setattr(routes, "performance_service", service)
+    monkeypatch.setattr(routes, "limiter", LocalFeedbackLimiter())
+    monkeypatch.setattr(LocalFeedbackLimiter, "allow", lambda *_args: True)
+    task = {"route": "practice", "device": "small", "consent": True, "metrics": {"PRACTICE_READY": 720}}
+    with TestClient(app, raise_server_exceptions=True) as client:
+        endpoint = "/api/general/performance"
+        assert client.post(endpoint, json=task).status_code == 422
+        assert client.post(endpoint, json={**task, "task_consent": False}).status_code == 422
+        assert client.post(endpoint, json={**task, "task_consent": True, "route": "solve"}).status_code == 422
+        assert client.post(endpoint, json={**task, "task_consent": True, "metrics": {"PRACTICE_READY": 1, "LCP": 2}}).status_code == 422
+        assert client.post(endpoint, json={**task, "task_consent": True, "metrics": {"PRACTICE_READY": 60001}}).status_code == 422
+        assert client.post(endpoint, json={**SAMPLE, "task_consent": True}).status_code == 422
+        assert client.post(endpoint, json={**task, "task_consent": True}).status_code == 204
+        assert client.post(endpoint, json={**task, "task_consent": True, "metrics": {"PRACTICE_UNAVAILABLE": 1500}}).status_code == 204

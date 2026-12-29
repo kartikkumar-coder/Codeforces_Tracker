@@ -14,11 +14,13 @@ Route = Literal["home", "practice", "overview", "solving", "consistency", "activ
                 "problems", "solve", "contests", "friends", "settings", "pricing",
                 "privacy", "support", "topics", "recovery"]
 Device = Literal["small", "medium", "large"]
-Metric = Literal["LCP", "INP", "CLS"]
+Metric = Literal["LCP", "INP", "CLS", "PRACTICE_READY", "PRACTICE_UNAVAILABLE"]
 BOUNDS: dict[str, tuple[float, ...]] = {
     "LCP": (500, 1000, 1500, 2500, 4000, 8000, 16000, 60000),
     "INP": (100, 200, 500, 1000, 2000, 5000, 16000, 60000),
     "CLS": (0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 20),
+    "PRACTICE_READY": (250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 60000),
+    "PRACTICE_UNAVAILABLE": (250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 60000),
 }
 DAILY_LIMIT = 1000
 RETENTION_DAYS = 30
@@ -38,10 +40,16 @@ class PerformanceSample(BaseModel):
     route: Route
     device: Device
     consent: Literal[True]
+    task_consent: Literal[True] | None = None
     metrics: dict[Metric, float] = Field(min_length=1, max_length=3)
 
     @model_validator(mode="after")
     def bounded_metrics(self) -> PerformanceSample:
+        task_metrics = {"PRACTICE_READY", "PRACTICE_UNAVAILABLE"}.intersection(self.metrics)
+        if task_metrics and (self.route != "practice" or len(self.metrics) != 1 or self.task_consent is not True):
+            raise ValueError("Practice task metrics require separate consent and a single Practice outcome.")
+        if not task_metrics and self.task_consent is not None:
+            raise ValueError("Task consent is only valid for a Practice task sample.")
         if any(value < 0 or value > BOUNDS[name][-1] for name, value in self.metrics.items()):
             raise ValueError("Metric is outside the accepted range.")
         return self

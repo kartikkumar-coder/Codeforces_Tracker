@@ -143,3 +143,29 @@ and a Practice handoff. The topic index links directly to each walkthrough.
 The generated HTML works without JavaScript. These are curriculum-based
 examples. Search demand, subject-specialist review and learner outcomes
 remain unverified. No new search pages or traffic claims are implied.
+
+
+### Practice readiness measurement
+
+A separate, default-off consent collects coarse first-plan readiness or
+unavailability timing from Practice workspace mount. Saved plans and
+durations over 60 seconds are excluded. The existing histogram cap and
+retention apply. SQLite and D1 fixture tests cover the new metric and
+consent boundary. Field data and a demonstrated 30% speed gain remain open.
+
+The readiness change passed 994 frontend tests in 143 files, type checking,
+architecture checks, lint and build. The browser fixture checked independent
+consent, keyboard operation, outcome reporting and withdrawal with external
+requests blocked. Its scoped automated accessibility scan reported no
+violations after the page settled. The backend passed 576 tests with one
+deployed-Worker parity test skipped. The base passed 574 tests with the same skip.
+Both runs reported the same Starlette and HTTPX deprecations. The extra warning
+came from the new HTTPX test-client request. Windows needed the pinned `tzdata`
+dependency in the isolated test environment.
+
+An unchanged build of base `0563ba4` and the updated build each reported the
+same ten lint warnings and a Vite plugin timing notice. Neither had a
+non-entry chunk at or above 500,000 bytes. The initial static closure moved
+from 560,067 bytes (171,086 gzip) to 560,199 bytes (171,135 gzip). The added
+measurement is optional and does not establish field performance or a 30%
+gain.
