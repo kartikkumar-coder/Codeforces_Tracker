@@ -272,6 +272,9 @@ function LearningPath({
   const [toolsOpened, setToolsOpened] = useState(false);
   const toolsDetails = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
+    if (toolsOpened && goals.goal && topicScoped) onRequestFullBank?.();
+  }, [toolsOpened, goals.goal, topicScoped, onRequestFullBank]);
+  useEffect(() => {
     const reveal = () => {
       if (!TOOL_SECTIONS.has(window.location.hash.slice(1))) return;
       if (toolsDetails.current) toolsDetails.current.open = true;
@@ -678,7 +681,7 @@ function LearningPath({
         onOpenReflectionTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')}
         onBeginReflection={(id, problem) => beginJournal(problem, id)} />
       <details ref={toolsDetails} onToggle={event => {
-        if (event.currentTarget.open) { setToolsOpened(true); onRequestFullBank?.(); }
+        if (event.currentTarget.open) setToolsOpened(true);
       }}
         className="space-y-4 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5 sm:p-7">
       <summary className="cursor-pointer font-semibold text-[rgb(var(--foreground))]">Goals, insights and tools</summary>
@@ -687,12 +690,12 @@ function LearningPath({
         <Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload tools</Button>
       </div>}>
         <Suspense fallback={<p role="status">Loading goals, insights and tools...</p>}>
-      {topicScoped && (fullBankFailed
+      {topicScoped && goals.goal && (fullBankFailed
         ? <div role="alert" className="space-y-2 text-sm">
           <p>The full problem bank is unavailable. Topic suggestions remain available.</p>
           <Button type="button" variant="outline" onClick={onRetryFullBank}>Retry full problem bank</Button>
         </div>
-        : <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">Loading the full problem bank for these tools…</p>)}
+        : <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">Checking problem availability for your goal…</p>)}
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Training is saved in this browser for this profile. Signed-in learners can optionally sync it across devices.</p>
       <TrainingSyncPanel accountAvailable={!!accountId && !!handle} sync={sync} />
       <TrainingBackupPanel key={trainingKey} profile={{ accountId, handle }} state={training.state} storageKey={trainingKey}
@@ -712,7 +715,8 @@ function LearningPath({
           setNow(time);
           return training.update(current => ({ ...current, reviewHistory: { since: time, events: [] } }));
         }} />
-      <ContestPreparation accountId={accountId} handle={handle} problems={topicScoped ? EMPTY_PROBLEMS : problems} problemsLoading={topicScoped ? !fullBankFailed : problemsLoading}
+      <ContestPreparation onRequestProblems={onRequestFullBank} onRetryProblems={onRetryFullBank}
+        accountId={accountId} handle={handle} problems={topicScoped ? EMPTY_PROBLEMS : problems} problemsLoading={topicScoped ? !fullBankFailed : problemsLoading}
         problemsFailed={fullBankFailed || problemsFailed} submissions={submissions} submissionsLoading={submissionsLoading} canLoadOlder={canLoadOlder} historyStale={historyStale}
         onRefreshHistory={onRefreshHistory} reviewKeys={reviewKeys}
         onReview={(problem, topicId) => { if (addReview(problem, 'manual', topicId)) setTrainingFeedback('Problem added to the review schedule.'); }}

@@ -45,13 +45,27 @@ describe('catalog workflow', () => {
       .mockResolvedValueOnce({ problems: [problem(2001, 'implementation')], problemStatistics: [] });
     render(<Practice {...props} />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    const details = screen.getByText('Goals, insights and tools').closest('details')!;
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
+    fireEvent.click(screen.getByText('Goals, insights and tools'));
+    const setup = await screen.findByRole('button', { name: 'Set up timed practice' });
+    expect(full).not.toHaveBeenCalled();
+    fireEvent.click(setup);
     const retry = await screen.findByRole('button', { name: 'Retry full problem bank' });
     fireEvent.click(retry);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry full problem bank' })).not.toBeInTheDocument());
     expect(full).toHaveBeenCalledTimes(2);
+    expect(props.onTargetChange).not.toHaveBeenCalled();
+  });
+
+  it('loads the full bank for goal availability only after a goal is set', async () => {
+    vi.spyOn(cfApi, 'getPracticeCatalogPage').mockResolvedValue(page([problem(2001, 'implementation')]));
+    const full = vi.spyOn(cfApi, 'getProblems').mockResolvedValue({ problems: [problem(2001, 'implementation')], problemStatistics: [] });
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(screen.getByText('Goals, insights and tools'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set learning goal' }));
+    expect(full).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save goal' }));
+    await waitFor(() => expect(full).toHaveBeenCalledWith('practice'));
     expect(props.onTargetChange).not.toHaveBeenCalled();
   });
 

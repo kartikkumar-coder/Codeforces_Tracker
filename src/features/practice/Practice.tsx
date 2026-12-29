@@ -69,6 +69,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
       ? current : { topicId, level, fullTopic });
   }, []);
   const [fullBankRequested, setFullBankRequested] = useState(false);
+  const requestFullBank = useCallback(() => setFullBankRequested(true), []);
   const syncAttemptedRef = useRef(new Set<string>());
   useEffect(() => {
     const id = window.location.hash.slice(1);
@@ -236,7 +237,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         reviewCatalogError={reviewCatalogQuery.isError && !reviewCatalogQuery.data}
         onRetryReviewCatalog={() => { void reviewCatalogQuery.refetch(); }}
         onTopicNeeded={requestCatalog}
-        onRequestFullBank={() => setFullBankRequested(true)}
+        onRequestFullBank={requestFullBank}
         fullBankFailed={problemsetQuery.isError && !fullBank}
         onRetryFullBank={() => { void problemsetQuery.refetch(); }}
         problemsLoading={waitingForProblems}
