@@ -92,8 +92,8 @@ this as an on-call channel. Prefer a separate token with Workers Observability
 Read permission when provisioning a dedicated operational credential.
 
 The monitor compares two consecutive 30-minute windows ending five minutes
-before execution. It fails for a missing notification-job completion in either
-window or any job error. It also fails for a stale/error cache fraction of at
+before execution. It fails for a missing notification-job completion or missing
+retention events in either window, or any job error. It also fails for a stale/error cache fraction of at
 least 20% with ten or more cache events in each window, queue p95 of at least
 10 seconds or overload in both windows with at least five queue events each,
 and retention lag over 24 hours in both windows. These thresholds are initial

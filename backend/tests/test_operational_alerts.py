@@ -26,6 +26,7 @@ def test_alerts_require_sustained_degradation_and_report_missing_heartbeats() ->
     alerts, _ = evaluate([[], [{"event": "notification_job", "outcome": "error"}]])
     assert "notification job failed" in alerts
     assert "notification heartbeat missing" in alerts
+    assert "retention telemetry missing" in alerts
 
 
 def test_queue_and_retention_alerts_and_invalid_outcomes() -> None:
