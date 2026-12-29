@@ -117,6 +117,10 @@ function AppContent() {
   const [, setNavigationRevision] = useState(0);
   const [solveTarget, setSolveTarget] = useState<SolveTarget | null>(() => parseSolveTarget(window.location.pathname, window.location.search));
   const [initialHandleRestoreComplete, setInitialHandleRestoreComplete] = useState(false);
+  const [hadSavedProfile] = useState(() => {
+    try { return Boolean(localStorage.getItem('cf-last-handle')); }
+    catch { return false; }
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'error' | 'warning' | 'info'; message: string } | null>(null);
   const [logoutError, setLogoutError] = useState(false);
@@ -159,7 +163,9 @@ function AppContent() {
     document.scrollingElement?.scrollTo?.(0, 0);
   }, []);
 
-  const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser ? 'search' : currentPage;
+  const restoringProfile = hadSavedProfile && !initialHandleRestoreComplete
+    && AUTHENTICATED_PAGES.has(currentPage) && !currentUser;
+  const activePage = AUTHENTICATED_PAGES.has(currentPage) && !currentUser && !restoringProfile ? 'search' : currentPage;
   const unknownPath = !isKnownAppPath(window.location.pathname);
   const pageTitle = unknownPath || activePage === 'search' || activePage === 'pricing' || activePage === 'privacy' || activePage === 'support' ? null : PAGE_TITLES[activePage];
 
@@ -668,6 +674,8 @@ function AppContent() {
           onClick={() => void retrySubmissionHistory()}>Retry loading history</button>
       </div>
     );
+
+    if (restoringProfile) return familyLoadingState;
 
     switch (activePage) {
       case 'overview':
