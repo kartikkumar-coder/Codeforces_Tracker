@@ -41,10 +41,16 @@ def retention_event(kind: str, removed: int, oldest_eligible_seconds: int | None
     }, separators=(",", ":")))
 
 
-def workflow_event(workflow: str, outcome: str) -> None:
+WORKFLOW_FAILURES = {"timeout", "http_403", "http_429", "http_error", "fetch_error", "invalid_json", "invalid_payload"}
+
+
+def workflow_event(workflow: str, outcome: str, reason: str | None = None) -> None:
     """Report a public workflow check without run details or credentials."""
     if workflow not in {"operational", "availability"} or outcome not in {"fresh", "overdue", "unavailable"}:
         raise ValueError("Unknown workflow check")
-    logger.info(json.dumps({
-        "event": "workflow_watchdog", "workflow": workflow, "outcome": outcome,
-    }, separators=(",", ":")))
+    if reason is not None and (outcome != "unavailable" or reason not in WORKFLOW_FAILURES):
+        raise ValueError("Unknown workflow failure")
+    event = {"event": "workflow_watchdog", "workflow": workflow, "outcome": outcome}
+    if reason is not None:
+        event["reason"] = reason
+    logger.info(json.dumps(event, separators=(",", ":")))

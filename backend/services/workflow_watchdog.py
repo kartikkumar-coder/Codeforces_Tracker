@@ -2,12 +2,22 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
-from backend.services.operational_metrics import workflow_event
+from backend.services.operational_metrics import WORKFLOW_FAILURES, workflow_event
 
 REPOSITORY = "kartikkumar-coder/Codeforces_Tracker"
 WORKFLOWS = {"operational": ("operational-monitoring.yml", 3 * 3600),
              "availability": ("public-availability.yml", 18 * 3600)}
 FetchJson = Callable[[str], Awaitable[object]]
+
+
+class WorkflowFetchError(Exception):
+    """A bounded failure category safe for operational logs."""
+
+    def __init__(self, reason: str) -> None:
+        if reason not in WORKFLOW_FAILURES:
+            raise ValueError("Unknown workflow failure")
+        super().__init__(reason)
+        self.reason = reason
 
 
 def workflow_url(filename: str) -> str:
@@ -44,10 +54,15 @@ def workflow_outcome(data: object, now: float, max_age: int) -> str:
 async def check_workflows(fetch_json: FetchJson, now: float) -> None:
     """Probe each fixed public endpoint and emit only bounded outcomes."""
     for name, (filename, max_age) in WORKFLOWS.items():
+        reason = None
         try:
             data = await fetch_json(workflow_url(filename))
             outcome = workflow_outcome(data, now, max_age)
+            if outcome == "unavailable":
+                reason = "invalid_payload"
+        except WorkflowFetchError as exc:
+            outcome, reason = "unavailable", exc.reason
         except Exception:
-            # Network, rate limit and malformed responses never interrupt notifications.
-            outcome = "unavailable"
-        workflow_event(name, outcome)
+            # Network and malformed responses never interrupt notifications.
+            outcome, reason = "unavailable", "fetch_error"
+        workflow_event(name, outcome, reason)

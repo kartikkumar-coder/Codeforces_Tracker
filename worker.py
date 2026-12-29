@@ -60,7 +60,7 @@ from backend.services.pacing import PacerQuotaExhausted  # noqa: E402
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
-from backend.services.workflow_watchdog import check_workflows  # noqa: E402
+from backend.services.workflow_watchdog import WorkflowFetchError, check_workflows  # noqa: E402
 from main import app  # noqa: E402
 
 
@@ -71,16 +71,29 @@ def _now_seconds() -> float:
 
 async def _fetch_public_workflow_json(url: str) -> object:
     """Read a fixed public GitHub endpoint with a short timeout and no credentials."""
+    signal = AbortSignal.timeout(5000)
     options: dict[str, object] = {
         "method": "GET",
         "headers": {"Accept": "application/vnd.github+json", "User-Agent": "cf-tracker-schedule-watchdog"},
         "redirect": "error",
-        "signal": AbortSignal.timeout(5000),
+        "signal": signal,
     }
-    response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
-    if not response.ok:
-        raise ValueError("Public workflow check unavailable")
-    return json.loads(str(await response.text()))
+    try:
+        response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
+        status = int(response.status)
+        if not 200 <= status < 300:
+            reason = {403: "http_403", 429: "http_429"}.get(status, "http_error")
+            raise WorkflowFetchError(reason)
+        body = await response.text()
+    except WorkflowFetchError:
+        raise
+    except Exception:
+        reason = "timeout" if signal.aborted else "fetch_error"
+        raise WorkflowFetchError(reason) from None
+    try:
+        return json.loads(str(body))
+    except (ValueError, TypeError):
+        raise WorkflowFetchError("invalid_json") from None
 
 
 def _decode_params(raw: object) -> tuple[tuple[str, str], ...]:
