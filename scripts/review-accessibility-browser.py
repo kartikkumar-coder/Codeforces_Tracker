@@ -162,6 +162,69 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     expect(page.get_by_label("Solution code editor")).not_to_be_focused()
             assert not errors, errors
             context.close()
+    # A 640 CSS-pixel viewport models reflow from a 1280-pixel desktop at 200%.
+    # The 320-pixel case also checks narrow reflow with forced system colors.
+    for width, height in [(640, 450), (320, 568)]:
+        context = browser.new_context(viewport={"width": width, "height": height},
+                                      reduced_motion="reduce", forced_colors="active", service_workers="block")
+        context.route("**/*", route_request)
+        page = context.new_page()
+        for path, ready in [("/practice", "Practice"), ("/pricing", "Simple pricing"),
+                            ("/solve/1801/A", "Fixture problem")]:
+            page.goto(origin + path, wait_until="networkidle")
+            expect(page.get_by_role("heading", name=ready, exact=True)).to_be_visible()
+            assert page.evaluate("matchMedia('(forced-colors: active)').matches")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (path, width)
+            if path == "/practice":
+                topic = page.get_by_label("Choose a topic")
+                topic.focus()
+                page.keyboard.press("ArrowDown")
+                expect(topic).to_be_focused()
+                expect(page.get_by_role("region", name="Weekly reflection")).to_be_visible()
+            elif path == "/pricing":
+                opener = page.get_by_role("region", name="When you need an account").get_by_role(
+                    "button", name="Sign in to your account")
+                opener.focus()
+                page.keyboard.press("Enter")
+                dialog = page.get_by_role("dialog")
+                expect(dialog.get_by_label("Email")).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(opener).to_be_focused()
+            else:
+                editor = page.get_by_label("Solution code editor")
+                editor.focus()
+                page.keyboard.press("Escape")
+                page.keyboard.press("Tab")
+                expect(editor).not_to_be_focused()
+        context.close()
+        print(f"PASS forced colors and keyboard reflow at {width} CSS pixels")
+    # Use a synthetic session to cover the extra notification and account controls.
+    for width in [320, 390, 420, 421]:
+        context = browser.new_context(viewport={"width": width, "height": 700}, service_workers="block")
+        context.route("**/*", route_request)
+        context.route("**/api/auth/me", lambda route: route.fulfill(json={"user": {
+            "id": "fixture-user", "email": "fixture@example.test", "is_admin": False,
+            "created_at": "2026-01-01T00:00:00Z", "last_login_at": None,
+        }}))
+        page = context.new_page()
+        page.goto(origin + "/pricing", wait_until="networkidle")
+        expect(page.get_by_role("button", name="Notifications, 0 unread")).to_be_visible()
+        account = page.get_by_role("button", name="Account menu for fixture@example.test")
+        expect(account).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+        assert page.evaluate("""() => [...document.querySelectorAll(
+          '.workspace-topbar-inner > .workspace-brand, .workspace-topbar-actions > button, .workspace-topbar-actions > .relative'
+        )].filter(e => e.getBoundingClientRect().width > 0).every(e => {
+          const r = e.getBoundingClientRect();
+          return r.left >= 0 && r.right <= window.innerWidth;
+        })"""), width
+        account.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("menuitem", name="Notification settings")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(account).to_be_focused()
+        context.close()
+    print("PASS synthetic signed-in header reflow and keyboard at 320, 390, 420 and 421 CSS pixels")
     assert not writes, writes
     return failures
 
