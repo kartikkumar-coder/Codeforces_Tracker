@@ -20,6 +20,23 @@ class WorkflowFetchError(Exception):
         self.reason = reason
 
 
+def workflow_request_options(signal: object) -> dict[str, object]:
+    """Reject redirects by inspecting their status on all Worker compatibility dates."""
+    return {
+        "method": "GET",
+        "headers": {"Accept": "application/vnd.github+json", "User-Agent": "cf-tracker-schedule-watchdog"},
+        "redirect": "manual",
+        "signal": signal,
+    }
+
+
+def workflow_http_failure(status: int) -> str | None:
+    """Reject redirects and errors without following or logging response details."""
+    if 200 <= status < 300:
+        return None
+    return {403: "http_403", 429: "http_429"}.get(status, "http_error")
+
+
 def workflow_url(filename: str) -> str:
     """Build a URL from the fixed list of public workflows."""
     if filename not in {entry[0] for entry in WORKFLOWS.values()}:
