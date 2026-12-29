@@ -3,6 +3,7 @@ import { ApiError } from '@/shared/api/apiError';
 import type { PracticeTopic } from '@/features/practice/model/curriculum';
 import { curatedTopicIds, excludedTopicTags } from '@/features/practice/model/topicProblems';
 import type { CFProblem } from '@/shared/types';
+import { masteryRatingBounds, type MasteryLevel } from '@/features/practice/model/mastery';
 
 class CatalogChangedError extends Error {}
 
@@ -11,7 +12,8 @@ const FIRST_PAGE_SIZE = 3000;
 const NEXT_PAGE_SIZE = 5000;
 
 /** Read one consistent catalog version. Restart once if the index changes. */
-export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSignal): Promise<{ problems: CFProblem[]; stale: boolean }> {
+export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSignal, level?: MasteryLevel): Promise<{ problems: CFProblem[]; stale: boolean }> {
+  const [minimumRating, maximumRating] = level ? masteryRatingBounds(topic, level) : [topic.minimumRating, Infinity];
   for (let attempt = 0; attempt < 2; attempt++) {
     const problems: CFProblem[] = [];
     const seen = new Set<string>();
@@ -24,7 +26,7 @@ export async function fetchTopicCatalog(topic: PracticeTopic, signal?: AbortSign
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         const result = await cfApi.getPracticeCatalogPage({
           tags: topic.tags, curated: curatedTopicIds(topic.id), excluded: excludedTopicTags(topic.id),
-          minimumRating: topic.minimumRating, offset, limit: offset === 0 ? FIRST_PAGE_SIZE : NEXT_PAGE_SIZE, version, cursor,
+          minimumRating, ...(Number.isFinite(maximumRating) ? { maximumRating } : {}), offset, limit: offset === 0 ? FIRST_PAGE_SIZE : NEXT_PAGE_SIZE, version, cursor,
         }, signal);
         if (signal?.aborted) throw new DOMException('Catalog request cancelled.', 'AbortError');
         if (!result.version || (version && result.version !== version)) throw new CatalogChangedError('Catalog version changed.');

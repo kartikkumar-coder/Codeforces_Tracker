@@ -38,13 +38,18 @@ export function masteryRange(topic: PracticeTopic, level: MasteryLevel): string 
   return ranges[level];
 }
 
-export function masteryTarget(topic: PracticeTopic, level: MasteryLevel, target: number): number {
+/** Inclusive rating bounds used by both local filtering and catalog requests. */
+export function masteryRatingBounds(topic: PracticeTopic, level: MasteryLevel): readonly [number, number] {
   const [a, b, c] = masteryBoundaries(topic);
   const ranges: Record<MasteryLevel, readonly [number, number]> = {
     foundation: [topic.minimumRating, a - 1], developing: [a, b - 1],
     proficient: [b, c - 1], advanced: [c, Infinity],
   };
-  const [low, high] = ranges[level];
+  return ranges[level];
+}
+
+export function masteryTarget(topic: PracticeTopic, level: MasteryLevel, target: number): number {
+  const [low, high] = masteryRatingBounds(topic, level);
   const ceiling = Number.isFinite(high) ? Math.floor(high / 100) * 100 : high;
   return Math.max(low, Math.min(Number.isFinite(target) ? target : low, ceiling));
 }

@@ -35,6 +35,55 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('keeps the selected level usable while review suggestions load and retry', async () => {
+    const card = createReview({ contestId: 2000, index: 'A', name: 'Review me', rating: 1200 }, 'implementation', 'manual', NOW - 10 * DAY);
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
+    let rejectFull!: (error: Error) => void;
+    let fullAttempts = 0;
+    vi.mocked(cfApi.getPracticeCatalogPage).mockImplementation(async options => {
+      if (options.maximumRating === undefined && options.minimumRating === 800) {
+        fullAttempts++;
+        if (fullAttempts === 1) return new Promise((_, reject) => { rejectFull = reject; });
+      }
+      const selected = problems.filter(p => p.rating! >= options.minimumRating
+        && (options.maximumRating === undefined || p.rating! <= options.maximumRating));
+      return { problems: selected, nextOffset: null, version: 'fixture', total: selected.length };
+    });
+    render(<Practice {...props} />);
+    await waitFor(() => expect(within(screen.getByRole('region', { name: /Start today.s session/ })).getByRole('button', { name: /Start today.s plan/ })).toBeEnabled());
+    await waitFor(() => expect(fullAttempts).toBe(1));
+    expect(vi.mocked(cfApi.getPracticeCatalogPage).mock.calls[0][0]).toMatchObject({ minimumRating: 800, maximumRating: 999 });
+    await act(async () => { rejectFull(new Error('Review catalog unavailable')); });
+    const retry = await screen.findByRole('button', { name: 'Retry review suggestions' });
+    expect(within(screen.getByRole('region', { name: /Start today.s session/ })).getByRole('button', { name: /Start today.s plan/ })).toBeEnabled();
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Related follow-up/)).toBeVisible();
+    expect(fullAttempts).toBe(2);
+  });
+
+  it('ignores a delayed level response after returning to the previous level', async () => {
+    let finish!: () => void;
+    vi.mocked(cfApi.getPracticeCatalogPage).mockImplementation(async options => {
+      const selected = problems.filter(p => p.rating! >= options.minimumRating
+        && (options.maximumRating === undefined || p.rating! <= options.maximumRating));
+      const result = { problems: selected, nextOffset: null, version: 'fixture', total: selected.length };
+      if (options.minimumRating === 1000) {
+        return new Promise(resolve => { finish = () => resolve(result); });
+      }
+      return result;
+    });
+    render(<Practice {...props} />);
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    fireEvent.click(screen.getByRole('button', { name: /^Developing.*Rating/ }));
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /^Foundation.*Rating/ }));
+    await screen.findByRole('heading', { name: 'Implementation problem bank' });
+    await act(async () => { finish(); });
+    expect(screen.getByText(/Foundation practice/)).toBeVisible();
+    expect(screen.queryByText(/Developing practice/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: /Start today.s session/ })).getByRole('button', { name: /Start today.s plan/ })).toBeEnabled();
+  });
+
   it('opens a weekly reflection only on request and preserves the selected rating', async () => {
     storage.set(key, JSON.stringify({ ...emptyTrainingState(), journal: [{
       id: 'open', topicId: 'graphs', category: 'Approach', note: 'Existing note',
@@ -62,6 +111,7 @@ describe('training workflow', () => {
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
     const home = screen.getByRole('region', { name: 'Start today’s session' });
+    await waitFor(() => expect(within(home).getByRole('button', { name: /Start today.s plan/ })).toBeEnabled());
     fireEvent.click(within(home).getByRole('button', { name: 'Start today’s plan' }));
     expect(read().plan).toMatchObject({ target: 3000, effectiveTarget: 1500 });
     expect(within(plan()).getByText(/Target 1,500.*preference 3,000/)).toBeInTheDocument();
@@ -146,12 +196,12 @@ describe('training workflow', () => {
     }
   });
 
-  it('keeps a planner fragment focused when a topic is also requested', () => {
+  it('keeps a planner fragment focused when a topic is also requested', async () => {
     window.history.replaceState({}, '', '/practice?topic=implementation#opportunity-planner-title');
     try {
       render(<Practice {...props} />);
-      const heading = screen.getByRole('heading', { name: 'Competition opportunities' });
-      expect(heading).toHaveFocus();
+      const heading = await screen.findByRole('heading', { name: 'Competition opportunities' }, { timeout: 5000 });
+      await waitFor(() => expect(heading).toHaveFocus());
       expect(heading.closest('details')).toHaveAttribute('open');
       expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
     } finally {
@@ -453,7 +503,8 @@ describe('training workflow', () => {
     expect(read().cards[0].revision).toBe(1);
     expect(read().reviewHistory).toEqual({ since: NOW, events: [{ key: '2000/A', topicId: 'implementation',
       dueAt: card.dueAt, reviewedAt: NOW, grade: 'good' }] });
-    const insights = screen.getByRole('region', { name: 'Progress insights' });
+    fireEvent.click(screen.getByText('Goals, insights and tools'));
+    const insights = await screen.findByRole('region', { name: 'Progress insights' });
     expect(within(insights).getByText('1 review grades in this window · 0 cards due now.')).toBeInTheDocument();
     expect(read().plan?.done).toContain('review:2000/A');
     const queue = screen.getByRole('region', { name: 'Spaced review' });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Code2, ListChecks, Target, Trash2 } from 'lucide-react';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
@@ -12,6 +12,7 @@ import { requestedTopic, requestedTopicLevel } from '@/features/practice/model/t
 import { focusPracticeSection } from '@/features/practice/components/revealPracticeSection';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { fetchTopicCatalog } from '@/features/practice/model/topicCatalog';
+import type { MasteryLevel } from '@/features/practice/model/mastery';
 import type { CFProblem, CFSubmission } from '@/shared/types';
 
 interface PracticeProps {
@@ -62,7 +63,11 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [failedSyncKey, setFailedSyncKey] = useState<string | null>(null);
   const [isSyncingSolved, setIsSyncingSolved] = useState(false);
-  const [catalogTopic, setCatalogTopic] = useState<string | null>(null);
+  const [catalogScope, setCatalogScope] = useState<{ topicId: string; level: MasteryLevel; fullTopic: boolean } | null>(null);
+  const requestCatalog = useCallback((topicId: string, level: MasteryLevel, fullTopic: boolean) => {
+    setCatalogScope(current => current?.topicId === topicId && current.level === level && current.fullTopic === fullTopic
+      ? current : { topicId, level, fullTopic });
+  }, []);
   const [fullBankRequested, setFullBankRequested] = useState(false);
   const syncAttemptedRef = useRef(new Set<string>());
   useEffect(() => {
@@ -76,10 +81,11 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
     [accountId, handle]
   );
 
-  const topic = PRACTICE_TOPICS.find(item => item.id === catalogTopic);
+  const topic = PRACTICE_TOPICS.find(item => item.id === catalogScope?.topicId);
+  const catalogLevel = catalogScope?.level ?? null;
   const catalogQuery = useQuery({
-    queryKey: ['practice-topic-catalog', topic?.id],
-    queryFn: ({ signal }) => fetchTopicCatalog(topic!, signal),
+    queryKey: ['practice-topic-catalog', topic?.id, catalogLevel],
+    queryFn: ({ signal }) => fetchTopicCatalog(topic!, signal, catalogLevel ?? undefined),
     enabled: !!topic,
     retry: false,
     staleTime: 5 * 60 * 1000,
@@ -89,6 +95,15 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
     queryFn: () => cfApi.getProblems('practice'),
     enabled: fullBankRequested || (catalogQuery.isError && !catalogQuery.data),
     retry: false,
+  });
+  // Review follow-ups can use other levels. Fetch the complete topic only
+  // after the selected level is ready, without delaying the daily plan.
+  const reviewCatalogQuery = useQuery({
+    queryKey: ['practice-topic-catalog', topic?.id, null],
+    queryFn: ({ signal }) => fetchTopicCatalog(topic!, signal),
+    enabled: !!topic && !!catalogScope?.fullTopic && !!catalogQuery.data && !problemsetQuery.data,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
   });
   const queueQuery = useQuery({
     queryKey: queueKey,
@@ -104,7 +119,7 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const fullBank = problemsetQuery.data;
   const catalog = catalogQuery.data;
   const problems = fullBank?.problems ?? catalog?.problems ?? EMPTY_PROBLEMS;
-  const waitingForProblems = !fullBank && !catalog && (!catalogTopic || catalogQuery.isPending
+  const waitingForProblems = !fullBank && !catalog && (!catalogScope || catalogQuery.isPending
     || (catalogQuery.isError && problemsetQuery.isPending));
   const problemError = !fullBank && !catalog && catalogQuery.isError ? problemsetQuery.error : null;
   const requestedTarget = selectedTarget ?? profileTarget(rating);
@@ -215,8 +230,12 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
         onTargetChange={onTargetChange}
         problems={problems}
         topicScoped={!fullBank}
-        catalogTopicId={catalogTopic}
-        onTopicNeeded={setCatalogTopic}
+        catalogTopicId={catalogScope?.topicId ?? null}
+        catalogLevelId={catalogLevel}
+        reviewProblems={fullBank?.problems ?? reviewCatalogQuery.data?.problems}
+        reviewCatalogError={reviewCatalogQuery.isError && !reviewCatalogQuery.data}
+        onRetryReviewCatalog={() => { void reviewCatalogQuery.refetch(); }}
+        onTopicNeeded={requestCatalog}
         onRequestFullBank={() => setFullBankRequested(true)}
         fullBankFailed={problemsetQuery.isError && !fullBank}
         onRetryFullBank={() => { void problemsetQuery.refetch(); }}

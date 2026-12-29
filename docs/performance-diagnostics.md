@@ -165,3 +165,37 @@ both. The initial static closure grew from 559,328 to 559,371 bytes
 The full backend suite reported 143 warnings on main and 145 with the
 index changes. The two additional warnings came from new HTTPX test-client
 requests and used the existing deprecation message.
+
+
+## Level-scoped Practice catalog
+
+The Practice client requests the selected topic and mastery rating interval.
+The same inclusive bounds drive local filtering and the API request. Advanced
+levels have no upper bound. A saved plan can request its own topic and level
+for continuation. Review follow-ups request the complete selected topic
+separately when review cards exist. The full bank remains available for tools
+and as a fallback. These extra requests can offset the initial savings for
+learners who use reviews or open tools. Tool components load on opening the
+tools section, including when following a direct link.
+
+Run `python -m scripts.benchmark_practice_browser --modes paged` after
+building. Use `--dist` to compare an unchanged build with the current one.
+The December 2026 comparison used 11,643 synthetic problems, three trials
+per condition, a warm-up, and separate runs of main 13a7475 and the updated
+build. Each journey produced the same recommendation. First-response gzip
+fell from 14,853 to 1,551 bytes and decoded bytes from 258,750 to 23,435.
+Both used one catalog request in this fixture.
+
+| Condition | Main ready, ms | Updated ready, ms |
+| --- | ---: | ---: |
+| Desktop cold | 1,492 | 1,466 |
+| Desktop warm | 1,941 | 1,896 |
+| Slow mobile cold | 3,743 | 3,884 |
+| Slow mobile warm | 4,007 | 3,022 |
+
+Ready includes scripted interactions through the visible solving link.
+Network delay is simulated from gzip size, RTT and a cache delay. Mobile uses
+4x CPU throttling. Runs were separate and timings include automation overhead.
+The best observed gain was about 24.6%, below the proposed 30% target.
+The cold mobile median regressed about 3.8%. Field performance and larger
+samples remain unverified.
