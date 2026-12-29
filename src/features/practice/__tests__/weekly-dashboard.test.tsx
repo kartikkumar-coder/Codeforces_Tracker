@@ -49,6 +49,40 @@ describe('weekly dashboard', () => {
     expect(screen.queryByText(/Contest 1/)).toBeNull();
   });
 
+  it('offers an explicit reflection action without changing the goal or writing a journal automatically', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    api.getContestCatalog.mockResolvedValue({ contests: [], stale: false });
+    const training = emptyTrainingState();
+    training.journal = [{ id: 'one', topicId: 'graphs', category: 'Approach',
+      note: 'Private note', resolved: false, createdAt: now, updatedAt: now }];
+    const onOpen = vi.fn();
+    const onBegin = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <WeeklyDashboard accountId={null} handle="" training={training} goal={null}
+        submissions={null} historyQuality="unavailable" onOpenReflectionTopic={onOpen} onBeginReflection={onBegin} />
+    </QueryClientProvider>);
+    expect(screen.getByText(/open approach journal entry/i)).toBeTruthy();
+    expect(screen.queryByText('Private note')).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Graph traversal' }));
+    expect(onOpen).toHaveBeenCalledWith('graphs');
+    fireEvent.click(screen.getByRole('button', { name: 'Write in the mistake journal' }));
+    expect(onBegin).toHaveBeenCalledWith('graphs', undefined);
+    expect(training.journal).toHaveLength(1);
+  });
+
+  it('keeps rest days neutral and suppresses suggestions from stale history', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    api.getContestCatalog.mockResolvedValue({ contests: [], stale: false });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>
+      <WeeklyDashboard accountId={null} handle="" training={emptyTrainingState()} goal={null}
+        submissions={[submission(1, now, 'WRONG_ANSWER')]} historyQuality="stale" />
+    </QueryClientProvider>);
+    expect(screen.getByText(/Rest days are fine/)).toBeTruthy();
+  });
+
   it('uses a local Monday boundary, deduplicates judged IDs and accepted problems, and excludes future/pending data', () => {
     expect(localWeek(now).start).toBe(monday);
     const training = emptyTrainingState();

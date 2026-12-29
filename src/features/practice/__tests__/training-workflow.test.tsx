@@ -35,6 +35,25 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it('opens a weekly reflection only on request and preserves the selected rating', async () => {
+    storage.set(key, JSON.stringify({ ...emptyTrainingState(), journal: [{
+      id: 'open', topicId: 'graphs', category: 'Approach', note: 'Existing note',
+      resolved: false, createdAt: NOW, updatedAt: NOW,
+    }] }));
+    const changeTarget = vi.fn();
+    render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    const reflection = await screen.findByRole('region', { name: 'Weekly reflection' });
+    expect(screen.queryByLabelText('What will you change next time?')).toBeNull();
+    fireEvent.click(within(reflection).getByRole('button', { name: 'Review Graph traversal' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 3, name: 'Graph traversal' })).toHaveFocus());
+    expect(screen.getByLabelText('Choose a topic')).toHaveValue('graphs');
+    fireEvent.click(within(reflection).getByRole('button', { name: 'Write in the mistake journal' }));
+    await waitFor(() => expect(screen.getByLabelText('What will you change next time?')).toHaveFocus());
+    expect(screen.getByLabelText('What will you change next time?')).toHaveValue('');
+    expect(read().journal).toHaveLength(1);
+    expect(changeTarget).not.toHaveBeenCalled();
+  });
+
   it('keeps the effective plan target visible and offers a rebuild when the same preference changes mode', async () => {
     vi.mocked(cfApi.getProblems).mockResolvedValue({ problems: [1500, 3000].map((rating, index) => ({
       contestId: 2200 + index, index: 'A', name: `Exercise ${rating}`, type: 'PROGRAMMING', rating, tags: ['implementation'],
