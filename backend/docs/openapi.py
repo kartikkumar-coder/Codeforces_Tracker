@@ -43,13 +43,14 @@ saved handles, its friend list and its appearance settings.
 - `POST /api/auth/register` and `POST /api/auth/login` accept an email and a password
   and set a session cookie. The cookie is `HttpOnly`, so scripts can never read it; the
   browser sends it automatically.
-- `POST /api/auth/logout` ends the session and clears the cookie.
+- `POST /api/auth/logout` revokes the session. Send `X-Requested-With: XMLHttpRequest`
+  or a matching same-origin `Origin` header. The revoked cookie expires normally.
 - `GET /api/auth/me` returns the signed-in account, or `401` when there is none.
 - The cache-management routes are **administrator-only**. An anonymous caller, a
   non-administrator and a deployment with no administrator configured all receive
   `404`, so those routes are not discoverable.
-- Sessions are opaque random tokens stored only as a hash. There is no signing secret
-  and no password-reset flow: a forgotten password means starting a new account.
+- Sessions are opaque random tokens stored only as a hash. Password recovery
+  uses a short-lived, single-use link sent to the account email.
 
 Rate limiting is applied per IP address.
 

@@ -68,7 +68,7 @@ async def test_delayed_logout_cannot_clear_a_newer_login(
             assert (await client.post("/api/auth/login", json=credentials)).status_code == 200
             old_token = client.cookies.get(auth.settings.session_cookie_name)
             assert old_token
-            delayed = asyncio.create_task(client.post("/api/auth/logout"))
+            delayed = asyncio.create_task(client.post("/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"}))
             try:
                 await asyncio.wait_for(revoked.wait(), timeout=10)
                 assert (await client.post("/api/auth/login", json=credentials)).status_code == 200
@@ -83,7 +83,7 @@ async def test_delayed_logout_cannot_clear_a_newer_login(
             assert (await client.get("/api/auth/me")).status_code == 200
             assert await auth.resolve_session(old_token) is None
             # The retained cookie is inert after an ordinary logout.
-            assert (await client.post("/api/auth/logout")).status_code == 200
+            assert (await client.post("/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})).status_code == 200
             assert await auth.resolve_session(new_token) is None
             assert (await client.get("/api/auth/me")).status_code == 401
 

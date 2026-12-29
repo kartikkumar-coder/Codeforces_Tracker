@@ -944,7 +944,10 @@ class NativeAdapter:
 
     def sign_out(self) -> None:
         """End the session and drop the session cookie."""
-        response = self.call("POST", "/api/auth/logout")
+        rejected = self.call("POST", "/api/auth/logout", headers={"Origin": "https://other.example"})
+        assert rejected.status == 403, f"cross-origin sign-out answered {rejected.status}"
+        assert self.call("GET", "/api/auth/me").status == 200, "rejected sign-out ended the session"
+        response = self.call("POST", "/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})
         assert response.status == 200, f"the sign-out answered {response.status}"
         self._client.cookies.clear()
 
@@ -1070,7 +1073,10 @@ class WorkerAdapter:
 
     def sign_out(self) -> None:
         """End the session and drop the session cookie."""
-        response = self.call("POST", "/api/auth/logout")
+        rejected = self.call("POST", "/api/auth/logout", headers={"Origin": "https://other.example"})
+        assert rejected.status == 403, f"cross-origin sign-out answered {rejected.status}"
+        assert self.call("GET", "/api/auth/me").status == 200, "rejected sign-out ended the session"
+        response = self.call("POST", "/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})
         assert response.status == 200, f"the sign-out answered {response.status}"
         self._cookie = None
 

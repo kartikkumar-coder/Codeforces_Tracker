@@ -186,6 +186,8 @@ describe('the account surface', () => {
     await waitFor(() => {
       expect(accountCalls()).toContainEqual({ method: 'post', url: '/auth/logout' });
     });
+    expect(mock().state.requests.find(request => request.url === '/auth/logout')?.config.headers)
+      .toMatchObject({ 'X-Requested-With': 'XMLHttpRequest' });
     expect(localStorage.getItem('cf-last-handle')).toBeNull();
     expect(localStorage.removeItem).toHaveBeenCalledWith('cf-last-handle');
     expect(localStorage.removeItem).toHaveBeenCalledWith('cf-recent-searches');
