@@ -61,3 +61,23 @@ Optional browser measurements are described in
 vitals, and cannot measure SPA task completion on their own. Use repeated
 controlled runs for time to a usable recommendation, cold and warm cache
 behavior, transferred bytes and request failures.
+
+## Retention and initial service objectives
+
+Notification cleanup removes at most 500 eligible rows per run. Pending mail and
+feature announcements are retained. Support cleanup removes at most 25 closed
+conversations per run. Watch retention_notifications and retention_support
+events for removed counts and oldest_eligible_seconds. A null age means no
+eligible row remains. Investigate sustained growth or missing events.
+
+These are proposed operating targets for validation, not promises to users.
+Record the UTC observation window, sample count, device and network conditions.
+Separate cache hits, misses and stale fallbacks. Report failures separately.
+
+| Journey | Initial target | Measurement |
+| --- | --- | --- |
+| Profile ready | p95 under 2 s desktop and 6 s slow mobile | Time from navigation to the visible rating chart in the controlled route benchmark. |
+| Practice ready | p95 under 2 s desktop and 6 s slow mobile | Time from navigation to an enabled daily-plan action under the same conditions. |
+| Support first reply | 95% within 48 hours | Time from conversation creation to the first support-authored message. Report unanswered conversations and their age separately. |
+
+Run python -m scripts.benchmark_route_performance --cache-comparison --repetitions 10 for controlled cold and warm browser-cache runs. This does not measure upstream cache hits, production devices or support response time. Correlate upstream cache events with the test window when available. An authorized operator can calculate support reply durations from a protected SQLite snapshot with python -m scripts.report_support_objectives --database PATH_TO_SNAPSHOT --start 2026-12-01T00:00:00Z --end 2027-01-01T00:00:00Z --as-of 2027-01-03T00:00:00Z. The report opens the snapshot read-only, outputs aggregates, and excludes immature conversations from the 48-hour fraction. Protect the snapshot and use the approved export procedure. Establish alert thresholds after collecting a representative baseline and assigning an owner.
