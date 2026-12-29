@@ -81,3 +81,32 @@ Separate cache hits, misses and stale fallbacks. Report failures separately.
 | Support first reply | 95% within 48 hours | Time from conversation creation to the first support-authored message. Report unanswered conversations and their age separately. |
 
 Run python -m scripts.benchmark_route_performance --cache-comparison --repetitions 10 for controlled cold and warm browser-cache runs. This does not measure upstream cache hits, production devices or support response time. Correlate upstream cache events with the test window when available. An authorized operator can calculate support reply durations from a protected SQLite snapshot with python -m scripts.report_support_objectives --database PATH_TO_SNAPSHOT --start 2026-12-01T00:00:00Z --end 2027-01-01T00:00:00Z --as-of 2027-01-03T00:00:00Z. The report opens the snapshot read-only, outputs aggregates, and excludes immature conversations from the 48-hour fraction. Protect the snapshot and use the approved export procedure. Establish alert thresholds after collecting a representative baseline and assigning an owner.
+
+## Scheduled operational alerts
+
+The Operational monitoring GitHub Actions workflow queries Cloudflare Workers
+Logs every 30 minutes. It uses the existing account and API-token secrets for
+read-only, non-persisted telemetry queries. A failed run is the alert signal.
+Configure and verify GitHub Actions notification recipients before relying on
+this as an on-call channel. Prefer a separate token with Workers Observability
+Read permission when provisioning a dedicated operational credential.
+
+The monitor compares two consecutive 30-minute windows ending five minutes
+before execution. It fails for a missing notification-job completion or missing
+retention events in either window, or any job error. It also fails for a stale/error cache fraction of at
+least 20% with ten or more cache events in each window, queue p95 of at least
+10 seconds or overload in both windows with at least five queue events each,
+and retention lag over 24 hours in both windows. These thresholds are initial
+operating assumptions. Tune them after reviewing representative traffic.
+
+A query failure, unrecognized response or sampled/truncated result fails the
+workflow for investigation. Low traffic cannot establish a rate or queue
+percentile. Logs can arrive late, and GitHub schedules can be delayed. This
+workflow does not guarantee paging or delivery. Verify recipient routing and
+hosting quotas separately.
+
+Worker logs are explicitly enabled with invocation logs off and query-string
+redaction on. Application messages are reduced to logger names and severity
+except for the bounded operational events. Platform metadata and logs from
+other runtime components may still contain request context. Review Cloudflare
+retention, access, cost and URL handling before relying on production logs.
