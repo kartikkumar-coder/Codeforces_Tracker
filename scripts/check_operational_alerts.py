@@ -100,7 +100,7 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
                 if outcome == "unavailable":
                     reason = event.get("reason", "unknown")
                     allowed = {"timeout", "http_403", "http_429", "http_error", "fetch_error",
-                               "invalid_json", "invalid_payload", "unknown"}
+                               "invalid_json", "invalid_payload", "storage_error", "unknown"}
                     if not isinstance(reason, str) or reason not in allowed:
                         raise ValueError("Operational event has an invalid failure reason")
                     counts[f"{name}:{workflow}:{reason}"] += 1

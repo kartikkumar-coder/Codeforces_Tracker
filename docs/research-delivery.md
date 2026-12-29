@@ -196,12 +196,9 @@ observer loads only for opted-in browsers.
 
 ### Independent schedule monitoring
 
-An existing Worker cron now checks public scheduled-run history for the
-operational and availability workflows. This addresses a gap observed in
-GitHub's scheduled run history despite successful manual dispatches. The
-check measures schedule liveness, not workflow success, and emits bounded
-operational events. It uses unauthenticated public GitHub API requests and
-can be unavailable under shared rate limits. The operational monitor checks
-both workflows across two windows after the rollout bootstrap period.
-Operator alert routing, cron health and sustained production delivery still
-require verification. See the [operations guide](operations-monitoring.md).
+Scheduled GitHub workflows record fixed operational heartbeats in a dedicated
+D1 table. The Worker cron checks their age and emits bounded operational events.
+This replaces a public GitHub API probe that received HTTP 403 from the Worker.
+Manual workflow runs do not refresh the markers. Scheduled execution, alert
+routing, cron health and sustained production delivery still require verification.
+See the [operations guide](operations-monitoring.md).

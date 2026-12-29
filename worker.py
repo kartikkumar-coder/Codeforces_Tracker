@@ -60,37 +60,14 @@ from backend.services.pacing import PacerQuotaExhausted  # noqa: E402
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
-from backend.services.workflow_watchdog import (  # noqa: E402
-    WorkflowFetchError, check_workflows, workflow_http_failure, workflow_request_options,
-)
+from backend.services.workflow_watchdog import check_heartbeats  # noqa: E402
+from backend.services.notifications import notification_service  # noqa: E402
 from main import app  # noqa: E402
 
 
 def _now_seconds() -> float:
     """Read the JavaScript clock once, in seconds since the UNIX epoch."""
     return float(Date.now()) / 1000.0
-
-
-async def _fetch_public_workflow_json(url: str) -> object:
-    """Read a fixed public GitHub endpoint with a short timeout and no credentials."""
-    signal = AbortSignal.timeout(5000)
-    options = workflow_request_options(signal)
-    try:
-        response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
-        status = int(response.status)
-        reason = workflow_http_failure(status)
-        if reason is not None:
-            raise WorkflowFetchError(reason)
-        body = await response.text()
-    except WorkflowFetchError:
-        raise
-    except Exception:
-        reason = "timeout" if signal.aborted else "fetch_error"
-        raise WorkflowFetchError(reason) from None
-    try:
-        return json.loads(str(body))
-    except (ValueError, TypeError):
-        raise WorkflowFetchError("invalid_json") from None
 
 
 def _decode_params(raw: object) -> tuple[tuple[str, str], ...]:
@@ -389,6 +366,6 @@ class Default(asgi.entrypoint(app)):
             try:
                 await run_notifications()
             finally:
-                await check_workflows(_fetch_public_workflow_json, _now_seconds())
+                await check_heartbeats(notification_service.database, _now_seconds())
         finally:
             reset_request_environment(token)

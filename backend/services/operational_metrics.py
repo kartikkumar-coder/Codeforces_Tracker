@@ -41,7 +41,8 @@ def retention_event(kind: str, removed: int, oldest_eligible_seconds: int | None
     }, separators=(",", ":")))
 
 
-WORKFLOW_FAILURES = {"timeout", "http_403", "http_429", "http_error", "fetch_error", "invalid_json", "invalid_payload"}
+WORKFLOW_FAILURES = {"timeout", "http_403", "http_429", "http_error", "fetch_error", "invalid_json",
+                     "invalid_payload", "storage_error"}
 
 
 def workflow_event(workflow: str, outcome: str, reason: str | None = None) -> None:
