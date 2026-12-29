@@ -32,6 +32,22 @@ When upstream traffic is degraded, preserve the global pacer and use stale
 responses where available. Follow [deployment recovery](deployment.md) for
 rollback and protected database recovery.
 
+## Local restore exercise
+
+Run `python scripts/review-local-restore.py` with Node and the repository's
+Wrangler dependencies installed. The script creates two temporary local D1
+databases with a synthetic binding, applies the repository migrations, seeds
+fictional records, exports the source and restores into the second database.
+It compares selected account, handle, queue, training, metric and migration
+rows. All Wrangler operations use `--local`. Temporary files are removed
+after the exercise.
+
+This checks the current schema and local export/import path. It does not test
+production backup permissions, remote D1 statement limits, complete data
+recovery or the operator's ability to restore a protected backup. Use the
+[deployment runbook](deployment.md#9-backup-and-restore) for an authorized
+remote drill.
+
 Optional browser measurements are described in
 [performance diagnostics](performance-diagnostics.md). They cover document
 vitals, and cannot measure SPA task completion on their own. Use repeated
