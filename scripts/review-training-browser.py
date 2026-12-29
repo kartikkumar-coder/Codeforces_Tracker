@@ -64,7 +64,8 @@ def main():
                     route.fulfill(json={"available": True, "processing": True})
                 elif request.method == "POST":
                     payload = request.post_data_json
-                    assert set(payload) == {"token", "action", "consent"} and payload["consent"] is True
+                    assert set(payload) == {"token", "action", "consent", "protocol"} and payload["consent"] is True
+                    assert payload["protocol"] == 2
                     study_calls.append(payload["action"])
                     route.fulfill(status=200, json={"arm": study_arm}) if payload["action"] == "assign" else route.fulfill(status=204)
                 else:
@@ -408,9 +409,11 @@ def main():
                     expect(steps).to_be_visible()
                 else:
                     expect(steps).to_have_count(0)
+                home = page.get_by_role("region", name="Start today’s session")
+                home.get_by_role("button", name="Start today’s plan").focus()
+                page.wait_for_function("JSON.parse(sessionStorage.getItem('cf-tracker-practice-experiment-session-v1'))?.exposed === true")
                 page.get_by_role("button", name="Report confusing guidance").click()
                 expect(page.get_by_role("button", name="Confusing guidance reported")).to_be_disabled()
-                home = page.get_by_role("region", name="Start today’s session")
                 home.get_by_role("button", name="Start today’s plan").click()
                 page.get_by_role("button", name="Mark study task done").click()
                 for _ in range(5):
@@ -420,7 +423,7 @@ def main():
                 expect(page.get_by_role("heading", name="Today’s session is complete")).to_be_visible()
                 page.get_by_role("button", name="Withdraw from study").click()
                 expect(page.get_by_role("region", name="Optional Practice study")).to_have_count(0)
-                assert study_calls == ["assign", "confusing", "completed", "revoke"], study_calls
+                assert study_calls == ["assign", "exposed", "confusing", "started", "completed", "revoke"], study_calls
                 page.get_by_label("Choose a topic").select_option("binary-search")
                 levels = page.get_by_role("group", name="Study and problem levels")
                 advanced = levels.get_by_role("button", name=re.compile("^Advanced"))

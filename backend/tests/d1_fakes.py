@@ -67,6 +67,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0017_support_conversations.sql",
     MIGRATIONS_DIR / "0018_peer_goal_timestamps.sql",
     MIGRATIONS_DIR / "0019_performance_histograms.sql",
+    MIGRATIONS_DIR / "0020_practice_experiment_observations.sql",
 )
 
 

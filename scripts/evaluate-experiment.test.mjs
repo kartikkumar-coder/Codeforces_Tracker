@@ -55,3 +55,13 @@ test('rejects inconsistent counts, identifiers and windows', () => {
   assert.throws(() => evaluateExperiment(plan, { ...results, control: { ...results.control, completed: 10001 } }));
   assert.throws(() => evaluateExperiment({ ...plan, startsAt: '2027-02-30T00:00:00Z' }, results));
 });
+
+test('reports v2 starts against assigned learners and validates observation counts', () => {
+  const v2 = { ...plan, experimentId: 'practice-next-step-v2' };
+  const data = { ...results, experimentId: v2.experimentId, asOf: '2027-01-15T04:00:00Z',
+    control: { ...results.control, exposed: 8000, started: 4000, exposedStarted: 3500 },
+    variant: { ...results.variant, exposed: 8500, started: 4500, exposedStarted: 4000 } };
+  assert.equal(evaluateExperiment(v2, data).control.startsPerAssigned, 0.4);
+  assert.equal(evaluateExperiment(v2, data).control.startsPerExposed, 3500 / 8000);
+  assert.throws(() => evaluateExperiment(v2, { ...data, control: { ...data.control, started: 1 } }));
+});

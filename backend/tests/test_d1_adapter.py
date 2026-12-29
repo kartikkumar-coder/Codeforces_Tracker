@@ -181,6 +181,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "practice_experiment_sessions",
         "practice_experiment_windows",
         "practice_experiment_event_windows",
+        "practice_experiment_observations",
         "user_preferences",
         "friends_legacy_archive",
         "notification_preferences",

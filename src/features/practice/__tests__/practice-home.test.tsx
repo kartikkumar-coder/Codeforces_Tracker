@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@/testing/setup';
+import { act, fireEvent, render, screen } from '@/testing/setup';
 import { PracticeHome } from '@/features/practice/components/PracticeHome';
 import { nextTrainingTask } from '@/features/practice/model/practiceHome';
 import type { DailyPlan } from '@/features/practice/model/trainingStore';
@@ -14,6 +14,26 @@ const plan: DailyPlan = { date: '2026-12-27', createdAt: 1, topicId: 'implementa
   ] };
 
 describe('Practice home', () => {
+  it('reports exposure only for the provided ready preview and disconnects its observer', () => {
+    let notify!: (entries: IntersectionObserverEntry[]) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: IntersectionObserverEntry[]) => void) { notify = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const onExposure = vi.fn();
+    const props = { plan, canStart: true, onStart: vi.fn(), onLesson: vi.fn(), onComplete: vi.fn(() => true) };
+    try {
+      const view = render(<PracticeHome {...props} started={false} completed={[]} onExperimentExposure={onExposure} />);
+      act(() => notify([{ isIntersecting: true, intersectionRatio: 0.05 } as IntersectionObserverEntry]));
+      expect(onExposure).not.toHaveBeenCalled();
+      act(() => notify([{ isIntersecting: true, intersectionRatio: 0.5 } as IntersectionObserverEntry]));
+      expect(onExposure).toHaveBeenCalledOnce();
+      view.unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('shows study steps only in the opted-in preview', () => {
     const props = { plan, canStart: true, onStart: vi.fn(), onLesson: vi.fn(), onComplete: vi.fn(() => true) };
     const { rerender } = render(<PracticeHome {...props} started={false} completed={[]} />);

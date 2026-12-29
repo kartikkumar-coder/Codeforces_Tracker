@@ -41,12 +41,15 @@ first-session measurement does not assign variants.
 
 ## Practice guidance study
 
-The optional `practice-next-step-v1` study compares the existing Practice
+The optional `practice-next-step-v2` study compares the existing Practice
 preview with a preview that lists the session steps. Eligible guests must
 explicitly consent before random assignment. Starting before assignment
-finishes withdraws the pending assignment. A full checklist completion and a
-learner's explicit confusing-guidance report are each counted once within four
-hours. Lesson-only sessions do not count as full completion. Tokens are random,
+finishes withdraws the pending assignment. A ready preview exposure, full-plan
+start, full checklist completion and explicit confusing-guidance report are each
+counted once within four hours. Exposure means the ready preview intersects the
+viewport in a visible tab, or receives focus or a click. A full start is recorded
+when a new plan with a practice or stretch task is saved. Lesson-only sessions do
+not count as full starts or completions. Tokens are random,
 hashed at rest, and never joined to account or profile data. Requests omit
 credentials and referrers. Withdrawal clears recorded outcomes and excludes the
 assignment from reporting. A short-lived tombstone prevents late requests from
@@ -55,7 +58,8 @@ logging policies.
 
 The study is disabled by default. Before enabling it, review the disclosure,
 support and privacy policies, predeclare a plan and estimate the sample size.
-The example plan contains illustrative dates and thresholds only. Set
+The [v2 example plan](experiments/practice-next-step-v2-plan.example.json) contains
+illustrative dates and thresholds only. Set
 `PRACTICE_EXPERIMENT_ENABLED=true`, `PRACTICE_EXPERIMENT_START` and
 `PRACTICE_EXPERIMENT_END` to the plan's UTC Unix seconds in the intended
 server environment. The window must be one hour to 28 days. A stored run locks
@@ -65,7 +69,7 @@ remains available. Keep it enabled through the four-hour follow-up if outcomes
 are to be collected.
 
 The service limits new assignments and pending withdrawals to 500 per hour.
-Completion and confusion requests have a separate 500-per-hour global budget,
+Exposure, start, completion and confusion requests have a separate 500-per-hour global budget,
 including retries. Existing withdrawals remain available if either budget is
 exhausted. A busy or abused endpoint can therefore lose outcome events, which
 must be considered when interpreting the results.
@@ -80,12 +84,22 @@ node scripts/evaluate-experiment.mjs PATH_TO_PLAN PATH_TO_AGGREGATES
 
 The report opens SQLite read-only, checks the stored dates, suppresses arms
 below ten and refuses potentially pruned cohorts. D1 operators can use the
-read-only [aggregate query](../scripts/aggregate-practice-experiment.sql) with
+read-only [v2 aggregate query](../scripts/aggregate-practice-experiment-v2.sql) with
 `:starts_at`, `:ends_at` and `:as_of` bound to UTC Unix seconds. Clients without
 named bindings require replacing these placeholders with validated integer
 values. Use the returned arm counts with the plan's timestamps in the evaluator's
 results format. An empty result means the report is unavailable or suppressed.
 Do not export individual tokens. Data is pruned after 35 days by the scheduled job.
+
+The v2 report includes assigned, exposed, started and exposed-and-started counts.
+It reports starts per assigned participant and per exposed participant. The
+assigned denominator retains random assignment. Exposure is descriptive and can be
+missing after a network failure or when the preview never enters view. Comparing
+only exposed participants can introduce selection bias. The evaluator still uses
+checklist completion as its predeclared primary outcome. The legacy v1 plan and
+[v1 query](../scripts/aggregate-practice-experiment.sql) remain available for
+older records and are never combined with v2. Existing v1 browser sessions retain
+their original protocol for withdrawal and follow-up.
 
 Interpretation has limits. Participation is voluntary, withdrawn records are
 excluded, and browser or network failures can lose outcomes. Differential

@@ -12,7 +12,8 @@ export function PracticeExperiment({ experiment: e, started }: Props) {
   return <section aria-labelledby="practice-experiment-title" className="space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
     <h3 id="practice-experiment-title" className="font-semibold">Optional Practice study</h3>
     <p>Help compare two ways of explaining an upcoming session. If you agree, we randomly choose a version and record
-      whether you finish a full Practice checklist or report confusing guidance within four hours. We send a random token and these
+      when the ready session preview is shown, whether you start or finish a full Practice checklist, and whether you report
+      confusing guidance within four hours. We send a random token and these
       events without your account, handle, code or journal. You can withdraw here.</p>
     {!e.session && !started && !e.paused && !e.error &&
       <button type="button" className={action} onClick={e.join}>Agree and join the study</button>}

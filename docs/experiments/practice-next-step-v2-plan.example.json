@@ -1,0 +1,11 @@
+{
+  "experimentId": "practice-next-step-v2",
+  "primaryMetric": "Full Practice checklist completed within four hours",
+  "guardrailMetric": "Confusing guidance reported within four hours",
+  "startsAt": "2027-02-01T00:00:00Z",
+  "endsAt": "2027-02-15T00:00:00Z",
+  "followUpSeconds": 14400,
+  "minimumPerArm": 200,
+  "minimumImprovementBps": 300,
+  "maximumGuardrailIncreaseBps": 300
+}

@@ -285,6 +285,13 @@ def check_public_controls(worker) -> None:
     expect(experiment_path, {**assignment, "action": "confusing"}, 204)
     expect(experiment_path, {**assignment, "action": "revoke"}, 204)
     expect(experiment_path, assignment, 409)
+    v2 = {"token": f"v2{int(time.time()):08x}" + "b" * 56, "action": "assign", "consent": True, "protocol": 2}
+    response = worker.call("POST", experiment_path, payload=v2)
+    assert response.status == 200 and response.body.get("arm") in ("control", "variant")
+    expect(experiment_path, {**v2, "action": "completed"}, 409)
+    for action in ("exposed", "started", "completed", "confusing", "revoke"):
+        expect(experiment_path, {**v2, "action": action}, 204)
+    expect(experiment_path, {**v2, "action": "started"}, 409)
     feedback = {"area": "practice", "category": "confusing", "message": "Local fixture", "consent": True}
     feedback_headers = {"X-Feedback-Submission": "ab" * 32}
     for _ in range(2):

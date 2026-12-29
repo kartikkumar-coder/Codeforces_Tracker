@@ -52,9 +52,9 @@ export function evaluateExperiment(plan, results) {
   const asOf = timestamp(results.asOf, 'asOf');
   check(end > start && asOf >= start, 'Invalid experiment window.');
   const followUpSeconds = Object.hasOwn(plan, 'followUpSeconds') ? plan.followUpSeconds
-    : plan.experimentId === 'practice-next-step-v1' ? 14400 : 0;
+    : ['practice-next-step-v1', 'practice-next-step-v2'].includes(plan.experimentId) ? 14400 : 0;
   integer(followUpSeconds, 0, 365 * 86400, 'followUpSeconds');
-  if (plan.experimentId === 'practice-next-step-v1') {
+  if (['practice-next-step-v1', 'practice-next-step-v2'].includes(plan.experimentId)) {
     check(followUpSeconds === 14400, 'Practice guidance requires four hours of follow-up.');
   }
   check(results.startsAt === plan.startsAt && results.endsAt === plan.endsAt, 'Reporting windows do not match the plan.');
@@ -67,9 +67,20 @@ export function evaluateExperiment(plan, results) {
     integer(data.assigned, 0, 1_000_000_000, `${arm}.assigned`);
     integer(data.completed, 0, data.assigned, `${arm}.completed`);
     integer(data.guardrailEvents, 0, data.assigned, `${arm}.guardrailEvents`);
+    if (plan.experimentId === 'practice-next-step-v2') {
+      integer(data.exposed, 0, data.assigned, `${arm}.exposed`);
+      integer(data.started, data.completed, data.assigned, `${arm}.started`);
+      integer(data.exposedStarted, Math.max(0, data.exposed + data.started - data.assigned),
+        Math.min(data.exposed, data.started), `${arm}.exposedStarted`);
+    }
   }
   const counts = ({ assigned, completed, guardrailEvents }) => ({ assigned, completed, guardrailEvents });
-  const base = { experimentId: plan.experimentId, control: counts(results.control), variant: counts(results.variant) };
+  const describe = data => plan.experimentId === 'practice-next-step-v2'
+    ? { ...counts(data), exposed: data.exposed, started: data.started, exposedStarted: data.exposedStarted,
+      startsPerAssigned: data.assigned ? data.started / data.assigned : null,
+      startsPerExposed: data.exposed ? data.exposedStarted / data.exposed : null }
+    : counts(data);
+  const base = { experimentId: plan.experimentId, control: describe(results.control), variant: describe(results.variant) };
   if (asOf < end) return { ...base, decision: 'awaiting_fixed_window' };
   if (asOf < end + followUpSeconds * 1000) return { ...base, decision: 'awaiting_followup' };
   const a = results.control.assigned;
