@@ -1,113 +1,97 @@
-"""Public workflow freshness is checked with controlled responses."""
+"""Exercise schedule heartbeats with isolated SQLite and D1 fixtures."""
 import json
 import logging
-from datetime import datetime, timezone
+import time
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-import anyio
 import pytest
 
-from backend.services.operational_metrics import workflow_event
-from backend.services.workflow_watchdog import (
-    WorkflowFetchError, check_workflows, workflow_http_failure, workflow_outcome, workflow_request_options, workflow_url,
-)
-from scripts.check_operational_alerts import evaluate, payloads
+from backend.services.workflow_watchdog import check_heartbeats, workflow_outcome
+from backend.storage import Database, D1Database, SqliteDatabase
+from backend.tests.d1_fakes import FakeD1Binding, migrated_connection
+from scripts.check_operational_alerts import evaluate
+from scripts.record_workflow_heartbeat import HEARTBEAT_SQL, NoRedirect, database_id, record
 
-NOW = datetime(2026, 12, 29, 12, tzinfo=timezone.utc).timestamp()
-
-
-def run_at(value: str) -> dict[str, object]:
-    return {"event": "schedule", "created_at": value, "status": "in_progress"}
+MIGRATION = Path("migrations/0023_workflow_heartbeats.sql")
 
 
-@pytest.mark.parametrize(("data", "expected"), [
-    ({"workflow_runs": []}, "overdue"),
-    ({"workflow_runs": [run_at("2026-12-29T09:00:00Z")]}, "fresh"),
-    ({"workflow_runs": [run_at("2026-12-29T08:59:59Z")]}, "overdue"),
-    ({"workflow_runs": [run_at("2026-12-29T12:06:00Z")]}, "unavailable"),
-    ({"workflow_runs": [run_at("2026-12-29T12:00:00")]}, "unavailable"),
-    ({"workflow_runs": [{"event": "workflow_dispatch", "created_at": "2026-12-29T12:00:00Z"}]}, "unavailable"),
-    ({"workflow_runs": [None]}, "unavailable"),
-    ({"workflow_runs": "invalid"}, "unavailable"),
-    (None, "unavailable"),
+@pytest.mark.parametrize(("stamp", "expected"), [
+    (None, "overdue"), (100, "fresh"), (99, "overdue"), (501, "unavailable"),
+    (-1, "unavailable"), (True, "unavailable"), ("100", "unavailable"),
 ])
-def test_schedule_liveness(data: object, expected: str) -> None:
-    assert workflow_outcome(data, NOW, 3 * 3600) == expected
+def test_schedule_age(stamp: object, expected: str) -> None:
+    assert workflow_outcome(stamp, now=200, max_age=100) == expected
 
 
-def test_failed_or_in_progress_runs_still_prove_schedule_liveness() -> None:
-    run = run_at("2026-12-29T11:00:00Z")
-    run["status"] = "completed"
-    run["conclusion"] = "failure"
-    assert workflow_outcome({"workflow_runs": [run]}, NOW, 3 * 3600) == "fresh"
+@pytest.mark.anyio
+@pytest.mark.parametrize("backend", ["sqlite", "d1"])
+async def test_heartbeat_storage_and_expiry(backend: str, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    database: Database
+    if backend == "d1":
+        connection = migrated_connection()
+        database = D1Database(FakeD1Binding(connection))
+    else:
+        connection = None
+        database = SqliteDatabase(str(tmp_path / "heartbeat.db"))
+        await database.execute(MIGRATION.read_text(encoding="utf-8"))
+    try:
+        now = int(time.time())
+        await database.execute(HEARTBEAT_SQL, ("operational",))
+        await database.execute(HEARTBEAT_SQL, ("availability",))
+        # Repeated and delayed writes cannot move the marker backwards.
+        await database.execute("UPDATE workflow_heartbeats SET scheduled_at=? WHERE workflow=?", (now + 10, "operational"))
+        await database.execute(HEARTBEAT_SQL, ("operational",))
+        row = await database.fetch_one("SELECT scheduled_at FROM workflow_heartbeats WHERE workflow=?", ("operational",))
+        assert row is not None and row["scheduled_at"] == now + 10
+        await database.execute("UPDATE workflow_heartbeats SET scheduled_at=? WHERE workflow=?", (now - 70000, "availability"))
+        with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
+            await check_heartbeats(database, now + 10)
+        events = [json.loads(r.message) for r in caplog.records]
+        assert [(e["workflow"], e["outcome"]) for e in events] == [("operational", "fresh"), ("availability", "overdue")]
+        alerts, _ = evaluate([events, events])
+        assert "availability workflow schedule not confirmed fresh" in alerts
+    finally:
+        if connection is not None:
+            connection.close()
 
 
-def test_probes_are_fixed_and_fail_independently_without_logging_errors(caplog: pytest.LogCaptureFixture) -> None:
-    calls: list[str] = []
-
-    async def fetch(url: str) -> object:
-        calls.append(url)
-        if "operational-monitoring" in url:
-            raise OSError("private upstream diagnostic")
-        return {"workflow_runs": [run_at("2026-12-29T11:00:00Z")]}
-
+@pytest.mark.anyio
+async def test_storage_failure_is_bounded(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    database = SqliteDatabase(str(tmp_path / "missing-schema.db"))
     with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
-        anyio.run(check_workflows, fetch, NOW)
-    events = [json.loads(record.message) for record in caplog.records]
-    assert [e["outcome"] for e in events] == ["unavailable", "fresh"]
-    assert [e["workflow"] for e in events] == ["operational", "availability"]
-    assert len(calls) == 2 and all(url.startswith("https://api.github.com/repos/") for url in calls)
-    assert "private" not in caplog.text
-    assert payloads({"message": json.dumps(events[0])}) == [events[0]]
-    with pytest.raises(ValueError):
-        workflow_url("../other")
-    with pytest.raises(ValueError):
-        workflow_event("private", "fresh")
+        await check_heartbeats(database, 100)
+    events = [json.loads(r.message) for r in caplog.records]
+    assert len(events) == 2
+    assert all(e["outcome"] == "unavailable" and e["reason"] == "storage_error" for e in events)
+    assert "no such table" not in caplog.text
 
 
-def test_watchdog_requires_both_workflows_in_each_window() -> None:
-    events = [{"event": "notification_job", "outcome": "complete"},
-              {"event": "retention_notifications"}, {"event": "retention_support"},
-              {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
-              {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"}]
-    missing = events[:-1] + [{"event": "workflow_watchdog", "workflow": "availability", "outcome": "overdue"}]
-    alerts, _ = evaluate([events, missing])
-    assert alerts == ["availability workflow schedule not confirmed fresh"]
-    with pytest.raises(ValueError):
-        evaluate([[{"event": "workflow_watchdog", "workflow": "unknown", "outcome": "fresh"}], []])
-    with pytest.raises(ValueError):
-        evaluate([[{"event": "workflow_watchdog", "workflow": "operational", "outcome": "unknown"}], []])
+def test_record_uses_fixed_bound_query_and_redacts_failures() -> None:
+    response = MagicMock()
+    response.__enter__.return_value = BytesIO(b'{"success":true,"result":[{"success":true}]}')
+    opener = MagicMock()
+    opener.open.return_value = response
+    with patch("scripts.record_workflow_heartbeat.urllib.request.build_opener", return_value=opener):
+        record("operational", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
+    request = opener.open.call_args.args[0]
+    assert json.loads(request.data) == {"sql": HEARTBEAT_SQL, "params": ["operational"]}
+    assert request.get_method() == "POST"
+    assert NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.test") is None
+    with pytest.raises(ValueError, match="configuration"):
+        record("other", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
+    opener.open.side_effect = OSError("private response")
+    with patch("scripts.record_workflow_heartbeat.urllib.request.build_opener", return_value=opener):
+        with pytest.raises(ValueError, match="Heartbeat write failed") as exc:
+            record("operational", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
+    assert "private" not in str(exc.value)
 
 
-def test_failure_categories_are_bounded_and_reported(caplog: pytest.LogCaptureFixture) -> None:
-    async def fetch(url: str) -> object:
-        if "operational-monitoring" in url:
-            raise WorkflowFetchError("http_403")
-        return {"workflow_runs": "invalid"}
-
-    with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
-        anyio.run(check_workflows, fetch, NOW)
-    events = [json.loads(record.message) for record in caplog.records]
-    assert [e["reason"] for e in events] == ["http_403", "invalid_payload"]
-    alerts, summaries = evaluate([events, events])
-    assert summaries[0]["counts"]["workflow_watchdog:operational:http_403"] == 1
-    assert "operational workflow schedule not confirmed fresh" in alerts
+def test_database_binding_resolution(tmp_path: Path) -> None:
+    config = tmp_path / "wrangler.toml"
+    config.write_text('[[d1_databases]]\nbinding="DB"\ndatabase_id="00000000-0000-4000-8000-000000000001"\n')
+    assert database_id(config) == "00000000-0000-4000-8000-000000000001"
+    config.write_text('[[d1_databases]]\nbinding="OTHER"\ndatabase_id="00000000-0000-4000-8000-000000000001"\n')
     with pytest.raises(ValueError):
-        WorkflowFetchError("private error")
-    with pytest.raises(ValueError):
-        workflow_event("operational", "fresh", "http_403")
-    with pytest.raises(ValueError):
-        evaluate([[{"event": "workflow_watchdog", "workflow": "operational",
-                    "outcome": "unavailable", "reason": "private error"}], []])
-
-
-def test_worker_request_rejects_redirects_and_classifies_http_errors() -> None:
-    signal = object()
-    options = workflow_request_options(signal)
-    assert options["redirect"] == "manual"
-    assert options["signal"] is signal
-    assert options["method"] == "GET"
-    assert workflow_http_failure(200) is None
-    assert workflow_http_failure(302) == "http_error"
-    assert workflow_http_failure(403) == "http_403"
-    assert workflow_http_failure(429) == "http_429"
-    assert workflow_http_failure(500) == "http_error"
+        database_id(config)

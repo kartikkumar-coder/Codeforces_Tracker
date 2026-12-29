@@ -114,28 +114,24 @@ retention, access, cost and URL handling before relying on production logs.
 
 ## Independent schedule watchdog
 
-The Worker cron checks the public GitHub Actions schedule history for the
-operational monitoring and public availability workflows every 15 minutes.
-It makes two unauthenticated GET requests to fixed GitHub API endpoints.
-No account information, credentials or run details are logged. Each check emits
-only the workflow name and a fresh, overdue or unavailable outcome.
+Scheduled GitHub runs record a fixed workflow name and database timestamp in
+the dedicated workflow_heartbeats table before running their checks. Manual
+runs do not record a heartbeat. The two workflows use the existing Cloudflare
+API credentials to execute a parameterized D1 write. Restrict those credentials
+to the required account and database where possible. No account data is written
+or included in the operational event.
 
-The initial freshness limits are three hours for operational monitoring and
-18 hours for public availability. A scheduled run that started and failed still
-proves scheduling liveness. Its job result must be checked in GitHub Actions.
-Manual runs do not count. API failures, rate limits and malformed responses
-produce unavailable results. The operational monitor requires a fresh check for
-each workflow in both 30-minute windows. Allow two complete windows plus the
-five-minute ingestion delay after deployment before evaluating the new signal.
+The Worker cron reads both timestamps every 15 minutes. The initial freshness
+limits are three hours for operational monitoring and 18 hours for public
+availability. A failed workflow can still have a recent heartbeat, so inspect
+its GitHub Actions conclusion separately. Missing or stale markers are overdue.
+Storage failures or invalid timestamps produce unavailable events with bounded
+reasons. The monitor requires a fresh event for each workflow in both 30-minute
+windows. Allow two complete windows plus the five-minute ingestion delay after
+the first scheduled runs before expecting a clean evaluation.
 
 The watchdog can reveal missed GitHub schedules in Worker logs even when GitHub
 does not run the monitor. It cannot page an operator by itself. Configure and
-verify Cloudflare alert routing and review GitHub API rate limits and Worker
-usage before relying on it. A failed Worker cron or unavailable log delivery
-also prevents this signal. Check scheduled invocation health independently.
-
-
-Unavailable watchdog events include a bounded reason such as timeout,
-HTTP 403, HTTP 429, other HTTP error, fetch error, invalid JSON or invalid
-payload. The monitoring summary aggregates those categories. No response
-body, exception text or credentials are included.
+verify Cloudflare alert routing and review Worker and D1 usage before relying
+on it. A failed Worker cron or unavailable log delivery also prevents this
+signal. Check scheduled invocation health independently.

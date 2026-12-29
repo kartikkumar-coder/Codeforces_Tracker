@@ -207,6 +207,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "support_messages",
         "performance_budgets",
         "performance_histograms",
+        "workflow_heartbeats",
     }
 
     async with d1_environment(connection) as d1:

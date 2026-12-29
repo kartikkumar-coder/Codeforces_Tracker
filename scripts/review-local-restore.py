@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+
+from record_workflow_heartbeat import HEARTBEAT_SQL
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +31,7 @@ INSERT INTO training_sync (user_id, handle_key, revision, state_json)
   VALUES ('fixture-owner', 'fixture', 1, '{"version":1}');
 INSERT INTO performance_histograms (day, route, device, metric, bucket, count)
   VALUES (20000, 'practice', 'mobile', 'CLS', 1, 3);
+INSERT INTO workflow_heartbeats (workflow, scheduled_at) VALUES ('operational', 1700000000);
 """
 QUERIES = (
     "SELECT id, email, password_hash, is_admin, created_at FROM users ORDER BY id",
@@ -36,6 +39,7 @@ QUERIES = (
     "SELECT * FROM practice_queue ORDER BY user_id, handle_key, contest_id, problem_index",
     "SELECT * FROM training_sync ORDER BY user_id, handle_key",
     "SELECT * FROM performance_histograms ORDER BY day, route, device, metric, bucket",
+    "SELECT * FROM workflow_heartbeats ORDER BY workflow",
     "SELECT name FROM d1_migrations ORDER BY name",
 )
 
@@ -71,8 +75,10 @@ def main() -> None:
         shutil.copytree(ROOT / "migrations", source / "migrations")
         run(source, "migrations", "apply", "restore-fixture", "--local")
         run(source, "execute", "restore-fixture", "--local", "--command", SEED)
+        run(source, "execute", "restore-fixture", "--local", "--command",
+            HEARTBEAT_SQL.replace("?", "'operational'"))
         expected = rows(source)
-        if [len(rows) for rows in expected[:-1]] != [2, 1, 1, 1, 1] or not expected[-1]:
+        if [len(rows) for rows in expected[:-1]] != [2, 1, 1, 1, 1, 1] or not expected[-1]:
             raise AssertionError("Synthetic source data or migrations are missing.")
         dump = root / "fixture.sql"
         run(source, "export", "restore-fixture", "--local", "--skip-confirmation", "--output", str(dump))
@@ -80,7 +86,7 @@ def main() -> None:
         actual = rows(restored)
         if actual != expected:
             raise AssertionError("Restored fixture rows differ from the source.")
-        print("PASS local D1 export and restore: users, handles, queue, training, metrics and migration history match.")
+        print("PASS local D1 export and restore: users, handles, queue, training, metrics, heartbeats and migration history match.")
 
 
 if __name__ == "__main__":
