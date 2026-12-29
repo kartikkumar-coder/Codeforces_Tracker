@@ -1,7 +1,7 @@
 # Optional performance diagnostics
 
 Diagnostics are off by default. A visitor can opt in under Settings → Privacy.
-The choice applies to this browser. Turning it off stops future sends. The
+Each choice applies to this browser. Turning it off stops future sends. The
 application sends no account, handle, URL, query, source code or journal text.
 Hosting infrastructure may still retain request metadata under its own policy.
 Anonymous aggregates cannot be located or deleted for one person.
@@ -220,3 +220,30 @@ Use comparable cohorts and windows. These counts do not identify unique
 people or establish a causal improvement. Failed delivery, opt-in selection,
 timeouts and excluded saved plans can bias the results. Catalog size, parse
 cost and cache behavior remain measured by the controlled lab benchmarks.
+
+
+## Optional Practice catalog diagnostics
+
+A separate, default-off Settings control measures completed first-page catalog
+requests. It records decoded UTF-8 response size, time spent in the JSON
+transform, and elapsed request time including retries and parsing. It records
+one cache outcome or failure. Client and shared in-flight cache results have no
+network timing. Server hits and misses reflect the server cache header, which
+can describe either a derived index or upstream cache. Stale and unknown
+responses are reported separately. Cancelled requests and withdrawn consent
+are excluded.
+
+Only bounded values, the outcome and a broad screen-size category are sent.
+No topic, URL, profile or account identifier is included. Size is decoded size,
+not compressed wire transfer. Large values and timings beyond the bounds are
+omitted. Instrumentation adds encoding and timing overhead for consenting
+browsers. The daily cap and retention are shared with other diagnostics.
+
+Run `python -m scripts.report_performance --database PATH_TO_SNAPSHOT --catalog-outcomes`
+to show outcome counts and failure rates alongside p75 bucket bounds.
+Use `--start YYYY-MM-DD --end YYYY-MM-DD` for an inclusive start and
+exclusive end in UTC.
+The denominator is observed completed first-page requests, including client
+and shared results. It excludes cancellations, missing deliveries and
+nonparticipants. Counts do not represent unique people. Compare like windows
+and device categories. Use lab network captures for compressed transfer size.

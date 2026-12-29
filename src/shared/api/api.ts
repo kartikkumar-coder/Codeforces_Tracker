@@ -1,3 +1,5 @@
+import { catalogConsent } from '@/shared/performance/catalogConsent';
+import type { CatalogObservation } from '@/shared/performance/catalogDiagnostics';
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { ApiError, toApiError } from '@/shared/api/apiError';
 import type { AtmosphereId, MotionLevel, Theme } from '@/shared/theme/appearance';
@@ -285,11 +287,24 @@ class CFApi {
     url: string,
     params: Record<string, unknown>,
     retryCount = 0,
-    signal?: AbortSignal
-  ): Promise<{ data: T; stale: boolean }> {
+    signal?: AbortSignal,
+    observation?: CatalogObservation
+  ): Promise<{ data: T; stale: boolean; cache?: 'HIT' | 'MISS' | 'STALE' | 'UNKNOWN' }> {
     try {
-      const response = await this.client.get<T>(url, { params, signal });
-      return { data: response.data, stale: String(response.headers['x-cf-stale'] ?? '') === '1' };
+      const defaults = observation ? this.client.defaults?.transformResponse : undefined;
+      const transforms = Array.isArray(defaults) ? defaults : defaults ? [defaults] : [];
+      const response = await this.client.get<T>(url, {
+        params, signal,
+        ...(observation ? { transformResponse: [
+          (data: unknown) => { observation.beforeParse(data); return data; },
+          ...transforms,
+          (data: unknown) => { observation.afterParse(); return data; },
+        ] } : {}),
+      });
+      const stale = String(response.headers['x-cf-stale'] ?? '') === '1';
+      const state = observation ? String(response.headers['x-cf-cache'] ?? '').toUpperCase() : '';
+      const cache = stale ? 'STALE' : state === 'HIT' || state === 'MISS' ? state : 'UNKNOWN';
+      return { data: response.data, stale, cache };
     } catch (error) {
       if (isCancellation(error)) throw error;
       const failedStatus =
@@ -301,7 +316,7 @@ class CFApi {
       if (failedStatus === 429 && retryCount < 3) {
         const delay = Math.min(1000 * 2 ** retryCount, 10000);
         await new Promise((r) => setTimeout(r, delay));
-        return this.requestWithRetry(url, params, retryCount + 1, signal);
+        return this.requestWithRetry(url, params, retryCount + 1, signal, observation);
       }
       throw toApiError(error);
     }
@@ -310,23 +325,29 @@ class CFApi {
   private async requestResult<T>(
     url: string,
     params: Record<string, unknown> = {},
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    observation?: CatalogObservation
   ): Promise<{ data: T; stale: boolean }> {
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
     const cacheKey = this.getCacheKey('GET', url, params);
     const cached = this.getFromCache<T>(cacheKey);
-    if (cached.hit) return { data: cached.data as T, stale: false };
+    if (cached.hit) { observation?.complete('CLIENT'); return { data: cached.data as T, stale: false }; }
 
     // A caller's abort signal must never cancel another caller's request.
     const existing = signal ? undefined : this.inflightRequests.get(cacheKey);
-    if (existing) return existing as Promise<{ data: T; stale: boolean }>;
+    if (existing) {
+      const result = await existing as { data: T; stale: boolean };
+      observation?.complete('SHARED');
+      return result;
+    }
     const generation = this.cacheGeneration;
     const promise = (async () => {
-      const { data: result, stale } = await this.requestWithRetry<APIResponse<T>>(url, params, 0, signal);
+      const { data: result, stale, cache } = await this.requestWithRetry<APIResponse<T>>(url, params, 0, signal, observation);
       if (!result.success) throw new Error(result.error || 'API request failed');
       if (result.data === undefined) throw new Error('API request failed: response contained no data');
       // Stale responses must remain retryable, and invalidated requests cannot refill the cache.
       if (!stale && !signal && generation === this.cacheGeneration) this.setCache(cacheKey, result.data);
+      observation?.complete(cache ?? 'UNKNOWN');
       return { data: result.data, stale };
     })().catch((error: unknown) => {
       if (isCancellation(error)) throw error;
@@ -865,16 +886,25 @@ class CFApi {
   }, signal?: AbortSignal): Promise<{
     problems: CFProblem[]; nextOffset: number | null; nextCursor?: string | null; version: string; total: number; stale?: boolean;
   }> {
-    const { data, stale } = await this.requestResult<{
-      problems: CFProblem[]; nextOffset: number | null; nextCursor?: string | null; version: string; total: number;
-    }>('/general/practice/catalog', {
-      tags: options.tags.join(','), curated: options.curated.join(','), exclude: options.excluded.join(','),
-      min_rating: options.minimumRating, limit: options.limit ?? 2000,
-      ...(options.cursor ? { cursor: options.cursor } : { offset: options.offset ?? 0 }),
-      ...(options.maximumRating !== undefined ? { max_rating: options.maximumRating } : {}),
-      ...(!options.cursor && options.version ? { version: options.version } : {}),
-    }, signal);
-    return stale ? { ...data, stale: true } : data;
+    const observation = !options.cursor && !(options.offset ?? 0) && catalogConsent()
+      ? await import('@/shared/performance/catalogDiagnostics').then(module => module.observeCatalog()).catch(() => null)
+      : null;
+    try {
+      const { data, stale } = await this.requestResult<{
+        problems: CFProblem[]; nextOffset: number | null; nextCursor?: string | null; version: string; total: number;
+      }>('/general/practice/catalog', {
+        tags: options.tags.join(','), curated: options.curated.join(','), exclude: options.excluded.join(','),
+        min_rating: options.minimumRating, limit: options.limit ?? 2000,
+        ...(options.cursor ? { cursor: options.cursor } : { offset: options.offset ?? 0 }),
+        ...(options.maximumRating !== undefined ? { max_rating: options.maximumRating } : {}),
+        ...(!options.cursor && options.version ? { version: options.version } : {}),
+      }, signal, observation ?? undefined);
+      return stale ? { ...data, stale: true } : data;
+    } catch (error) {
+      if (isCancellation(error) || signal?.aborted) observation?.dispose();
+      else observation?.failed();
+      throw error;
+    }
   }
 
   async getProblem(contestId: number, index: string): Promise<CFProblem> {

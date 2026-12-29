@@ -23,7 +23,7 @@ class StaticHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def review(browser, origin, axe):
+def review(browser, origin, axe, width, theme):
     samples = []
     unexpected = []
     unavailable = False
@@ -48,7 +48,7 @@ def review(browser, origin, axe):
                 if unavailable:
                     route.fulfill(status=503, json={"detail": "Fixture unavailable"})
                 else:
-                    route.fulfill(json=catalog_response(request.url, problems))
+                    route.fulfill(json=catalog_response(request.url, problems), headers={"X-CF-Cache": "HIT"})
             elif path == "/api/general/problems":
                 if unavailable:
                     route.fulfill(status=503, json={"detail": "Fixture unavailable"})
@@ -59,7 +59,9 @@ def review(browser, origin, axe):
         else:
             route.continue_()
 
-    context = browser.new_context(reduced_motion="reduce", service_workers="block")
+    context = browser.new_context(viewport={"width": width, "height": 900},
+                                  reduced_motion="reduce", service_workers="block")
+    context.add_init_script(f"localStorage.setItem('theme', '{theme}');")
     context.route("**/*", route_request)
     page = context.new_page()
     try:
@@ -107,10 +109,37 @@ def review(browser, origin, axe):
         page.goto(origin + "/practice")
         expect(page.get_by_role("button", name="Start today’s plan").first).to_be_enabled(timeout=15000)
         assert len(samples) == 2, samples
+        page.goto(origin + "/settings#privacy")
+        catalog = page.get_by_role("checkbox", name="Share anonymous Practice catalog diagnostics")
+        expect(catalog).not_to_be_checked()
+        catalog.focus()
+        page.keyboard.press("Space")
+        expect(catalog).to_be_checked()
+        expect(task).not_to_be_checked()
+        page.goto(origin + "/practice")
+        expect(page.get_by_role("button", name="Start today’s plan").first).to_be_enabled(timeout=15000)
+        assert len(samples) == 3, samples
+        payload, headers = samples[2]
+        assert payload["catalog_consent"] is True and "task_consent" not in payload
+        assert set(payload["metrics"]) == {"CATALOG_BYTES", "CATALOG_PARSE_MS", "CATALOG_REQUEST_MS", "CATALOG_CACHE_HIT"}, payload
+        assert "cookie" not in headers and "referer" not in headers
+        unavailable = True
+        page.goto(origin + "/practice")
+        expect(page.get_by_text("Problem recommendations are unavailable", exact=False).first).to_be_visible(timeout=15000)
+        page.wait_for_timeout(300)
+        assert len(samples) == 4 and samples[3][0]["metrics"] == {"CATALOG_FAILURE": 1}, samples
+        page.goto(origin + "/settings#privacy")
+        catalog.focus()
+        page.keyboard.press("Space")
+        expect(catalog).not_to_be_checked()
+        unavailable = False
+        page.goto(origin + "/practice")
+        expect(page.get_by_role("button", name="Start today’s plan").first).to_be_enabled(timeout=15000)
+        assert len(samples) == 4, samples
         assert not unexpected, unexpected
     finally:
         context.close()
-    print("PASS default off, keyboard consent, ready/unavailable samples, withdrawal and no account writes")
+    print(f"PASS {width} {theme}: independent consent, keyboard, readiness, catalog outcomes and withdrawal")
 
 
 def main():
@@ -136,7 +165,9 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, executable_path=chrome)
             try:
-                review(browser, f"http://127.0.0.1:{server.server_port}", axe)
+                for width in (1280, 390):
+                    for theme in ("light", "dark"):
+                        review(browser, f"http://127.0.0.1:{server.server_port}", axe, width, theme)
             finally:
                 browser.close()
     finally:
