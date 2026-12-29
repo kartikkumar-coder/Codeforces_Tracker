@@ -192,3 +192,16 @@ reported plugin timings on both builds. No non-entry chunk reached the
 500,000-byte reporting threshold. The initial static closure grew from
 560,067 bytes (171,086 gzip) to 561,798 bytes (172,068 gzip). The diagnostic
 observer loads only for opted-in browsers.
+
+
+### Independent schedule monitoring
+
+An existing Worker cron now checks public scheduled-run history for the
+operational and availability workflows. This addresses a gap observed in
+GitHub's scheduled run history despite successful manual dispatches. The
+check measures schedule liveness, not workflow success, and emits bounded
+operational events. It uses unauthenticated public GitHub API requests and
+can be unavailable under shared rate limits. The operational monitor checks
+both workflows across two windows after the rollout bootstrap period.
+Operator alert routing, cron health and sustained production delivery still
+require verification. See the [operations guide](operations-monitoring.md).

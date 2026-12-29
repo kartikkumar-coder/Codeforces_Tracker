@@ -17,7 +17,9 @@ def test_payloads_extract_only_known_events_from_nested_provider_records() -> No
 def test_alerts_require_sustained_degradation_and_report_missing_heartbeats() -> None:
     heartbeat: list[dict[str, Any]] = [{"event": "notification_job", "outcome": "complete"},
                  {"event": "retention_notifications", "oldest_eligible_seconds": None},
-                 {"event": "retention_support", "oldest_eligible_seconds": None}]
+                 {"event": "retention_support", "oldest_eligible_seconds": None},
+                 {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
+                 {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"}]
     bad = heartbeat + [{"event": "upstream_cache", "outcome": "stale"}] * 10
     alerts, _ = evaluate([bad, heartbeat])
     assert alerts == []
@@ -35,6 +37,8 @@ def test_queue_and_retention_alerts_and_invalid_outcomes() -> None:
         {"event": "notification_job", "outcome": "complete"},
         {"event": "retention_notifications", "oldest_eligible_seconds": None},
         {"event": "retention_support", "oldest_eligible_seconds": 90000},
+        {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
+        {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"},
     ]
     events.extend({"event": "upstream_queue", "outcome": "complete", "elapsed_ms": 11000} for _ in range(5))
     alerts, _ = evaluate([events, events])

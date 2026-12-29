@@ -1,0 +1,76 @@
+"""Public workflow freshness is checked with controlled responses."""
+import json
+import logging
+from datetime import datetime, timezone
+
+import anyio
+import pytest
+
+from backend.services.operational_metrics import workflow_event
+from backend.services.workflow_watchdog import check_workflows, workflow_outcome, workflow_url
+from scripts.check_operational_alerts import evaluate, payloads
+
+NOW = datetime(2026, 12, 29, 12, tzinfo=timezone.utc).timestamp()
+
+
+def run_at(value: str) -> dict[str, object]:
+    return {"event": "schedule", "created_at": value, "status": "in_progress"}
+
+
+@pytest.mark.parametrize(("data", "expected"), [
+    ({"workflow_runs": []}, "overdue"),
+    ({"workflow_runs": [run_at("2026-12-29T09:00:00Z")]}, "fresh"),
+    ({"workflow_runs": [run_at("2026-12-29T08:59:59Z")]}, "overdue"),
+    ({"workflow_runs": [run_at("2026-12-29T12:06:00Z")]}, "unavailable"),
+    ({"workflow_runs": [run_at("2026-12-29T12:00:00")]}, "unavailable"),
+    ({"workflow_runs": [{"event": "workflow_dispatch", "created_at": "2026-12-29T12:00:00Z"}]}, "unavailable"),
+    ({"workflow_runs": [None]}, "unavailable"),
+    ({"workflow_runs": "invalid"}, "unavailable"),
+    (None, "unavailable"),
+])
+def test_schedule_liveness(data: object, expected: str) -> None:
+    assert workflow_outcome(data, NOW, 3 * 3600) == expected
+
+
+def test_failed_or_in_progress_runs_still_prove_schedule_liveness() -> None:
+    run = run_at("2026-12-29T11:00:00Z")
+    run["status"] = "completed"
+    run["conclusion"] = "failure"
+    assert workflow_outcome({"workflow_runs": [run]}, NOW, 3 * 3600) == "fresh"
+
+
+def test_probes_are_fixed_and_fail_independently_without_logging_errors(caplog: pytest.LogCaptureFixture) -> None:
+    calls: list[str] = []
+
+    async def fetch(url: str) -> object:
+        calls.append(url)
+        if "operational-monitoring" in url:
+            raise OSError("private upstream diagnostic")
+        return {"workflow_runs": [run_at("2026-12-29T11:00:00Z")]}
+
+    with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
+        anyio.run(check_workflows, fetch, NOW)
+    events = [json.loads(record.message) for record in caplog.records]
+    assert [e["outcome"] for e in events] == ["unavailable", "fresh"]
+    assert [e["workflow"] for e in events] == ["operational", "availability"]
+    assert len(calls) == 2 and all(url.startswith("https://api.github.com/repos/") for url in calls)
+    assert "private" not in caplog.text
+    assert payloads({"message": json.dumps(events[0])}) == [events[0]]
+    with pytest.raises(ValueError):
+        workflow_url("../other")
+    with pytest.raises(ValueError):
+        workflow_event("private", "fresh")
+
+
+def test_watchdog_requires_both_workflows_in_each_window() -> None:
+    events = [{"event": "notification_job", "outcome": "complete"},
+              {"event": "retention_notifications"}, {"event": "retention_support"},
+              {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
+              {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"}]
+    missing = events[:-1] + [{"event": "workflow_watchdog", "workflow": "availability", "outcome": "overdue"}]
+    alerts, _ = evaluate([events, missing])
+    assert alerts == ["availability workflow schedule not confirmed fresh"]
+    with pytest.raises(ValueError):
+        evaluate([[{"event": "workflow_watchdog", "workflow": "unknown", "outcome": "fresh"}], []])
+    with pytest.raises(ValueError):
+        evaluate([[{"event": "workflow_watchdog", "workflow": "operational", "outcome": "unknown"}], []])

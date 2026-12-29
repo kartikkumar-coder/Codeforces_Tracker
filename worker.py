@@ -60,12 +60,27 @@ from backend.services.pacing import PacerQuotaExhausted  # noqa: E402
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
+from backend.services.workflow_watchdog import check_workflows  # noqa: E402
 from main import app  # noqa: E402
 
 
 def _now_seconds() -> float:
     """Read the JavaScript clock once, in seconds since the UNIX epoch."""
     return float(Date.now()) / 1000.0
+
+
+async def _fetch_public_workflow_json(url: str) -> object:
+    """Read a fixed public GitHub endpoint with a short timeout and no credentials."""
+    options: dict[str, object] = {
+        "method": "GET",
+        "headers": {"Accept": "application/vnd.github+json", "User-Agent": "cf-tracker-schedule-watchdog"},
+        "redirect": "error",
+        "signal": AbortSignal.timeout(5000),
+    }
+    response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
+    if not response.ok:
+        raise ValueError("Public workflow check unavailable")
+    return json.loads(str(await response.text()))
 
 
 def _decode_params(raw: object) -> tuple[tuple[str, str], ...]:
@@ -361,6 +376,9 @@ class Default(asgi.entrypoint(app)):
     async def scheduled(self, controller: object, env: object, ctx: object) -> None:
         token = set_request_environment(cast(RequestScope, {"env": self.env}))
         try:
-            await run_notifications()
+            try:
+                await run_notifications()
+            finally:
+                await check_workflows(_fetch_public_workflow_json, _now_seconds())
         finally:
             reset_request_environment(token)
