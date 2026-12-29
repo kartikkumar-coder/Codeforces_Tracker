@@ -33,14 +33,14 @@ def database_id(config: Path) -> str:
     return ids[0]
 
 
-def record(workflow: str, account: str, token: str, db: str) -> None:
-    """Write only a fixed operational marker. Never output credentials or responses."""
-    if workflow not in WORKFLOWS or not re.fullmatch(r"[a-fA-F0-9]{32}", account) or not token:
+def query(sql: str, params: list[str], account: str, token: str, db: str) -> None:
+    """Execute a fixed internal query without exposing response or credentials."""
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", account) or not token:
         raise ValueError("Heartbeat configuration is unavailable")
     db = str(UUID(db))
     request = urllib.request.Request(
         f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{db}/query",
-        data=json.dumps({"sql": HEARTBEAT_SQL, "params": [workflow]}).encode(),
+        data=json.dumps({"sql": sql, "params": params}).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}, method="POST",
     )
     try:
@@ -49,21 +49,40 @@ def record(workflow: str, account: str, token: str, db: str) -> None:
         if result.get("success") is not True or not result.get("result") or not all(
             item.get("success") is True for item in result["result"]
         ):
-            raise ValueError("Heartbeat write failed")
+            raise ValueError("Heartbeat query failed")
     except (OSError, ValueError, TypeError, AttributeError):
-        raise ValueError("Heartbeat write failed") from None
+        raise ValueError("Heartbeat query failed") from None
+
+
+def record(workflow: str, account: str, token: str, db: str) -> None:
+    """Write only a fixed operational marker."""
+    if workflow not in WORKFLOWS:
+        raise ValueError("Heartbeat configuration is unavailable")
+    query(HEARTBEAT_SQL, [workflow], account, token, db)
+
+
+def check(account: str, token: str, db: str) -> None:
+    """Verify the API and table with a read-only query."""
+    query("SELECT workflow FROM workflow_heartbeats LIMIT 2", [], account, token, db)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workflow", required=True, choices=sorted(WORKFLOWS))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--workflow", choices=sorted(WORKFLOWS))
+    mode.add_argument("--check", action="store_true", help="Read-only API and table check")
     args = parser.parse_args()
     try:
-        record(args.workflow, os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""),
-               os.environ.get("CLOUDFLARE_API_TOKEN", ""), database_id(Path("wrangler.toml")))
+        account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+        db = database_id(Path("wrangler.toml"))
+        if args.check:
+            check(account, token, db)
+        else:
+            record(args.workflow, account, token, db)
     except (OSError, ValueError, KeyError, TypeError):
-        raise SystemExit("Operational heartbeat could not be recorded") from None
-    print("Operational heartbeat recorded")
+        raise SystemExit("Operational heartbeat query could not be completed") from None
+    print("Heartbeat API and table available" if args.check else "Operational heartbeat recorded")
 
 
 if __name__ == "__main__":
