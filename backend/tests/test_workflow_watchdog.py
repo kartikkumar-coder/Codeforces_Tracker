@@ -7,7 +7,7 @@ import anyio
 import pytest
 
 from backend.services.operational_metrics import workflow_event
-from backend.services.workflow_watchdog import check_workflows, workflow_outcome, workflow_url
+from backend.services.workflow_watchdog import WorkflowFetchError, check_workflows, workflow_outcome, workflow_url
 from scripts.check_operational_alerts import evaluate, payloads
 
 NOW = datetime(2026, 12, 29, 12, tzinfo=timezone.utc).timestamp()
@@ -74,3 +74,25 @@ def test_watchdog_requires_both_workflows_in_each_window() -> None:
         evaluate([[{"event": "workflow_watchdog", "workflow": "unknown", "outcome": "fresh"}], []])
     with pytest.raises(ValueError):
         evaluate([[{"event": "workflow_watchdog", "workflow": "operational", "outcome": "unknown"}], []])
+
+
+def test_failure_categories_are_bounded_and_reported(caplog: pytest.LogCaptureFixture) -> None:
+    async def fetch(url: str) -> object:
+        if "operational-monitoring" in url:
+            raise WorkflowFetchError("http_403")
+        return {"workflow_runs": "invalid"}
+
+    with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
+        anyio.run(check_workflows, fetch, NOW)
+    events = [json.loads(record.message) for record in caplog.records]
+    assert [e["reason"] for e in events] == ["http_403", "invalid_payload"]
+    alerts, summaries = evaluate([events, events])
+    assert summaries[0]["counts"]["workflow_watchdog:operational:http_403"] == 1
+    assert "operational workflow schedule not confirmed fresh" in alerts
+    with pytest.raises(ValueError):
+        WorkflowFetchError("private error")
+    with pytest.raises(ValueError):
+        workflow_event("operational", "fresh", "http_403")
+    with pytest.raises(ValueError):
+        evaluate([[{"event": "workflow_watchdog", "workflow": "operational",
+                    "outcome": "unavailable", "reason": "private error"}], []])

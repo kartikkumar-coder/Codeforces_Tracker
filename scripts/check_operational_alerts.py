@@ -97,6 +97,13 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
                 if not isinstance(workflow, str) or workflow not in {"operational", "availability"}:
                     raise ValueError("Operational event has an invalid workflow")
                 counts[f"{name}:{workflow}:{outcome}"] += 1
+                if outcome == "unavailable":
+                    reason = event.get("reason", "unknown")
+                    allowed = {"timeout", "http_403", "http_429", "http_error", "fetch_error",
+                               "invalid_json", "invalid_payload", "unknown"}
+                    if not isinstance(reason, str) or reason not in allowed:
+                        raise ValueError("Operational event has an invalid failure reason")
+                    counts[f"{name}:{workflow}:{reason}"] += 1
             elif name in OUTCOMES and isinstance(outcome, str):
                 counts[f"{name}:{outcome}"] += 1
             if name == "upstream_queue":

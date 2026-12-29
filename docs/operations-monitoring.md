@@ -133,3 +133,9 @@ does not run the monitor. It cannot page an operator by itself. Configure and
 verify Cloudflare alert routing and review GitHub API rate limits and Worker
 usage before relying on it. A failed Worker cron or unavailable log delivery
 also prevents this signal. Check scheduled invocation health independently.
+
+
+Unavailable watchdog events include a bounded reason such as timeout,
+HTTP 403, HTTP 429, other HTTP error, fetch error, invalid JSON or invalid
+payload. The monitoring summary aggregates those categories. No response
+body, exception text or credentials are included.
