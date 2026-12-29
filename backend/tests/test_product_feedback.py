@@ -200,3 +200,27 @@ def test_local_buckets_are_bounded_and_expire() -> None:
     for i in range(MAX_LOCAL_BUCKETS + 10):
         limiter.allow(str(i), NOW)
     assert len(limiter._buckets) == MAX_LOCAL_BUCKETS
+
+
+def test_rejections_emit_only_bounded_categories(feedback_client, caplog, monkeypatch) -> None:
+    import json
+    from unittest.mock import AsyncMock
+    from backend.services import operational_metrics
+
+    client, service = feedback_client
+    monkeypatch.setattr(operational_metrics, "_feedback_rejections", operational_metrics.FeedbackRejectionSampler())
+    caplog.set_level(logging.INFO, logger="cf_tracker.operations")
+    headers = {"X-Feedback-Submission": "ab" * 32}
+    assert client.post("/api/general/feedback", json=VALID, headers=headers).status_code == 201
+    assert client.post("/api/general/feedback", json={**VALID, "message": "private changed"}, headers=headers).status_code == 409
+    assert client.post("/api/general/feedback?private=example", json=VALID).status_code == 400
+    monkeypatch.setattr(service, "accept", AsyncMock(return_value="full"))
+    assert client.post("/api/general/feedback", json=VALID).status_code == 429
+    monkeypatch.setattr(service, "accept", AsyncMock(side_effect=RuntimeError("private database error")))
+    assert client.post("/api/general/feedback", json=VALID).status_code == 503
+    assert client.post("/api/general/feedback", json=VALID).status_code == 503
+    assert client.post("/api/general/feedback", json=VALID).status_code == 429
+    events = [json.loads(r.message) for r in caplog.records if r.name == "cf_tracker.operations"]
+    assert events == [{"event": "feedback_rejection", "outcome": outcome}
+                      for outcome in ("conflict", "invalid", "global_limit", "storage_error", "local_limit")]
+    assert "private" not in caplog.text

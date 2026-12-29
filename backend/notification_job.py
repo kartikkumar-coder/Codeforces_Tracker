@@ -177,10 +177,13 @@ async def _run_notifications() -> None:
     except Exception:
         logger.warning("Authentication throttle retention cleanup failed")
     try:
-        await FeedbackService(notification_service.database).prune(int(now_seconds()))
+        feedback = FeedbackService(notification_service.database)
+        feedback_now = int(now_seconds())
+        await feedback.prune(feedback_now)
+        await feedback.report_health(feedback_now)
     except Exception:
         # Retention failures must not stop notification delivery or log feedback.
-        logger.warning("Product feedback retention cleanup failed")
+        logger.warning("Product feedback cleanup or health reporting failed")
     try:
         await FirstSessionService(notification_service.database).prune(int(now_seconds()))
     except Exception:

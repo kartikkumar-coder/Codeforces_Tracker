@@ -19,7 +19,8 @@ def test_alerts_require_sustained_degradation_and_report_missing_heartbeats() ->
                  {"event": "retention_notifications", "oldest_eligible_seconds": None},
                  {"event": "retention_support", "oldest_eligible_seconds": None},
                  {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
-                 {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"}]
+                 {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"},
+                 {"event": "feedback_health", "eligible": 0, "oldest_eligible_seconds": None, "capacity_used": 0}]
     bad = heartbeat + [{"event": "upstream_cache", "outcome": "stale"}] * 10
     alerts, _ = evaluate([bad, heartbeat])
     assert alerts == []
@@ -39,6 +40,7 @@ def test_queue_and_retention_alerts_and_invalid_outcomes() -> None:
         {"event": "retention_support", "oldest_eligible_seconds": 90000},
         {"event": "workflow_watchdog", "workflow": "operational", "outcome": "fresh"},
         {"event": "workflow_watchdog", "workflow": "availability", "outcome": "fresh"},
+        {"event": "feedback_health", "eligible": 0, "oldest_eligible_seconds": None, "capacity_used": 0},
     ]
     events.extend({"event": "upstream_queue", "outcome": "complete", "elapsed_ms": 11000} for _ in range(5))
     alerts, _ = evaluate([events, events])
