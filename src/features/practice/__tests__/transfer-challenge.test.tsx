@@ -42,6 +42,25 @@ describe('transfer practice journey', () => {
     expect(screen.getByText(/with hints · 2 local runs/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['prefix-sums', 'Prefix sums', 'Daily balance queries'],
+    ['binary-search', 'Binary search', 'Factory completion time'],
+    ['graphs', 'Graphs', 'Relay reachability'],
+  ] as const)('schedules %s without changing the selected target', (topic, label, title) => {
+    const preference = 'cf-tracker-learning-v1:guest:example';
+    localStorage.setItem(preference, JSON.stringify({ selectedTopic: 'sorting' }));
+    render(<><TransferChallenge learningKey="one" topic={topic} /><TransferQueue learningKey="one" /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule transfer in 24 hours' }));
+    expect(screen.getByText(new RegExp(label + ' transfer'))).toBeInTheDocument();
+    expect(readTransfer('two', topic).progress).toBeNull();
+    expect(localStorage.getItem(preference)).toContain('"selectedTopic":"sorting"');
+    now += TRANSFER_DELAY;
+    fireEvent(window, new Event('focus'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer task' }));
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(readTransfer('one', topic).progress?.startedAt).toBe(now);
+  });
+
   it('keeps the queue scoped and rejects a result after another tab changes progress', async () => {
     const scheduled = saveTransfer('one', 'implementation', null, { type: 'schedule' }, now).progress!;
     now += TRANSFER_DELAY;
