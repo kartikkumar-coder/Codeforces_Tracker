@@ -67,9 +67,12 @@ def query_window(start: int, end: int, account: str, token: str) -> list[dict[st
     records = result["events"]
     if len(records) >= LIMIT or (isinstance(result.get("count"), (int, float)) and result["count"] > len(records)):
         raise ValueError("Telemetry window is sampled or truncated; narrow the query window")
-    events = [event for record in records for event in payloads(record)]
-    if records and not events:
-        raise ValueError("Telemetry records did not contain recognized operational events")
+    events = []
+    for record in records:
+        found = payloads(record)
+        if len(found) != 1:
+            raise ValueError("Telemetry record did not contain exactly one recognized operational event")
+        events.extend(found)
     return events
 
 
@@ -82,6 +85,7 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
         counts: Counter[str] = Counter()
         queue_times = []
         lag = 0
+        retention_samples: Counter[str] = Counter()
         for event in events:
             name = event.get("event")
             outcome = event.get("outcome")
@@ -94,6 +98,7 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
                 if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and 0 <= elapsed <= 120000:
                     queue_times.append(elapsed)
             if name in {"retention_notifications", "retention_support"}:
+                retention_samples[name] += 1
                 age = event.get("oldest_eligible_seconds")
                 if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
                     lag = max(lag, int(age))
@@ -102,18 +107,23 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
         queue_times.sort()
         p95 = queue_times[math.ceil(len(queue_times) * .95) - 1] if queue_times else None
         summaries.append({"counts": dict(counts), "cacheSamples": cache, "cacheBadFraction": bad / cache if cache else None,
-                          "queueSamples": len(queue_times), "queueP95Ms": p95, "oldestRetentionSeconds": lag})
+                          "queueSamples": len(queue_times), "queueP95Ms": p95,
+                          "retentionSamples": dict(retention_samples),
+                          "oldestRetentionSeconds": lag if retention_samples else None})
     alerts = []
     if any(s["counts"].get("notification_job:error", 0) for s in summaries):
         alerts.append("notification job failed")
     if any(not s["counts"].get("notification_job:complete", 0) for s in summaries):
         alerts.append("notification heartbeat missing")
+    if any(not all(s["retentionSamples"].get(name, 0) for name in
+                   ("retention_notifications", "retention_support")) for s in summaries):
+        alerts.append("retention telemetry missing")
     if all(s["cacheSamples"] >= 10 and s["cacheBadFraction"] >= .2 for s in summaries):
         alerts.append("sustained stale or failed cache responses")
     if all(s["queueSamples"] >= 5 and (s["queueP95Ms"] >= 10000 or
            s["counts"].get("upstream_queue:overloaded", 0)) for s in summaries):
         alerts.append("sustained upstream queue degradation")
-    if all(s["oldestRetentionSeconds"] > 86400 for s in summaries):
+    if all(s["oldestRetentionSeconds"] is not None and s["oldestRetentionSeconds"] > 86400 for s in summaries):
         alerts.append("sustained retention backlog")
     return alerts, summaries
 

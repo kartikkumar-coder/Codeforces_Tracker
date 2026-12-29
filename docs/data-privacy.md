@@ -49,3 +49,13 @@ Account deletion requires the current password and removes account-owned server
 data. Hashed authentication counters, payment restriction and dispute references,
 provider records, logs and backups have separate retention policies. Browser-local records may remain. See [Account deletion](account-deletion.md)
 for exceptions, pending payments and migration details.
+
+## Operational logs
+
+Worker application logs retain bounded operational events and generic logger
+severity information. Invocation logging is disabled and query-string
+redaction is enabled. Cloudflare may attach platform metadata including request
+context. Review provider retention, access controls and costs for the deployed
+configuration. The scheduled monitoring workflow reads operational telemetry
+and publishes aggregate counts and alert status in GitHub Actions. It does not
+print raw log records or account identifiers.
