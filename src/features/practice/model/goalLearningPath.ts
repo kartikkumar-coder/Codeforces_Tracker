@@ -1,6 +1,7 @@
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { MASTERY_LEVELS, masteryBand, type MasteryLevel, type TopicMastery } from '@/features/practice/model/mastery';
 import { unmetPrerequisites } from '@/features/practice/model/prerequisites';
+import { DIAGNOSTIC_PRACTICE_ITEMS } from '@/features/practice/study/diagnosticVariants';
 
 export type LearningGoal = { kind: 'rating'; rating: number } | { kind: 'topic'; topicId: string };
 
@@ -75,7 +76,7 @@ export const DIAGNOSTIC_QUESTIONS: readonly DiagnosticQuestion[] = [
     ['Discard one half', 'Merge the sorted halves', 'Try every permutation'], 1, 'Merging produces the sorted result for the full interval.'),
 ];
 
-/** Additional application questions for the two introductory transfer exercises. */
+/** Additional application questions retain the IDs used by existing saved diagnostics. */
 export const DIAGNOSTIC_VARIANTS: readonly DiagnosticQuestion[] = [
   question('implementation', 'A loop starts at i = 0 and runs while i < 3, increasing i by 1 each time. Which indices are visited?',
     ['0, 1, 2', '1, 2, 3', '0, 1, 2, 3'], 0, 'The condition is checked before each iteration. The loop stops when i reaches 3.', 2),
@@ -85,6 +86,12 @@ export const DIAGNOSTIC_VARIANTS: readonly DiagnosticQuestion[] = [
     ['The first and last', 'The last two', 'The first two'], 1, 'The sorted array is [1, 2, 4, 4], so the last two values match.', 2),
   question('sorting', 'You sort pairs by score and need to report the original position of each item. What should you keep with each score?',
     ['Only the number of items', 'The largest score', 'Its original index'], 2, 'Store the original index alongside each score before sorting.', 3),
+  ...Object.entries(DIAGNOSTIC_PRACTICE_ITEMS).flatMap(([topicId, items]) => items.map((item, index) => {
+    const position = (topicId.length + index) % 3;
+    const options = [...item.alternatives];
+    options.splice(position, 0, item.correct);
+    return question(topicId, item.prompt, options, position, item.explanation, index + 2);
+  })),
 ];
 
 const diagnosticBank = [...DIAGNOSTIC_QUESTIONS, ...DIAGNOSTIC_VARIANTS];
