@@ -516,6 +516,33 @@ def main():
             queue.get_by_role("button", name="Delete transfer record").click()
             queue.get_by_role("button", name="Confirm delete record").click()
             expect(queue).to_have_count(0)
+            for topic, label, title in [
+                ("prefix-sums", "Prefix sums", "Daily balance queries"),
+                ("binary-search", "Binary search", "Factory completion time"),
+                ("graphs", "Graphs", "Relay reachability"),
+            ]:
+                page.get_by_label("Choose a topic").select_option(topic)
+                levels.get_by_role("button", name=re.compile("^Foundation")).click()
+                page.get_by_role("button", name="Schedule transfer in 24 hours").click()
+                page.get_by_label("Choose a topic").select_option("sorting")
+                advanced.click()
+                page.evaluate("""topic => {
+                  const key = 'cf-tracker-transfer-v1:' + encodeURIComponent('cf-tracker-learning-v1:guest:') + ':' + topic;
+                  const value = JSON.parse(localStorage.getItem(key));
+                  value.scheduledAt = Date.now() - 86400000 - 1000;
+                  value.dueAt = value.scheduledAt + 86400000;
+                  localStorage.setItem(key, JSON.stringify(value));
+                  dispatchEvent(new StorageEvent('storage', { key }));
+                }""", topic)
+                queue.get_by_text(label + " transfer · Ready").click()
+                queue.get_by_role("button", name="Start transfer task").click()
+                expect(queue.get_by_text(title)).to_be_visible()
+                expect(page.get_by_label("Choose a topic")).to_have_value("sorting")
+                expect(advanced).to_have_attribute("aria-pressed", "true")
+                queue.get_by_role("button", name="Delete transfer record").click()
+                queue.get_by_role("button", name="Confirm delete record").click()
+                expect(queue).to_have_count(0)
+            print("PASS core transfer topics preserve the selected target")
             context.close()
             print("PASS delayed transfer scheduling, keyboard return, target preservation and deletion")
             browser.close()

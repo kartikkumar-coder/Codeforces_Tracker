@@ -40,7 +40,8 @@ describe('delayed transfer evidence', () => {
     for (const topic of TRANSFER_TOPICS) {
       expect(transferCases(topic, false)).toHaveLength(TRANSFER_TASKS[topic].examples.length);
       for (const test of transferCases(topic, true)) {
-        const tokens = test.input.trim().split(/\s+/); const n = Number(tokens.shift());
+        const tokens = test.input.trim().split(/\s+/);
+        const n = Number(tokens.shift());
         let answer: string;
         if (topic === 'implementation') {
           let stock = 0, rejected = 0;
@@ -51,11 +52,40 @@ describe('delayed transfer evidence', () => {
             else rejected++;
           }
           answer = `${stock} ${rejected}`;
-        } else {
+        } else if (topic === 'sorting') {
           const values = tokens.map(Number); expect(values).toHaveLength(n);
           let best = Infinity;
           for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) best = Math.min(best, Math.abs(values[i] - values[j]));
           answer = String(best);
+        } else if (topic === 'prefix-sums') {
+          const q = Number(tokens.shift());
+          const values = tokens.splice(0, n).map(Number);
+          const totals = [];
+          for (let i = 0; i < q; i++) {
+            const l = Number(tokens.shift()), r = Number(tokens.shift());
+            totals.push(values.slice(l - 1, r).reduce((sum, value) => sum + value, 0));
+          }
+          answer = totals.join('\n');
+        } else if (topic === 'binary-search') {
+          const target = BigInt(tokens.shift()!);
+          const periods = tokens.map(BigInt); expect(periods).toHaveLength(n);
+          const time = BigInt(test.expected.trim());
+          const produced = (t: bigint) => periods.reduce((sum, period) => sum + t / period, 0n);
+          expect(time).toBeGreaterThan(0n);
+          expect(produced(time)).toBeGreaterThanOrEqual(target);
+          expect(produced(time - 1n)).toBeLessThan(target);
+          answer = String(time);
+        } else {
+          const m = Number(tokens.shift()), start = Number(tokens.shift()) - 1;
+          const distance = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i === j ? 0 : Infinity));
+          for (let i = 0; i < m; i++) {
+            const u = Number(tokens.shift()) - 1, v = Number(tokens.shift()) - 1;
+            distance[u][v] = Math.min(distance[u][v], 1);
+            distance[v][u] = Math.min(distance[v][u], 1);
+          }
+          for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+            distance[i][j] = Math.min(distance[i][j], distance[i][k] + distance[k][j]);
+          answer = distance[start].map(value => Number.isFinite(value) ? value : -1).join(' ');
         }
         expect(test.expected.trim()).toBe(answer);
       }

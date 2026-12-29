@@ -1,9 +1,10 @@
+import type { TransferTopic } from '@/features/practice/model/transferTask';
 import labCases from '@/features/practice/study/labCases.json';
 import { readLocalRecordStatus } from '@/features/solve/model/localRecords';
 import { starterSource, type SolutionLanguage } from '@/features/solve/model/solutionLanguage';
 
 export type RunnableLabTopic = keyof typeof labCases;
-export type LabDraftTopic = RunnableLabTopic | 'transfer-implementation' | 'transfer-sorting';
+export type LabDraftTopic = RunnableLabTopic | `transfer-${TransferTopic}`;
 
 export function labDraftKey(scope: string, topic: LabDraftTopic, language: SolutionLanguage): string {
   return `cf-tracker-study-lab-v2:${encodeURIComponent(scope)}:${topic}:${language}`;

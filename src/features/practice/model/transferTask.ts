@@ -1,6 +1,6 @@
 import type { LocalTestCase } from '@/features/solve/model/solutionRunner';
 
-export const TRANSFER_TOPICS = ['implementation', 'sorting'] as const;
+export const TRANSFER_TOPICS = ['implementation', 'sorting', 'prefix-sums', 'binary-search', 'graphs'] as const;
 export type TransferTopic = typeof TRANSFER_TOPICS[number];
 export const TRANSFER_DELAY = 24 * 60 * 60 * 1000;
 export const TRANSFER_UPDATED = 'cf-tracker-transfer-updated';
@@ -26,6 +26,39 @@ export const TRANSFER_TASKS: Record<TransferTopic, TransferTask> = {
     explanation: 'The inventory never becomes negative. A delivery increases it, and a withdrawal decreases it only when enough stock exists. One pass takes O(n) time and O(1) extra space.',
     examples: [['5\n+ 5\n- 7\n+ 4\n- 3\n- 6\n', '0 1\n'], ['0\n', '0 0\n']],
     checks: [['4\n- 1\n+ 1000000000\n+ 1000000000\n- 1000000000\n', '1000000000 1\n'], ['3\n+ 2\n- 2\n- 1\n', '0 1\n'], ['2\n+ 1000000000\n+ 1000000000\n', '2000000000 0\n']],
+  },
+  'prefix-sums': {
+    title: 'Daily balance queries',
+    statement: 'A ledger lists the net change for each day. Answer each query with the total change over an inclusive range of days. The ledger never changes.',
+    format: 'Read n and q, then n signed integers. Read q lines of 1-based indices l and r. Print one total per line.',
+    constraints: '1 ≤ n, q ≤ 200,000. Each change is between −10^9 and 10^9. 1 ≤ l ≤ r ≤ n. Use a wide integer type.',
+    hints: ['Define a total for the first k days.', 'The total through r includes the days before l.', 'Subtract the total through day l−1 from the total through day r.'],
+    explanation: 'A prefix total for zero days is zero. Each inclusive range is the difference of two prefix totals, giving O(n + q) time and O(n) space.',
+    examples: [['5 3\n4 -2 7 0 -1\n1 3\n2 5\n4 4\n', '9\n4\n0\n'], ['1 1\n-1\n1 1\n', '-1\n']],
+    checks: [['4 1\n1000000000 1000000000 1000000000 1000000000\n1 4\n', '4000000000\n'],
+      ['3 2\n-5 2 -4\n1 3\n2 3\n', '-7\n-2\n'], ['3 2\n3 4 5\n2 2\n1 1\n', '4\n3\n']],
+  },
+  'binary-search': {
+    title: 'Factory completion time',
+    statement: 'Each machine makes its first part after p seconds and one more every p seconds thereafter. Machines work independently. Find the earliest whole second when at least the requested number of parts has been made.',
+    format: 'Read n and target, then n positive machine periods. Print the minimum time in seconds.',
+    constraints: '1 ≤ n ≤ 200,000. 1 ≤ target, p ≤ 10^9. Use a signed 64-bit integer type or an equivalent wide integer.',
+    hints: ['At time t, a machine has made floor(t / p) parts.', 'If a time is feasible, every later time is also feasible.', 'Search for the first feasible time. Stop counting once the target is reached.'],
+    explanation: 'The fastest machine alone finishes by min(p) × target. Binary search this feasible upper bound with an O(n) count at each step. Cap the count at the target to avoid overflow.',
+    examples: [['2 5\n2 3\n', '6\n'], ['1 1\n7\n', '7\n']],
+    checks: [['3 1\n5 2 8\n', '2\n'], ['3 10\n3 4 7\n', '15\n'],
+      ['2 6\n2 2\n', '6\n'], ['1 1000000000\n1000000000\n', '1000000000000000000\n']],
+  },
+  graphs: {
+    title: 'Relay reachability',
+    statement: 'Relays are connected by undirected links. Starting at one relay, find the fewest links needed to reach every relay. Report −1 for a relay that cannot be reached.',
+    format: 'Read n, m and s, then m lines with endpoints u and v. Relays are numbered 1 through n. Print n distances in relay order.',
+    constraints: '1 ≤ n ≤ 200,000. 0 ≤ m ≤ 200,000. Self-links and repeated links may occur.',
+    hints: ['Store the links as an adjacency list.', 'A queue visits vertices in nondecreasing distance from the start.', 'Set a distance when first adding a vertex to the queue so it is added only once.'],
+    explanation: 'Breadth-first search discovers each reachable relay at its shortest unweighted distance. Unvisited relays remain −1. The time and space costs are O(n + m).',
+    examples: [['5 3 1\n1 2\n2 3\n4 5\n', '0 1 2 -1 -1\n'], ['1 0 1\n', '0\n']],
+    checks: [['4 4 4\n1 2\n2 3\n3 4\n4 1\n', '1 2 1 0\n'],
+      ['3 1 2\n1 3\n', '-1 0 -1\n'], ['3 3 1\n1 1\n1 2\n1 2\n', '0 1 -1\n']],
   },
   sorting: {
     title: 'Closest sensor readings',
