@@ -175,6 +175,8 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "saved_handles",
         "practice_queue",
         "practice_activity",
+        "practice_catalog_index",
+        "practice_catalog_generation",
         "practice_first_sessions",
         "practice_measurement_windows",
         "practice_experiment_runs",

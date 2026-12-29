@@ -133,3 +133,35 @@ warm sample. These results do not establish a general speed gain. The JSON
 output includes nearest-rank p95 values, cache hits and failure details.
 With three trials, p95 is the maximum. Real-device, production cache and
 field interaction measurements remain necessary.
+
+## Practice catalog index cache
+
+The public catalog caches filtered, sorted indexes in SQLite or D1. A database
+trigger invalidates them whenever the underlying problemset cache changes,
+including writes by an older Worker. A build that finishes after a refresh
+cannot replace the current generation. Expired source data follows the existing
+stale fallback path and is never stored as a fresh index.
+
+The client follows a cursor bound to the filters and projected snapshot version.
+The offset and version parameters remain available for older clients. A changed
+snapshot returns 409 and the client restarts once. Invalid or mismatched cursors
+return 422. The cursor contains public data and is not an authentication token.
+
+Run `python -m scripts.benchmark_practice_index` to compare local SQLite
+reads, index construction and page serialization on synthetic data. In one
+seven-trial run with 11,643 problems, median time was 68.83 ms uncached and
+18.01 ms cached, with identical 240,532-byte pages. This excludes network,
+browser rendering and D1 latency. The cache holds at most 64 indexes of up to
+1,000,000 serialized bytes each. Larger indexes are built without storage.
+Public filter churn can evict useful entries and cause additional writes.
+The existing browser task benchmark remains the measure for first usable
+recommendation time. No field speed improvement is established by this test.
+
+Compared with main 235e781 using the same toolchain, lint reported 10
+warnings in both revisions. The build plugin timing notice also appeared in
+both. The initial static closure grew from 559,328 to 559,371 bytes
+(170,450 to 170,473 gzip bytes). Neither build reported a 500,000-byte chunk.
+
+The full backend suite reported 143 warnings on main and 145 with the
+index changes. The two additional warnings came from new HTTPX test-client
+requests and used the existing deprecation message.

@@ -25,6 +25,16 @@ describe('topic catalog', () => {
     expect(fetch).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: 2, limit: 5000, version: 'v1' }), controller.signal);
   });
 
+  it('uses the opaque cursor when the server supplies one', async () => {
+    const fetch = vi.spyOn(cfApi, 'getPracticeCatalogPage')
+      .mockResolvedValueOnce({ ...page(['A'], 1), nextCursor: 'opaque-cursor' })
+      .mockResolvedValueOnce({ ...page(['B'], null), nextCursor: null });
+    expect((await fetchTopicCatalog(topic)).problems.map(item => item.index)).toEqual(['A', 'B']);
+    expect(fetch).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      cursor: 'opaque-cursor', offset: 1, version: 'v1',
+    }), undefined);
+  });
+
   it('restarts once on an index change and never combines versions', async () => {
     const fetch = vi.spyOn(cfApi, 'getPracticeCatalogPage')
       .mockResolvedValueOnce(page(['A'], 1))

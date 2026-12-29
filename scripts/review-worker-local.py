@@ -40,7 +40,15 @@ class UpstreamFixture(BaseHTTPRequestHandler):
              "rank": "legendary grandmaster", "maxRank": "legendary grandmaster"}
             for handle in handles if handle
         ] if url.path == "/api/user.info" else []
-        body = json.dumps({"status": "OK", "result": users}).encode()
+        result = users
+        if url.path == "/api/problemset.problems":
+            result = {"problems": [
+                {"contestId": 1801, "index": "A", "name": "First", "type": "PROGRAMMING",
+                 "rating": 800, "tags": ["graphs"]},
+                {"contestId": 1802, "index": "B", "name": "Second", "type": "PROGRAMMING",
+                 "rating": 1000, "tags": ["graphs"]},
+            ], "problemStatistics": []}
+        body = json.dumps({"status": "OK", "result": result}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -268,6 +276,19 @@ def check_public_controls(worker) -> None:
     def expect(path: str, payload: dict, status: int) -> None:
         response = worker.call("POST", path, payload=payload)
         assert response.status == status, f"{path}: expected {status}, got {response.status}"
+
+    catalog = "/api/general/practice/catalog"
+    first = worker.client.get(catalog, params={"tags": "graphs", "limit": 1})
+    assert first.status_code == 200, first.status_code
+    data = first.json()["data"]
+    assert data["total"] == 2 and data["problems"][0]["contestId"] == 1801
+    second = worker.client.get(catalog, params={"tags": "graphs", "limit": 1, "cursor": data["nextCursor"]})
+    assert second.status_code == 200 and second.headers.get("X-CF-Cache") == "HIT"
+    assert second.json()["data"]["problems"][0]["contestId"] == 1802
+    assert second.json()["data"]["nextCursor"] is None
+    invalid = worker.client.get(catalog, params={"tags": "trees", "cursor": data["nextCursor"]})
+    assert invalid.status_code == 422
+    print("PASS local Worker D1 catalog index and cursor", flush=True)
 
     token = f"v2{int(time.time()):08x}" + "a" * 56
     measurement = {"session": token, "event": "started", "consent": True}

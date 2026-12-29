@@ -35,6 +35,14 @@ describe('upstream freshness', () => {
     expect(mock().requests[0]?.config.params).toMatchObject({ min_rating: 1600, max_rating: 2000, tags: 'graphs' });
     await cfApi.getPracticeCatalogPage({ tags: ['graphs'], curated: [], excluded: [], minimumRating: 800 });
     expect(mock().requests[1]?.config.params).not.toHaveProperty('max_rating');
+    await cfApi.getPracticeCatalogPage({
+      tags: ['graphs'], curated: [], excluded: [], minimumRating: 800,
+      cursor: 'opaque-cursor', offset: 2, version: 'old-version',
+    });
+    const params = mock().requests[2]?.config.params;
+    expect(params).toMatchObject({ cursor: 'opaque-cursor' });
+    expect(params).not.toHaveProperty('offset');
+    expect(params).not.toHaveProperty('version');
   });
 
   it('preserves the contest catalog freshness flag independently of its rows', async () => {
