@@ -1,6 +1,7 @@
 """Run axe against local public, pricing, Practice and Solve fixtures."""
 
 import argparse
+import json
 import os
 from contextlib import contextmanager
 from functools import partial
@@ -153,6 +154,27 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     page.get_by_text("Code this lab locally").click()
                     scan(page, label + " study lab")
                 elif path.startswith("/solve/"):
+                    if width == 1280 and theme == "light":
+                        with page.expect_download() as download_info:
+                            page.get_by_role("button", name="Download draft bundle").click()
+                        download = download_info.value
+                        bundle = json.loads(download.path().read_text(encoding="utf-8"))
+                        assert bundle["contestId"] == 1801 and bundle["index"] == "A"
+                        bundle.update(language="python3", source="print(42)", comparison="exact",
+                                      tests=[{"input": "42", "expected": "42"}])
+                        upload = {"name": "fixture.json", "mimeType": "application/json",
+                                  "buffer": json.dumps(bundle).encode("utf-8")}
+                        chooser = page.get_by_label("Choose a Solve draft bundle")
+                        chooser.set_input_files(upload)
+                        expect(page.get_by_role("heading", name="Review draft bundle")).to_be_focused()
+                        scan(page, label + " draft preview")
+                        page.get_by_role("button", name="Cancel import").click()
+                        expect(page.get_by_role("button", name="Import draft bundle")).to_be_focused()
+                        chooser.set_input_files(upload)
+                        page.get_by_role("button", name="Apply draft bundle").click()
+                        expect(page.get_by_label("Output comparison")).to_have_value("exact")
+                        expect(page.get_by_role("combobox", name="Language", exact=True)).to_have_value("python3")
+                        expect(page.get_by_placeholder("Paste custom input").last).to_have_value("42")
                     page.get_by_text("Design a custom test").click()
                     page.get_by_label("Test goal").select_option("boundary")
                     scan(page, label + " test coach")

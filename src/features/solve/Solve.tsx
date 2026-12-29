@@ -5,6 +5,8 @@ import { Button } from '@/shared/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card';
 import { Badge } from '@/shared/components/ui/Badge';
 import { SolutionEditor } from '@/features/solve/components/SolutionEditor';
+import { SolveDraftTransfer } from '@/features/solve/components/SolveDraftTransfer';
+import { mergeDraftTests, type CustomTest, type PortableSolveDraft } from '@/features/solve/model/portableDraft';
 import { SolveGuidance } from '@/features/solve/components/SolveGuidance';
 import { TestCaseCoach } from '@/features/solve/components/TestCaseCoach';
 import { LanguageStudy } from '@/features/solve/components/LanguageStudy';
@@ -22,12 +24,6 @@ const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
 const CUSTOM_TEST_STORAGE_KEY = 'cf-tracker-custom-tests';
 
 const LANGUAGE_OPTIONS = SOLUTION_LANGUAGES;
-
-interface CustomTest {
-  id: string;
-  input: string;
-  expected: string;
-}
 
 interface SolveProps {
   target: SolveTarget;
@@ -149,6 +145,21 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
     } finally {
       if (url) { const created = url; window.setTimeout(() => URL.revokeObjectURL(created), 1000); }
     }
+  };
+  const applyDraftBundle = (bundle: PortableSolveDraft) => {
+    const key = draftKey(target, bundle.language);
+    editedDrafts.current.add(key);
+    const drafts = readStorageRecord(DRAFT_STORAGE_KEY);
+    drafts[key] = bundle.source;
+    writeLocalRecord(DRAFT_STORAGE_KEY, drafts);
+    updateCustomTests(current => mergeDraftTests(current, bundle.tests, () => crypto.randomUUID()));
+    setLanguage(bundle.language);
+    setSource(bundle.source);
+    setComparison(bundle.comparison);
+    setRunInputs(null);
+    setResults([]);
+    setRunnerMessage('');
+    setRunnerError('');
   };
   const retryLoadingLocalRecords = () => {
     retryPendingLocalRecords();
@@ -464,6 +475,10 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                       </Button>
                     </div>
                   </div>
+                  <SolveDraftTransfer draft={{
+                    format: 'cf-tracker-solve-draft', version: 1, contestId: target.contestId, index: target.index,
+                    language, source, comparison, tests: customTests.map(({ input, expected }) => ({ input, expected })),
+                  }} disabled={running || isSubmitting} onApply={applyDraftBundle} />
                   <SolutionEditor language={language} value={source} onChange={changeSource} />
                   {exportMessage && <p role="status" className="text-xs text-[rgb(var(--muted-foreground))]">{exportMessage}</p>}
                   <p className="text-xs text-[rgb(var(--muted-foreground))]">

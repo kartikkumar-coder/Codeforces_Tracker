@@ -64,6 +64,32 @@ afterEach(() => {
 });
 
 describe('in-site problem solver', () => {
+  it('imports a reviewed bundle locally without losing other languages or existing tests', async () => {
+    renderSolve();
+    await screen.findByRole('heading', { name: 'First Problem' });
+    fireEvent.change(screen.getByLabelText('Solution code'), { target: { value: 'existing C++' } });
+    fireEvent.change(screen.getByPlaceholderText('Paste custom input'), { target: { value: 'existing input' } });
+    fireEvent.change(screen.getByPlaceholderText('Optional expected output'), { target: { value: 'existing output' } });
+    const bundle = {
+      format: 'cf-tracker-solve-draft', version: 1, contestId: 1801, index: 'A',
+      language: 'python3', source: 'print(42)', comparison: 'exact',
+      tests: [{ input: 'existing input', expected: 'existing output' }, { input: 'new input', expected: '42' }],
+    };
+    const file = { size: 200, text: async () => JSON.stringify(bundle) };
+    fireEvent.change(screen.getByLabelText('Choose a Solve draft bundle'), { target: { files: [file] } });
+    const apply = await screen.findByRole('button', { name: 'Apply draft bundle' });
+    expect(screen.getByLabelText('Solution code')).toHaveValue('existing C++');
+    fireEvent.click(apply);
+    expect(screen.getByLabelText('Solution code')).toHaveValue('print(42)');
+    expect(screen.getByLabelText('Language')).toHaveValue('python3');
+    expect(screen.getByLabelText('Output comparison')).toHaveValue('exact');
+    expect(screen.getAllByPlaceholderText('Paste custom input').map(input => (input as HTMLTextAreaElement).value))
+      .toEqual(['existing input', 'new input']);
+    const drafts = JSON.parse(lastStoredValue(DRAFT_STORAGE_KEY) ?? '{}') as Record<string, string>;
+    expect(drafts[JSON.stringify(['1801-A', 'cpp17'])]).toBe('existing C++');
+    expect(drafts[JSON.stringify(['1801-A', 'python3'])]).toBe('print(42)');
+  });
+
   it('downloads the current draft locally with the selected language filename', async () => {
     renderSolve();
     await screen.findByRole('heading', { name: 'First Problem' });
