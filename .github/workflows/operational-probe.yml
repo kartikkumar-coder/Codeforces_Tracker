@@ -1,0 +1,40 @@
+name: Operational telemetry probe
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/verified-operational-monitoring'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query operational telemetry without printing records
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          now = int(time.time() * 1000)
+          url = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CF_ACCOUNT"] + "/workers/observability/telemetry/query"
+          def query(parameters):
+              body = {"queryId":"cf-tracker-probe", "dry":True, "view":"events", "limit":20,
+                      "timeframe":{"from":now-14400000,"to":now-30000},"parameters":parameters}
+              request = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization":"Bearer " + os.environ["CF_TOKEN"], "Content-Type":"application/json"}, method="POST")
+              try:
+                  with urllib.request.urlopen(request, timeout=45) as response:
+                      data = json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit("Telemetry query HTTP status " + str(error.code)) from None
+              if not data.get("success"):
+                  raise SystemExit("Telemetry query unsuccessful")
+              return data.get("result", {}).get("events", {})
+          for key in ["$workers.scriptName", "$metadata.service"]:
+              result = query({"filters":[{"key":key,"operation":"eq","type":"string","value":"cf-tracker"}]})
+              print("worker filter", key, "count", result.get("count"))
+          for term in ["notification_job", "upstream_cache", "cf_tracker.operations"]:
+              result = query({"filters":[{"key":"$workers.scriptName","operation":"eq","type":"string","value":"cf-tracker"}], "needle":{"value":term}})
+              events = result.get("events", [])
+              print("term", term, "count", result.get("count"), "returned", len(events),
+                    "message matches", sum(term in str(e.get("$metadata", {}).get("message", "")) for e in events))
+          PY
