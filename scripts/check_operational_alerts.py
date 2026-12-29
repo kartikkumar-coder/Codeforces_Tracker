@@ -1,0 +1,149 @@
+"""Evaluate bounded Cloudflare operational logs without printing raw records."""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from typing import Any
+
+EVENTS = {"upstream_cache", "upstream_queue", "notification_job",
+          "retention_notifications", "retention_support"}
+OUTCOMES = {"upstream_cache": {"hit", "miss", "stale", "error"},
+            "upstream_queue": {"complete", "error", "overloaded", "expired"},
+            "notification_job": {"complete", "error"}}
+WINDOW_MS = 30 * 60 * 1000
+INGESTION_DELAY_MS = 5 * 60 * 1000
+LIMIT = 2000
+
+
+def payloads(value: Any) -> list[dict[str, Any]]:
+    """Find structured application events inside the provider's log envelope."""
+    if isinstance(value, dict):
+        if isinstance(value.get("event"), str) and value["event"] in EVENTS:
+            return [value]
+        return [item for child in value.values() for item in payloads(child)]
+    if isinstance(value, list):
+        return [item for child in value for item in payloads(child)]
+    if isinstance(value, str) and value.lstrip().startswith("{"):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return []
+        return payloads(parsed) if isinstance(parsed, dict) else []
+    return []
+
+
+def query_window(start: int, end: int, account: str, token: str) -> list[dict[str, Any]]:
+    body = {
+        "queryId": "cf-tracker-operational-alerts", "dry": True, "view": "events", "limit": LIMIT,
+        "timeframe": {"from": start, "to": end},
+        "parameters": {
+            "filters": [{"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": "cf-tracker"}],
+            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support",
+                       "isRegex": True},
+        },
+    }
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/observability/telemetry/query"
+    request = urllib.request.Request(url, json.dumps(body).encode(),
+                                     {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                                     method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"Telemetry API returned HTTP {exc.code}") from None
+    except (OSError, ValueError):
+        raise ValueError("Telemetry API could not be read") from None
+    if not data.get("success"):
+        raise ValueError("Telemetry query failed")
+    result = data.get("result", {}).get("events")
+    if not isinstance(result, dict) or not isinstance(result.get("events"), list):
+        raise ValueError("Telemetry response has an unexpected shape")
+    records = result["events"]
+    if len(records) >= LIMIT or (isinstance(result.get("count"), (int, float)) and result["count"] > len(records)):
+        raise ValueError("Telemetry window is sampled or truncated; narrow the query window")
+    events = [event for record in records for event in payloads(record)]
+    if records and not events:
+        raise ValueError("Telemetry records did not contain recognized operational events")
+    return events
+
+
+def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[str, Any]]]:
+    """Require two windows for degradation and report missing heartbeats separately."""
+    if len(windows) != 2:
+        raise ValueError("Two consecutive windows are required")
+    summaries = []
+    for events in windows:
+        counts: Counter[str] = Counter()
+        queue_times = []
+        lag = 0
+        for event in events:
+            name = event.get("event")
+            outcome = event.get("outcome")
+            if name in OUTCOMES and (not isinstance(outcome, str) or outcome not in OUTCOMES[name]):
+                raise ValueError("Operational event has an invalid outcome")
+            if name in OUTCOMES and isinstance(outcome, str):
+                counts[f"{name}:{outcome}"] += 1
+            if name == "upstream_queue":
+                elapsed = event.get("elapsed_ms")
+                if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and 0 <= elapsed <= 120000:
+                    queue_times.append(elapsed)
+            if name in {"retention_notifications", "retention_support"}:
+                age = event.get("oldest_eligible_seconds")
+                if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
+                    lag = max(lag, int(age))
+        cache = sum(n for key, n in counts.items() if key.startswith("upstream_cache:"))
+        bad = counts["upstream_cache:stale"] + counts["upstream_cache:error"]
+        queue_times.sort()
+        p95 = queue_times[math.ceil(len(queue_times) * .95) - 1] if queue_times else None
+        summaries.append({"counts": dict(counts), "cacheSamples": cache, "cacheBadFraction": bad / cache if cache else None,
+                          "queueSamples": len(queue_times), "queueP95Ms": p95, "oldestRetentionSeconds": lag})
+    alerts = []
+    if any(s["counts"].get("notification_job:error", 0) for s in summaries):
+        alerts.append("notification job failed")
+    if any(not s["counts"].get("notification_job:complete", 0) for s in summaries):
+        alerts.append("notification heartbeat missing")
+    if all(s["cacheSamples"] >= 10 and s["cacheBadFraction"] >= .2 for s in summaries):
+        alerts.append("sustained stale or failed cache responses")
+    if all(s["queueSamples"] >= 5 and (s["queueP95Ms"] >= 10000 or
+           s["counts"].get("upstream_queue:overloaded", 0)) for s in summaries):
+        alerts.append("sustained upstream queue degradation")
+    if all(s["oldestRetentionSeconds"] > 86400 for s in summaries):
+        alerts.append("sustained retention backlog")
+    return alerts, summaries
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-schema", action="store_true", help="Check live event parsing without evaluating thresholds")
+    args = parser.parse_args()
+    account, token = os.getenv("CLOUDFLARE_ACCOUNT_ID"), os.getenv("CLOUDFLARE_API_TOKEN")
+    if not account or not token:
+        parser.error("Cloudflare account ID and API token are required")
+    end = int(time.time() * 1000) - INGESTION_DELAY_MS
+    try:
+        windows = [query_window(end - 2 * WINDOW_MS, end - WINDOW_MS, account, token),
+                   query_window(end - WINDOW_MS, end, account, token)]
+        if args.verify_schema:
+            names = sorted({event["event"] for window in windows for event in window})
+            print(json.dumps({"recognizedEvents": names}))
+            if not names:
+                raise ValueError("No operational events were available for schema verification")
+            return
+        alerts, summaries = evaluate(windows)
+        print(json.dumps({"windowMinutes": 30, "ingestionDelayMinutes": 5,
+                          "summaries": summaries, "alerts": alerts}, separators=(",", ":")))
+        if alerts:
+            raise SystemExit(1)
+    except ValueError as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+
+
+if __name__ == "__main__":
+    main()
