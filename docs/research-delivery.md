@@ -118,3 +118,18 @@ The initial static closure changed from 559,371 to 560,067 bytes
 (170,475 to 171,093 gzip bytes). Neither bundle report found a non-entry
 chunk of at least 500,000 bytes. These are local checks, and manual
 assistive-technology and field measurements remain open.
+
+
+### On-demand problem bank
+
+Opening Practice tools no longer requests the full problem bank. Contest
+setup requests it when selected. A saved learning goal requests it when
+tools are opened, or when a goal is saved while tools are open. Failures
+can be retried in the relevant workflow. The topic catalog remains available
+throughout. This reduces unnecessary requests for learners using only
+insights, backups or opportunity planning. Contest setup and goal
+availability still need the full bank.
+
+The frontend passed 983 tests in 141 files, type checking, architecture,
+lint and build. The training and accessibility browser fixtures passed
+without API writes.

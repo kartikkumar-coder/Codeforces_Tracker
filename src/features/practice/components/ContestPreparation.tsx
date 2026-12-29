@@ -24,11 +24,12 @@ interface Props {
   accountId: string | null; handle: string; problems: readonly CFProblem[]; problemsLoading: boolean; problemsFailed: boolean;
   submissions: readonly CFSubmission[] | null; submissionsLoading: boolean; canLoadOlder: boolean; historyStale?: boolean;
   onRefreshHistory?: () => Promise<boolean>; reviewKeys: ReadonlySet<string>;
+  onRequestProblems?: () => void; onRetryProblems?: () => void;
   onReview: (problem: ReviewProblem, topicId: string) => void; onLog: (problem: ReviewProblem, topicId: string) => void;
 }
 
 export function ContestPreparation({ accountId, handle, problems, problemsLoading, problemsFailed, submissions,
-  submissionsLoading, canLoadOlder, historyStale = false, onRefreshHistory, reviewKeys, onReview, onLog }: Props) {
+  submissionsLoading, canLoadOlder, historyStale = false, onRefreshHistory, reviewKeys, onReview, onLog, onRequestProblems, onRetryProblems }: Props) {
   const { store, error, update, reload } = useContestStore(contestStorageKey(accountId, handle));
   const [setup, setSetup] = useState(false);
   const [search, setSearch] = useState('');
@@ -167,7 +168,7 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
       <p className="text-sm text-[rgb(var(--muted-foreground))]">Run a local timed past contest, then upsolve the remaining problems. Sessions stay in this browser. Review and journal entries follow your training sync settings.</p></div>
     {error && <div role="alert"><p>{error}</p><button className={button} type="button" onClick={reload}>Retry storage</button></div>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    {!active && !setup && <button className={button} type="button" disabled={!!error || store.sessions.length >= 30} onClick={() => { setSetup(true); setNotice(''); }}>Set up timed practice</button>}
+    {!active && !setup && <button className={button} type="button" disabled={!!error || store.sessions.length >= 30} onClick={() => { onRequestProblems?.(); setSetup(true); setNotice(''); }}>Set up timed practice</button>}
     {!active && store.sessions.length >= 30 && <p>Remove a finished session to make room for another.</p>}
     {setup && <div className="space-y-3 rounded-xl border border-[rgb(var(--card-border))] p-4">
       <h4 className="font-semibold">Set up a past contest</h4>
@@ -175,7 +176,9 @@ export function ContestPreparation({ accountId, handle, problems, problemsLoadin
       {contests.isPending || problemsLoading ? <p role="status">Loading contests and problems…</p> : null}
       {(contests.isError || problemsFailed) && <div role="alert">Contest problems could not be loaded.{' '}
         {contests.isError && <button className={button} type="button" onClick={() => void contests.refetch()}>Retry contests</button>}
-        {problemsFailed && <span>Use Retry problems above.</span>}</div>}
+        {problemsFailed && (onRetryProblems
+          ? <button className={button} type="button" onClick={onRetryProblems}>Retry full problem bank</button>
+          : <span>Use Retry problems above.</span>)}</div>}
       {contests.data?.stale && <p role="status">The contest list may be out of date.{' '}
         <button className={button} type="button" onClick={() => void contests.refetch()}>Retry contests</button></p>}
       {!contests.isPending && !contests.isError && !problemsLoading && !problemsFailed && <>

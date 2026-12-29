@@ -173,8 +173,8 @@ The Practice client requests the selected topic and mastery rating interval.
 The same inclusive bounds drive local filtering and the API request. Advanced
 levels have no upper bound. A saved plan can request its own topic and level
 for continuation. Review follow-ups request the complete selected topic
-separately when review cards exist. The full bank remains available for tools
-and as a fallback. These extra requests can offset the initial savings for
+separately when review cards exist. The full bank remains available on demand for contest setup and goal
+availability, and as a fallback. These extra requests can offset the initial savings for
 learners who use reviews or open tools. Tool components load on opening the
 tools section, including when following a direct link.
 
