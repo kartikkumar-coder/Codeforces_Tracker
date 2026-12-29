@@ -200,6 +200,31 @@ function renderApp() {
   return render(<App />);
 }
 
+describe('saved profile restoration', () => {
+  it('keeps the requested workspace open while the saved profile is pending', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    let finish!: (user: CFUser) => void;
+    vi.mocked(cfApi.getUserInfo).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderApp();
+    expect(screen.queryByTestId('search-page')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading statistics');
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect(window.location.pathname).toBe('/overview');
+    await act(async () => finish(TEST_USER));
+    expect(await screen.findByTestId('overview-page')).toHaveAttribute('data-handle', 'tourist');
+  });
+
+  it('returns to search after a saved profile fails to load', async () => {
+    window.history.replaceState({}, '', '/overview');
+    restoreSavedHandle();
+    vi.mocked(cfApi.getUserInfo).mockRejectedValueOnce(new Error('Profile unavailable'));
+    renderApp();
+    expect(await screen.findByTestId('search-page')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+  });
+});
+
 function ShortcutProbe({ shortcut, action }: { shortcut: string; action: () => void }) {
   useShortcut({
     key: shortcut,

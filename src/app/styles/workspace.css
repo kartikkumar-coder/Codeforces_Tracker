@@ -179,6 +179,11 @@ body { font-family: var(--font-sans); }
   margin: 0 auto;
   padding: clamp(22px, 3vw, 46px) clamp(16px, 3vw, 48px) 64px;
 }
+/* Keep the footer below the viewport while a workspace route is loading. */
+.workspace-content--inside {
+  min-height: calc(100vh - 73px);
+  min-height: calc(100svh - 73px);
+}
 .workspace-page-heading { margin-bottom: 26px; }
 .workspace-page-heading p { margin-top: 7px; font-size: 15px; line-height: 1.6; }
 .surface-card, .rank-progress-panel {
@@ -323,6 +328,10 @@ body { font-family: var(--font-sans); }
   .workspace-sidebar, .workspace-collapse-button { display: none; }
 }
 @media (max-width: 639px) {
+  .workspace-content--inside {
+    min-height: calc(100vh - 63px);
+    min-height: calc(100svh - 63px);
+  }
   .workspace-topbar-inner { min-height: 62px; gap: 8px; }
   .workspace-topbar-actions, .workspace-breadcrumb { gap: 7px; }
   .workspace-breadcrumb-root, .workspace-breadcrumb-separator, .workspace-search kbd { display: none; }

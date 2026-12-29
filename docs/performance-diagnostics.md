@@ -41,3 +41,62 @@ The bucket boundaries are in [the service](../backend/services/performance.py).
 Compare like routes, devices and observation windows. Use controlled lab runs
 for cold/warm route timing and task-level measurements. Field estimates alone
 do not establish a performance change.
+
+## Controlled route benchmark
+
+Build the client, then run `python -m scripts.benchmark_route_performance` from
+the repository root. The script requires Playwright and Chromium. Set
+`CHROME_PATH` or pass `--chrome` to select an installed executable. Use
+`--repetitions 3` or more for repeated measurements. The script serves the
+build on loopback and supplies synthetic profiles, 100 rating changes,
+1,000 submissions, a 3,000-problem catalog and a sample statement. It blocks
+unexpected external requests and all non-GET requests. The Python runtime
+module is mocked. No account is used or modified.
+
+The desktop condition uses a 1× CPU rate, 1,280-pixel viewport and simulated
+20 ms latency with 10 MB/s download throughput. Slow mobile uses a 4× CPU rate,
+390-pixel viewport, 150 ms latency and 200 KB/s throughput. Each journey uses
+a fresh browser context with reduced motion and no HTTP cache. The local
+server gzip-compresses text assets and API responses. Browser routing and
+automation introduce overhead, and these settings do not emulate a particular
+phone or production network.
+
+Readiness is measured from navigation to the visible task control, including
+automation overhead. Each checkpoint observes another 250 ms for paint and
+event entries. Resource totals and asset lists are cumulative at that point.
+`newAssets` shows additions since the previous checkpoint. The opaque runtime
+frame does not expose its resource timings to the parent, so the script counts
+mock requests separately. It cannot measure real runtime downloads or execution.
+Observed LCP and CLS cover the checkpoint window only. The longest observed
+Event Timing duration is an interaction proxy and is omitted when unavailable.
+It is not a field INP measurement. Browser support can also limit attribution.
+
+### December 2026 lab results
+
+Three cold trials per route and condition were run before and after reserving
+workspace space and keeping saved-profile restoration in the requested view.
+The table shows median readiness in milliseconds and observed CLS after the
+fix. With three trials the nearest-rank p95 is the slowest trial.
+
+| Route checkpoint | Desktop ms / CLS | Slow mobile ms / CLS |
+| --- | --- | --- |
+| Search control | 508 / 0.0124 | 2,160 / 0.0014 |
+| Practice plan ready | 652 / 0.0138 | 3,461 / 0.0167 |
+| Rating chart visible | 1,086 / 0.0490 | 4,209 / 0.0836 |
+| Solve statement visible | 602 / 0.0020 | 3,658 / 0.0014 |
+| Solve editor visible | 868 / 0.0020 | 3,931 / 0.0014 |
+| Mock Python result | 1,319 / 0.0073 | 4,949 / 0.0015 |
+
+Before the fix, chart CLS was 1.0657 on desktop and 0.2872 on slow mobile.
+The saved-profile search view and footer movement contributed to the shifts.
+Afterward, some shifts remained as content and controls appeared. Short
+workspace pages now keep the footer below the viewport, which requires
+scrolling to reach it. Timing differences across these small samples do not
+establish a speed improvement.
+
+The desktop last-trial static responses totaled about 396 KiB for Search,
+514 KiB for the chart journey and 590 KiB for the editor journey. These totals
+include shared assets and fonts. The chart and editor chunks appear in the
+reported asset lists. The mocked runtime adds a local build asset during the
+run and a stubbed external module request. Measure real runtime downloads
+separately in an authorized browser session before making runtime size claims.
