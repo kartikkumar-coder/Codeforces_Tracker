@@ -7,7 +7,9 @@ import anyio
 import pytest
 
 from backend.services.operational_metrics import workflow_event
-from backend.services.workflow_watchdog import WorkflowFetchError, check_workflows, workflow_outcome, workflow_url
+from backend.services.workflow_watchdog import (
+    WorkflowFetchError, check_workflows, workflow_http_failure, workflow_outcome, workflow_request_options, workflow_url,
+)
 from scripts.check_operational_alerts import evaluate, payloads
 
 NOW = datetime(2026, 12, 29, 12, tzinfo=timezone.utc).timestamp()
@@ -96,3 +98,16 @@ def test_failure_categories_are_bounded_and_reported(caplog: pytest.LogCaptureFi
     with pytest.raises(ValueError):
         evaluate([[{"event": "workflow_watchdog", "workflow": "operational",
                     "outcome": "unavailable", "reason": "private error"}], []])
+
+
+def test_worker_request_rejects_redirects_and_classifies_http_errors() -> None:
+    signal = object()
+    options = workflow_request_options(signal)
+    assert options["redirect"] == "manual"
+    assert options["signal"] is signal
+    assert options["method"] == "GET"
+    assert workflow_http_failure(200) is None
+    assert workflow_http_failure(302) == "http_error"
+    assert workflow_http_failure(403) == "http_403"
+    assert workflow_http_failure(429) == "http_429"
+    assert workflow_http_failure(500) == "http_error"

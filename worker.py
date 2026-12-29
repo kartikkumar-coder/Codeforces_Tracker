@@ -60,7 +60,9 @@ from backend.services.pacing import PacerQuotaExhausted  # noqa: E402
 from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
-from backend.services.workflow_watchdog import WorkflowFetchError, check_workflows  # noqa: E402
+from backend.services.workflow_watchdog import (  # noqa: E402
+    WorkflowFetchError, check_workflows, workflow_http_failure, workflow_request_options,
+)
 from main import app  # noqa: E402
 
 
@@ -72,17 +74,12 @@ def _now_seconds() -> float:
 async def _fetch_public_workflow_json(url: str) -> object:
     """Read a fixed public GitHub endpoint with a short timeout and no credentials."""
     signal = AbortSignal.timeout(5000)
-    options: dict[str, object] = {
-        "method": "GET",
-        "headers": {"Accept": "application/vnd.github+json", "User-Agent": "cf-tracker-schedule-watchdog"},
-        "redirect": "error",
-        "signal": signal,
-    }
+    options = workflow_request_options(signal)
     try:
         response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
         status = int(response.status)
-        if not 200 <= status < 300:
-            reason = {403: "http_403", 429: "http_429"}.get(status, "http_error")
+        reason = workflow_http_failure(status)
+        if reason is not None:
             raise WorkflowFetchError(reason)
         body = await response.text()
     except WorkflowFetchError:
