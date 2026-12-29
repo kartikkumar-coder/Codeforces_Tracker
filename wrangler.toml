@@ -16,6 +16,15 @@ run_worker_first = ["/api", "/api/*", "/solve/*"]
 [triggers]
 crons = ["*/15 * * * *"]
 
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = false
+persist = true
+
 [vars]
 NOTIFICATION_PUBLIC_URL = "https://cf-tracker.spike-python.workers.dev"
 
