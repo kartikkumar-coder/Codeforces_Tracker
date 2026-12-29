@@ -211,6 +211,10 @@ async def test_scheduled_events_deduplicate_and_respect_preferences(
         "contest_reminder", "rating_change", "streak_reminder", "weekly_summary", "new_features",
     }
     assert len(inbox) == 5
+    summary = next(item for item in inbox if item["kind"] == "weekly_summary")
+    assert summary["href"] == "/practice"
+    assert summary["body"] == ("1 submission and 1 distinct accepted problem "
+                               "in the last 7 days (up to 1,000 recent submissions).")
     await job._generate("b", NotificationPreferences(handle="tourist", contest_reminder=False,
         rating_change=False, streak_reminder=False), now)
     assert await notifications.inbox("b") == []

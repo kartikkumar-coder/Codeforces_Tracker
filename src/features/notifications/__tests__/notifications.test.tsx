@@ -43,6 +43,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('previews the weekly summary without enabling or sending notifications', async () => {
+  mount(<NotificationSettings suggestedHandle="tourist" />);
+  const preview = await screen.findByText('Preview weekly summary');
+  fireEvent.click(preview);
+  expect(screen.getByText(/Example only/)).toBeVisible();
+  expect(screen.getByText(/8 submissions and 3 distinct accepted problems/)).toBeVisible();
+  expect(screen.getByRole('link', { name: /Open Practice/ })).toHaveAttribute('href', '/practice');
+  expect(screen.getByRole('switch', { name: /Weekly summary/ })).not.toBeChecked();
+  expect(api.saveNotificationSettings).not.toHaveBeenCalled();
+  expect(api.testNotification).not.toHaveBeenCalled();
+});
+
 describe('notification settings and inbox', () => {
   it('saves the selected handle, alert choices and time', async () => {
     mount(<NotificationSettings suggestedHandle="tourist" />);

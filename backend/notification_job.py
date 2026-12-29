@@ -78,12 +78,14 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
     if weekly_due:
         recent = [s for s in submissions if now - 7 * 86400 <= s.creationTimeSeconds <= now]
         solved = {(s.contestId, str(s.problem.get("index", ""))) for s in recent if s.verdict == "OK"}
+        submission_label = "submission" if len(recent) == 1 else "submissions"
+        problem_label = "problem" if len(solved) == 1 else "problems"
         await service.create_activity_event(
             user_id, weekly_key, "weekly_summary",
             "Your weekly activity summary",
-            f"{len(recent)} submissions and {len(solved)} distinct accepted problems "
+            f"{len(recent)} {submission_label} and {len(solved)} distinct accepted {problem_label} "
             "in the last 7 days (up to 1,000 recent submissions).",
-            "/overview", prefs, email=prefs.weekly_email,
+            "/practice", prefs, email=prefs.weekly_email,
         )
 
 
