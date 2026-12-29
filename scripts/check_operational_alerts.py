@@ -12,10 +12,11 @@ from collections import Counter
 from typing import Any
 
 EVENTS = {"upstream_cache", "upstream_queue", "notification_job",
-          "retention_notifications", "retention_support"}
+          "retention_notifications", "retention_support", "workflow_watchdog"}
 OUTCOMES = {"upstream_cache": {"hit", "miss", "stale", "error"},
             "upstream_queue": {"complete", "error", "overloaded", "expired"},
-            "notification_job": {"complete", "error"}}
+            "notification_job": {"complete", "error"},
+            "workflow_watchdog": {"fresh", "overdue", "unavailable"}}
 WINDOW_MS = 30 * 60 * 1000
 INGESTION_DELAY_MS = 5 * 60 * 1000
 LIMIT = 2000
@@ -44,7 +45,7 @@ def query_window(start: int, end: int, account: str, token: str) -> list[dict[st
         "timeframe": {"from": start, "to": end},
         "parameters": {
             "filters": [{"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": "cf-tracker"}],
-            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support",
+            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support|workflow_watchdog",
                        "isRegex": True},
         },
     }
@@ -91,7 +92,12 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
             outcome = event.get("outcome")
             if name in OUTCOMES and (not isinstance(outcome, str) or outcome not in OUTCOMES[name]):
                 raise ValueError("Operational event has an invalid outcome")
-            if name in OUTCOMES and isinstance(outcome, str):
+            if name == "workflow_watchdog":
+                workflow = event.get("workflow")
+                if not isinstance(workflow, str) or workflow not in {"operational", "availability"}:
+                    raise ValueError("Operational event has an invalid workflow")
+                counts[f"{name}:{workflow}:{outcome}"] += 1
+            elif name in OUTCOMES and isinstance(outcome, str):
                 counts[f"{name}:{outcome}"] += 1
             if name == "upstream_queue":
                 elapsed = event.get("elapsed_ms")
@@ -118,6 +124,9 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
     if any(not all(s["retentionSamples"].get(name, 0) for name in
                    ("retention_notifications", "retention_support")) for s in summaries):
         alerts.append("retention telemetry missing")
+    for workflow in ("operational", "availability"):
+        if any(not s["counts"].get(f"workflow_watchdog:{workflow}:fresh", 0) for s in summaries):
+            alerts.append(f"{workflow} workflow schedule not confirmed fresh")
     if all(s["cacheSamples"] >= 10 and s["cacheBadFraction"] >= .2 for s in summaries):
         alerts.append("sustained stale or failed cache responses")
     if all(s["queueSamples"] >= 5 and (s["queueP95Ms"] >= 10000 or

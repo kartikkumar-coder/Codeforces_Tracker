@@ -39,3 +39,12 @@ def retention_event(kind: str, removed: int, oldest_eligible_seconds: int | None
         "removed": max(0, min(500, int(removed))),
         "oldest_eligible_seconds": None if oldest_eligible_seconds is None else max(0, min(315_360_000, int(oldest_eligible_seconds))),
     }, separators=(",", ":")))
+
+
+def workflow_event(workflow: str, outcome: str) -> None:
+    """Report a public workflow check without run details or credentials."""
+    if workflow not in {"operational", "availability"} or outcome not in {"fresh", "overdue", "unavailable"}:
+        raise ValueError("Unknown workflow check")
+    logger.info(json.dumps({
+        "event": "workflow_watchdog", "workflow": workflow, "outcome": outcome,
+    }, separators=(",", ":")))

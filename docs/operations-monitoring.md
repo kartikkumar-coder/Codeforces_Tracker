@@ -110,3 +110,26 @@ redaction on. Application messages are reduced to logger names and severity
 except for the bounded operational events. Platform metadata and logs from
 other runtime components may still contain request context. Review Cloudflare
 retention, access, cost and URL handling before relying on production logs.
+
+
+## Independent schedule watchdog
+
+The Worker cron checks the public GitHub Actions schedule history for the
+operational monitoring and public availability workflows every 15 minutes.
+It makes two unauthenticated GET requests to fixed GitHub API endpoints.
+No account information, credentials or run details are logged. Each check emits
+only the workflow name and a fresh, overdue or unavailable outcome.
+
+The initial freshness limits are three hours for operational monitoring and
+18 hours for public availability. A scheduled run that started and failed still
+proves scheduling liveness. Its job result must be checked in GitHub Actions.
+Manual runs do not count. API failures, rate limits and malformed responses
+produce unavailable results. The operational monitor requires a fresh check for
+each workflow in both 30-minute windows. Allow two complete windows plus the
+five-minute ingestion delay after deployment before evaluating the new signal.
+
+The watchdog can reveal missed GitHub schedules in Worker logs even when GitHub
+does not run the monitor. It cannot page an operator by itself. Configure and
+verify Cloudflare alert routing and review GitHub API rate limits and Worker
+usage before relying on it. A failed Worker cron or unavailable log delivery
+also prevents this signal. Check scheduled invocation health independently.
