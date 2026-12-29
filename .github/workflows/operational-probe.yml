@@ -37,4 +37,12 @@ jobs:
               events = result.get("events", [])
               print("term", term, "count", result.get("count"), "returned", len(events),
                     "message matches", sum(term in str(e.get("$metadata", {}).get("message", "")) for e in events))
+              for event in events[:2]:
+                  candidates = [event, event.get("message"), event.get("event"),
+                                event.get("$metadata", {}).get("message")]
+                  for index, candidate in enumerate(candidates):
+                      print("candidate", index, "type", type(candidate).__name__,
+                            "term present", term in str(candidate),
+                            "known fields", sorted(set(candidate) & {"event","outcome","elapsed_ms","depth","removed","oldest_eligible_seconds"})
+                            if isinstance(candidate, dict) else [])
           PY
