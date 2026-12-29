@@ -80,7 +80,7 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
     """Require two windows for degradation and report missing heartbeats separately."""
     if len(windows) != 2:
         raise ValueError("Two consecutive windows are required")
-    summaries = []
+    summaries: list[dict[str, Any]] = []
     for events in windows:
         counts: Counter[str] = Counter()
         queue_times = []

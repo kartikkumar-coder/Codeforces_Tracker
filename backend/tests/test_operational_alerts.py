@@ -1,5 +1,6 @@
 """The operational monitor handles provider envelopes and missing data safely."""
 import json
+from typing import Any
 
 import pytest
 
@@ -14,7 +15,7 @@ def test_payloads_extract_only_known_events_from_nested_provider_records() -> No
 
 
 def test_alerts_require_sustained_degradation_and_report_missing_heartbeats() -> None:
-    heartbeat = [{"event": "notification_job", "outcome": "complete"},
+    heartbeat: list[dict[str, Any]] = [{"event": "notification_job", "outcome": "complete"},
                  {"event": "retention_notifications", "oldest_eligible_seconds": None},
                  {"event": "retention_support", "oldest_eligible_seconds": None}]
     bad = heartbeat + [{"event": "upstream_cache", "outcome": "stale"}] * 10
@@ -30,10 +31,12 @@ def test_alerts_require_sustained_degradation_and_report_missing_heartbeats() ->
 
 
 def test_queue_and_retention_alerts_and_invalid_outcomes() -> None:
-    events = ([{"event": "notification_job", "outcome": "complete"},
-               {"event": "retention_notifications", "oldest_eligible_seconds": None}]
-              + [{"event": "upstream_queue", "outcome": "complete", "elapsed_ms": 11000}] * 5
-              + [{"event": "retention_support", "oldest_eligible_seconds": 90000}])
+    events: list[dict[str, Any]] = [
+        {"event": "notification_job", "outcome": "complete"},
+        {"event": "retention_notifications", "oldest_eligible_seconds": None},
+        {"event": "retention_support", "oldest_eligible_seconds": 90000},
+    ]
+    events.extend({"event": "upstream_queue", "outcome": "complete", "elapsed_ms": 11000} for _ in range(5))
     alerts, _ = evaluate([events, events])
     assert alerts == ["sustained upstream queue degradation", "sustained retention backlog"]
     with pytest.raises(ValueError):
