@@ -64,7 +64,8 @@ def main():
     topic_paths = [path for path in paths if path.startswith('/topics/') and path != '/topics/']
     assert topic_paths, 'No topic pages'
     titles, descriptions = set(), set()
-    worked = {'prefix-sums': 'two-pointers', 'binary-search': 'sorting', 'graphs': 'data-structures'}
+    worked = {'implementation': 'brute-force', 'brute-force': 'sorting', 'sorting': 'binary-search',
+              'prefix-sums': 'two-pointers', 'binary-search': 'sorting', 'graphs': 'data-structures'}
     for path in ['/topics/', *topic_paths]:
         page = Page()
         html = (dist / path.strip('/') / 'index.html').read_text(encoding='utf8')

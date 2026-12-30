@@ -1,10 +1,20 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PublicTopicSite } from '@/features/public/topics/PublicTopicSite';
-import { publicTopic, topicPath, topicPracticePath } from '@/features/public/topics/publicTopics';
+import { beginnerTopics, publicTopic, topicMetadata, topicPath, topicPracticePath } from '@/features/public/topics/publicTopics';
 import { WORKED_QUESTIONS } from '@/features/public/topics/workedQuestions';
 
 describe('public worked questions', () => {
+  it('provides a question-led walkthrough for every featured beginner lesson', () => {
+    for (const topic of beginnerTopics()) {
+      const question = publicTopic(topic.id)?.workedQuestion;
+      expect(question?.steps.length).toBeGreaterThanOrEqual(3);
+      expect(question?.relatedTopicId).not.toBe(topic.id);
+      if (!question) throw new Error('Missing beginner walkthrough');
+      expect(topicMetadata({ kind: 'topic', id: topic.id }).description).toContain(question.question);
+    }
+  });
+
   it('links each original question to a real lesson and a relevant next topic', () => {
     render(<PublicTopicSite pathname="/topics/" />);
     const section = screen.getByRole('region', { name: 'Questions with worked answers' });
@@ -59,5 +69,22 @@ describe('public worked questions', () => {
     }
     expect([...distance.entries()]).toEqual([[1, 0], [2, 1], [3, 1], [4, 2]]);
     expect(distance.has(5)).toBe(false);
+  });
+
+  it('checks the beginner examples and their edge cases independently', () => {
+    const changes = (values: number[]) => values.slice(1).filter((value, i) => value !== values[i]).length;
+    expect(changes([3, 3, 1, 4, 4, 2])).toBe(3);
+    expect(changes([5, 2, 2, 5])).toBe(2);
+    expect(changes([])).toBe(0);
+    expect(changes([1])).toBe(0);
+    const pairs = (values: number[], target: number) => values.flatMap((a, i) =>
+      values.flatMap((b, j) => j > i && a + b === target ? [[i, j]] : []));
+    expect(pairs([4, 1, 6, 3], 7)).toEqual([[0, 3], [1, 2]]);
+    expect(pairs([2, 2], 4)).toEqual([[0, 1]]);
+    expect(pairs([2], 4)).toEqual([]);
+    const differences = (values: number[]) => values.slice().sort((a, b) => a - b)
+      .map((value, i, sorted) => i ? value - sorted[i - 1] : Infinity).slice(1);
+    expect(differences([9, 2, 6, 3])).toEqual([1, 3, 3]);
+    expect(Math.min(...differences([8, 8, 1]))).toBe(0);
   });
 });

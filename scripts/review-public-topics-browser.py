@@ -116,7 +116,7 @@ def main():
                 assert not api_calls, api_calls
                 page.get_by_role('link', name='All topics').first.click()
                 expect(page.get_by_role('heading', name='Competitive programming topics')).to_be_visible()
-                for topic in ('prefix-sums', 'binary-search', 'graphs'):
+                for topic in ('implementation', 'brute-force', 'sorting', 'prefix-sums', 'binary-search', 'graphs'):
                     page.locator(f'a[href="/topics/{topic}/#worked-question"]').click()
                     worked = page.locator('#worked-question')
                     expect(worked.get_by_role('heading')).to_be_visible()
