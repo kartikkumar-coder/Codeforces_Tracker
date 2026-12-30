@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { databaseId, encryptReport, readUsage, usageWindow } from './read-cloudflare-usage.mjs';
+import { dailyWorkerErrors, databaseId, encryptReport, readUsage, usageWindow } from './read-cloudflare-usage.mjs';
 import { decryptReport } from './request-cloudflare-usage.mjs';
 import { readOutcomeDiagnostics, routeCategory, summarizeOutcomes } from './cloudflare-outcome-diagnostics.mjs';
 
@@ -30,7 +30,10 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
     byStatus: [{ status: 'exception', requests: 7, errors: 1 }] });
   assert.deepEqual(result.d1, { status: 'observed', rowsRead: 20, rowsWritten: 3 });
   assert.deepEqual(result.diagnostics, { status: 'http_403' });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 10);
+  assert.equal(result.daily.length, 7);
+  assert.deepEqual(result.daily[0], { date: result.window.start.slice(0, 10), status: 'observed', errors: 1,
+    byStatus: [{ status: 'exception', requests: 7, errors: 1 }] });
   assert.ok(calls.every(([url, , options]) => url.startsWith('https://api.cloudflare.com/client/v4/') && options.redirect === 'error'));
   assert.equal(calls[0][1].variables.script, 'cf-tracker');
   assert.equal(calls[1][1].variables.database, database);
@@ -43,6 +46,20 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
   assert.equal(invalid.worker.status, 'invalid_data');
   assert.equal(invalid.d1.status, 'no_data');
   await assert.rejects(readUsage({ account: '', database, token: 'fixture', fetcher }));
+});
+
+test('daily metrics preserve unavailable days and use nonoverlapping UTC windows', async () => {
+  const windows = [];
+  const days = await dailyWorkerErrors({ account, token: 'fixture', start: '2026-12-23T00:00:00Z',
+    fetcher: async (_, options) => {
+      windows.push(JSON.parse(options.body).variables);
+      return { ok: false, status: 403 };
+    } });
+  assert.equal(days.length, 7);
+  assert.ok(days.every(day => day.status === 'http_403'));
+  assert.equal(windows[0].end, '2026-12-23T23:59:59.999Z');
+  assert.equal(windows[1].start, '2026-12-24T00:00:00.000Z');
+  assert.equal(windows[6].end, '2026-12-29T23:59:59.999Z');
 });
 
 test('outcome diagnostics retain only fixed categories and scoped requests', async () => {
