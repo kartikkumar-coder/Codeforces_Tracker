@@ -8,7 +8,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.services.workflow_watchdog import check_heartbeats, read_heartbeat_status, workflow_outcome
+from backend.services.workflow_schema import WORKFLOW_SCHEMA
+from backend.services.workflow_watchdog import (
+    INCIDENT_RETENTION_SECONDS, check_heartbeats, read_heartbeat_status, read_workflow_incidents,
+    record_workflow_incidents, workflow_outcome,
+)
 from backend.storage import Database, D1Database, SqliteDatabase
 from backend.tests.d1_fakes import FakeD1Binding, migrated_connection
 from scripts.check_operational_alerts import evaluate
@@ -16,9 +20,6 @@ from scripts.record_workflow_heartbeat import (
     FRESH_OPERATIONAL_SQL, HEARTBEAT_SQL, MAX_OPERATIONAL_AGE_SECONDS, NoRedirect,
     ScheduleNotFresh, check, database_id, record, verify_operational,
 )
-
-MIGRATION = Path("migrations/0023_workflow_heartbeats.sql")
-
 
 @pytest.mark.parametrize(("stamp", "expected"), [
     (None, "overdue"), (100, "fresh"), (99, "overdue"), (501, "unavailable"),
@@ -38,7 +39,7 @@ async def test_heartbeat_storage_and_expiry(backend: str, tmp_path: Path, caplog
     else:
         connection = None
         database = SqliteDatabase(str(tmp_path / "heartbeat.db"))
-        await database.execute(MIGRATION.read_text(encoding="utf-8"))
+        await database.init_schema(WORKFLOW_SCHEMA)
     try:
         now = int(time.time())
         await database.execute(HEARTBEAT_SQL, ("operational",))
@@ -73,6 +74,43 @@ async def test_storage_failure_is_bounded(tmp_path: Path, caplog: pytest.LogCapt
     assert len(events) == 2
     assert all(e["outcome"] == "unavailable" and e["reason"] == "storage_error" for e in events)
     assert "no such table" not in caplog.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("backend", ["sqlite", "d1"])
+async def test_incident_transitions_ignore_replays_and_bound_retention(backend: str, tmp_path: Path) -> None:
+    connection = migrated_connection() if backend == "d1" else None
+    database: Database = D1Database(FakeD1Binding(connection)) if connection else SqliteDatabase(str(tmp_path / "incidents.db"))
+    if not connection:
+        await database.init_schema(WORKFLOW_SCHEMA)
+
+    async def observe(at: int, outcome: str) -> None:
+        await record_workflow_incidents(database, [{"workflow": "operational", "outcome": outcome}], at)
+
+    try:
+        await observe(100, "fresh")
+        await observe(200, "overdue")
+        await observe(200, "fresh")  # Same observation time cannot rewrite the first result.
+        await observe(150, "fresh")  # Delayed reads cannot close a newer incident.
+        assert await read_workflow_incidents(database) == [
+            {"workflow": "operational", "startedAt": 200, "initialOutcome": "overdue", "recoveredAt": None},
+        ]
+        await observe(300, "fresh")
+        await observe(250, "overdue")  # Delayed failures cannot reopen a recovered incident.
+        await observe(400, "unavailable")
+        assert await read_workflow_incidents(database) == [
+            {"workflow": "operational", "startedAt": 400, "initialOutcome": "unavailable", "recoveredAt": None},
+            {"workflow": "operational", "startedAt": 200, "initialOutcome": "overdue", "recoveredAt": 300},
+        ]
+        await observe(INCIDENT_RETENTION_SECONDS + 301, "unavailable")
+        assert await read_workflow_incidents(database) == [
+            {"workflow": "operational", "startedAt": 400, "initialOutcome": "unavailable", "recoveredAt": None},
+        ]
+        with pytest.raises(ValueError, match="Unknown workflow"):
+            await record_workflow_incidents(database, [{"workflow": "other", "outcome": "fresh"}], 500)
+    finally:
+        if connection:
+            connection.close()
 
 
 def test_record_uses_fixed_bound_query_and_redacts_failures() -> None:

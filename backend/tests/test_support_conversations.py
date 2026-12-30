@@ -15,6 +15,8 @@ import pytest
 from backend.services import account_deletion, support_conversations as support
 from backend.services.auth import ACCOUNT_SCHEMA_STATEMENTS, AuthService
 from backend.services.support_schema import SUPPORT_SCHEMA
+from backend.services.workflow_schema import WORKFLOW_SCHEMA
+from backend.services.workflow_watchdog import check_heartbeats
 from backend.storage import Database, SqliteDatabase
 from d1_fakes import MIGRATIONS_DIR, d1_environment, migrated_connection
 from friend_api_fakes import FriendEnv, signed_in_client
@@ -305,6 +307,9 @@ def test_routes_bind_account_origin_validate_and_hide_admin(
         async def promote() -> None:
             await friend_env.auth.database.execute("UPDATE users SET is_admin=1 WHERE id=?", (ids[2],))
             await friend_env.auth.database.execute(Path("migrations/0023_workflow_heartbeats.sql").read_text(encoding="utf-8"))
+            await friend_env.auth.database.init_schema(WORKFLOW_SCHEMA)
+            await friend_env.auth.database.execute("INSERT INTO workflow_heartbeats VALUES (?,?)", ("operational", 1_800_000_000))
+            await check_heartbeats(friend_env.auth.database, 1_800_000_000)
         anyio.run(promote)
         for client, account_id in zip((owner, other, admin), ids, strict=True):
             client.headers.update({"X-Support-Account": account_id, "Origin": "http://testserver"})
@@ -324,11 +329,14 @@ def test_routes_bind_account_origin_validate_and_hide_admin(
         status_path = "/api/support/admin/workflow-status"
         assert owner.get(status_path).status_code == 404
         assert admin.get(status_path, headers={"X-Support-Account": ids[0]}).status_code == 412
+        monkeypatch.setattr(support_routes, "now_seconds", lambda: 1_800_000_000)
         status = admin.get(status_path)
         assert status.status_code == 200 and status.headers["cache-control"] == "no-store"
         assert [(row["workflow"], row["outcome"]) for row in status.json()["workflows"]] == [
-            ("operational", "overdue"), ("availability", "overdue"),
+            ("operational", "fresh"), ("availability", "overdue"),
         ]
+        assert status.json()["incidents"] == [{"workflow": "availability", "startedAt": 1_800_000_000,
+                                               "initialOutcome": "overdue", "recoveredAt": None}]
         admin_path = "/api/support/admin/conversations"
         assert admin.get(admin_path).json()["conversations"][0]["accountId"] == ids[0]
         assert len(admin.get(admin_path, params={"needs_reply": "true"}).json()["conversations"]) == 1

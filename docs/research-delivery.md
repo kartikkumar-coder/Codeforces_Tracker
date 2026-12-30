@@ -285,3 +285,26 @@ records. Oversized exports fail without a partial download. The
 [privacy inventory](data-privacy.md) describes the limits and separate provider
 and backup retention. Isolated SQLite and D1 tests cover ownership, session
 changes and limits, and UI tests cover account switching during download.
+
+### Commercial rights and schedule incidents
+
+Paid report and calendar exports now give topic-level review guidance without
+direct Codeforces problem references. Live checkout requires a separate owner
+review attestation. The [commercial guide](commercial-validation.md) records
+the remaining rights and provider checks. The attestation does not verify them.
+
+The schedule watchdog records bounded incident transitions in D1 and the admin
+view shows detection and recovery times. Delayed observations cannot close or
+reopen a newer incident. The admin status uses the Worker-safe clock. History
+cannot capture a failed cron or unavailable storage, and it does not deliver
+alerts. Independent alert routing and scheduled execution remain unverified.
+
+Local validation passed 1,039 frontend and 628 backend tests with one backend
+skip. Ruff, mypy, type checking, architecture and build passed. Support browser
+fixtures passed at 1280 and 390 pixels with keyboard and reduced motion, and
+eight automated accessibility checks reported no violations. A synthetic local
+D1 export and restore matched the workflow history and migration records.
+Oxlint retained the same ten warnings in unchanged files. The initial static
+closure was 562,007 bytes and 172,141 bytes gzipped. The Vite timing notice also
+appeared on the previous revision. These checks do not establish field latency,
+manual accessibility conformance or reliable external alert delivery.

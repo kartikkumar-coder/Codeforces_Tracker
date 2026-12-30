@@ -31,14 +31,18 @@ afterEach(() => {
 describe('support conversations', () => {
   it('shows scheduled workflow status only in the admin view and retries failures', async () => {
     const status = vi.spyOn(supportApi, 'workflowStatus').mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce([{ workflow: 'operational', outcome: 'overdue', scheduledAt: null, maxAgeSeconds: 10800 }]);
+      .mockResolvedValueOnce({ workflows: [{ workflow: 'operational', outcome: 'overdue', scheduledAt: null, maxAgeSeconds: 10800 }],
+        incidents: [{ workflow: 'operational', initialOutcome: 'overdue', startedAt: 1700000000, recoveredAt: null },
+          { workflow: 'availability', initialOutcome: 'unavailable', startedAt: 1690000000, recoveredAt: 1690000100 }] });
     const view = render(<SupportConversations />);
     expect(status).not.toHaveBeenCalled();
     act(() => useAccountStore.setState({ account: account('a', true) }));
     fireEvent.click(screen.getByRole('button', { name: 'Admin queue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Workflow status is unavailable');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow status' }));
-    expect(await screen.findByText(/Operational monitoring · overdue/)).toBeInTheDocument();
+    expect(await screen.findByText(/Operational monitoring · overdue · No valid timestamp/)).toBeInTheDocument();
+    expect(screen.getByText(/Operational monitoring · overdue · detected .* ongoing/)).toBeInTheDocument();
+    expect(screen.getByText(/Public availability · unavailable · detected .* recovered/)).toBeInTheDocument();
     act(() => useAccountStore.setState({ account: account('b'), status: 'authenticated' }));
     expect(screen.queryByRole('heading', { name: 'Scheduled workflow status' })).not.toBeInTheDocument();
     view.unmount();

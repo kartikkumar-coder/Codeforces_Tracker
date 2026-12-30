@@ -22,6 +22,16 @@ export interface WorkflowStatus {
   scheduledAt: number | null;
   maxAgeSeconds: number;
 }
+export interface WorkflowIncident {
+  workflow: WorkflowStatus['workflow'];
+  startedAt: number;
+  initialOutcome: 'overdue' | 'unavailable';
+  recoveredAt: number | null;
+}
+export interface WorkflowStatusResponse {
+  workflows: WorkflowStatus[];
+  incidents: WorkflowIncident[];
+}
 
 const base = (admin: boolean) => admin ? '/support/admin/conversations' : '/support/conversations';
 const options = (account: string, signal: AbortSignal) => ({ headers: { 'X-Support-Account': account }, signal });
@@ -29,7 +39,8 @@ const item = (admin: boolean, id: string) => base(admin) + '/' + encodeURICompon
 
 export const supportApi = {
   async workflowStatus(account: string, signal: AbortSignal) {
-    return (await cfApi.client.get<{ workflows: WorkflowStatus[] }>('/support/admin/workflow-status', options(account, signal))).data.workflows;
+    const { data } = await cfApi.client.get<WorkflowStatusResponse>('/support/admin/workflow-status', options(account, signal));
+    return { workflows: data.workflows, incidents: data.incidents ?? [] };
   },
   async list(account: string, admin: boolean, signal: AbortSignal, offset = 0, needsReply?: boolean) {
     const params = admin ? { ...(offset > 0 ? { offset } : {}), ...(needsReply !== undefined ? { needs_reply: needsReply } : {}) } : {};

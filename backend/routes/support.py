@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import sys
-import time
 from typing import Literal, TypeVar
 from uuid import UUID
 
@@ -14,7 +13,8 @@ from backend.middleware import require_admin, require_user
 from backend.services.support_contact import public_support_email
 from backend.services.auth import auth_service
 from backend.services.support_conversations import SupportError, support_service
-from backend.services.workflow_watchdog import read_heartbeat_status
+from backend.services.notifications import now_seconds
+from backend.services.workflow_watchdog import read_heartbeat_status, read_workflow_incidents
 
 router = APIRouter(prefix="/support", tags=["support"])
 PRIVATE = {"Cache-Control": "no-store", "Vary": "Cookie"}
@@ -188,10 +188,11 @@ async def admin_workflow_status(request: Request, response: Response) -> dict:
     await _actor(request, True)
     response.headers.update(PRIVATE)
     try:
-        workflows = await read_heartbeat_status(auth_service.database, time.time())
+        workflows = await read_heartbeat_status(auth_service.database, now_seconds())
+        incidents = await read_workflow_incidents(auth_service.database)
     except Exception:
         raise HTTPException(503, "Workflow status is unavailable. Try again later.", headers=PRIVATE) from None
-    return {"workflows": workflows}
+    return {"workflows": workflows, "incidents": incidents}
 
 
 @router.get("/admin/conversations")
