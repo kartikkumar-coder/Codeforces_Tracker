@@ -295,6 +295,8 @@ def test_capacity_message_cap_and_admin_pagination(tmp_path: Path) -> None:
 def test_routes_bind_account_origin_validate_and_hide_admin(
     friend_env: FriendEnv, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from backend.routes import support as support_routes
+    monkeypatch.setattr(support_routes, "auth_service", friend_env.auth)
     monkeypatch.setattr(support, "auth_service", friend_env.auth)
     anyio.run(support.support_service.init_db)
     with signed_in_client() as owner, signed_in_client("other@example.com") as other, \
@@ -302,6 +304,7 @@ def test_routes_bind_account_origin_validate_and_hide_admin(
         ids = [client.get("/api/auth/me").json()["user"]["id"] for client in (owner, other, admin)]
         async def promote() -> None:
             await friend_env.auth.database.execute("UPDATE users SET is_admin=1 WHERE id=?", (ids[2],))
+            await friend_env.auth.database.execute(Path("migrations/0023_workflow_heartbeats.sql").read_text(encoding="utf-8"))
         anyio.run(promote)
         for client, account_id in zip((owner, other, admin), ids, strict=True):
             client.headers.update({"X-Support-Account": account_id, "Origin": "http://testserver"})
@@ -318,6 +321,14 @@ def test_routes_bind_account_origin_validate_and_hide_admin(
         assert "accountId" not in created.json()
         assert other.get(path + "/" + cid).status_code == 404
         assert owner.get("/api/support/admin/conversations").status_code == 404
+        status_path = "/api/support/admin/workflow-status"
+        assert owner.get(status_path).status_code == 404
+        assert admin.get(status_path, headers={"X-Support-Account": ids[0]}).status_code == 412
+        status = admin.get(status_path)
+        assert status.status_code == 200 and status.headers["cache-control"] == "no-store"
+        assert [(row["workflow"], row["outcome"]) for row in status.json()["workflows"]] == [
+            ("operational", "overdue"), ("availability", "overdue"),
+        ]
         admin_path = "/api/support/admin/conversations"
         assert admin.get(admin_path).json()["conversations"][0]["accountId"] == ids[0]
         assert len(admin.get(admin_path, params={"needs_reply": "true"}).json()["conversations"]) == 1

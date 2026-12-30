@@ -3,6 +3,7 @@ import { useAccountStore } from '@/shared/state/accountStore';
 import { getSessionSnapshot, isCurrentSession } from '@/shared/api/unauthorized';
 import { Button } from '@/shared/components/ui/Button';
 import { isSupportConflict, SUPPORT_CATEGORIES, supportApi, supportRejection, supportRequestId, type SupportCategory, type SupportDetail, type SupportSummary } from './supportApi';
+import { WorkflowStatusPanel } from './WorkflowStatusPanel';
 
 const categories: Record<SupportCategory, string> = { account: 'Account', practice: 'Practice', payment: 'Payment', other: 'Other' };
 const field = 'w-full rounded-lg border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] px-3 py-2 text-[rgb(var(--foreground))]';
@@ -31,6 +32,7 @@ function AccountSupport({ accountId, isAdmin }: { accountId: string; isAdmin: bo
       <Button type="button" variant={admin ? 'outline' : 'primary'} disabled={viewLocked} aria-pressed={!admin} onClick={() => setAdmin(false)}>My conversations</Button>
       <Button type="button" variant={admin ? 'primary' : 'outline'} disabled={viewLocked} aria-pressed={admin} onClick={() => setAdmin(true)}>Admin queue</Button>
     </div>}
+    {isAdmin && admin && <WorkflowStatusPanel accountId={accountId} />}
     <ConversationView key={String(admin)} accountId={accountId} admin={admin} onLockChange={setViewLocked} />
   </section>;
 }
