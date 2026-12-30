@@ -161,3 +161,18 @@ expectation through the reviewed deployment process before enabling checkout.
 - [Stripe Checkout sessions](https://docs.stripe.com/api/checkout/sessions)
 - [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature)
 - [Stripe disputes](https://docs.stripe.com/api/disputes/object)
+
+
+### Optional provider test-mode probe
+
+After arranging an authorized Stripe test environment, provide a test secret
+through the local `STRIPE_TEST_SECRET_KEY` environment variable and run
+`python -m scripts.stripe_sandbox_probe --execute-test` from the repository root.
+The command refuses live keys and creates a fictional account in a temporary
+SQLite database. It creates a Stripe test checkout, verifies reuse, expires it
+and checks that the local pending state clears without granting access. The
+checkout URL and secret are never printed. If creation succeeds but its
+response is lost, an unrecorded test session can remain until its automatic
+expiry. The probe does not complete a payment or verify hosted checkout,
+webhook delivery, refunds, disputes or the deployed Worker. Complete those
+checks in an isolated, authorized test environment before live activation.
