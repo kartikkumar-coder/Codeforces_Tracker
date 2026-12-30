@@ -125,6 +125,8 @@ export function TransferChallenge({ learningKey, topic }: { learningKey: string;
         onChange={event => changeLanguage(event.target.value as SolutionLanguage)}>
         {SOLUTION_LANGUAGES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select></label>
+      {language === 'java17' && <p className="text-xs">Java 17 runs with CheerpJ Community.{' '}
+        <a href="https://cheerpj.com" target="_blank" rel="noreferrer" className="underline">Built with CheerpJ</a>.</p>}
       <label className="block">Transfer code<textarea className="input-field mt-1 min-h-52 w-full font-mono text-sm" spellCheck={false}
         value={draft.source} disabled={!draft.readable} onChange={event => changeSource(event.target.value)} /></label>
       {!confirmDraft ? <button type="button" className={action} onClick={() => setConfirmDraft(true)}>Clear this language draft</button>
