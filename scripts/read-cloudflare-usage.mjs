@@ -78,7 +78,24 @@ export async function readUsage({ account, token, database, now = new Date(), fe
   const diagnostics = worker.status === 'observed' && worker.errors > 0
     ? await readOutcomeDiagnostics({ account, token, start: window.start, end: window.end, fetcher })
     : { status: 'not_requested' };
-  return { window: { start: window.start, end: window.end }, worker, d1, diagnostics };
+  const daily = worker.status === 'observed' && worker.errors > 0
+    ? await dailyWorkerErrors({ account, token, start: window.start, fetcher }) : [];
+  return { window: { start: window.start, end: window.end }, worker, d1, diagnostics, daily };
+}
+
+export async function dailyWorkerErrors({ account, token, start, fetcher = fetch }) {
+  const first = Date.parse(start);
+  if (!Number.isFinite(first)) throw new Error('Invalid window');
+  return Promise.all(Array.from({ length: 7 }, async (_, index) => {
+    const day = first + index * 86400000;
+    const start = new Date(day).toISOString(), end = new Date(day + 86400000 - 1).toISOString();
+    const result = await aggregate(WORKER_QUERY, { account, start, end, script: 'cf-tracker' },
+      'workersInvocationsAdaptive', ['requests', 'errors', 'subrequests'], token, fetcher, true);
+    return result.status === 'observed'
+      ? { date: start.slice(0, 10), status: 'observed', errors: result.errors,
+          byStatus: result.byStatus.filter(row => row.errors > 0) }
+      : { date: start.slice(0, 10), status: result.status };
+  }));
 }
 
 export function encryptReport(report, publicKeyDer) {
