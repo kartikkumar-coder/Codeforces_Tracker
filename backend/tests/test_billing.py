@@ -88,8 +88,11 @@ async def test_checkout_terms_and_profile_readiness_on_sqlite_and_d1(
         transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             assert (await client.get("/billing/readiness/empty", headers=headers)).json()["eligible"] is False
+            assert (await client.get("/billing/readiness/empty", headers=headers)).json()["firstWeek"] is None
             preview = (await client.get("/billing/readiness/ready", headers=headers)).json()
             assert preview["topics"] == 1 and preview["focusTopics"] == ["graphs"]
+            assert preview["firstWeek"]["topicId"] == "graphs"
+            assert preview["firstWeek"]["stage"] == "Guided"
             assert (await client.get("/billing/readiness/private", headers=headers)).status_code == 404
             assert (await client.get("/billing/readiness/ready", headers={"X-Billing-Account": "b"})).status_code == 412
             for changes in ({"amountUsdCents": 699}, {"testMode": False}, {"handle": "empty"}, {"handle": "private"},

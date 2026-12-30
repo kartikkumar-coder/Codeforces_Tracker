@@ -11,6 +11,9 @@ function account(id: string): AccountUser {
 
 const free: ReportStatus = { entitled: false, reviewRequired: false, pending: false, profiles: [], moreProfiles: false };
 const policies = { termsUrl: 'https://policies.example.com/terms', refundPolicyUrl: 'https://policies.example.com/refunds' };
+const firstWeek = { topicId: 'graphs', stage: 'Guided', focus: 'Graph traversal',
+  exercise: 'Trace a graph by hand.', check: 'Explain the visited set.', reason: 'No recent reviews.',
+  study: 20, review: 20, practice: 60 };
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/pricing');
@@ -18,7 +21,7 @@ beforeEach(() => {
   vi.spyOn(billingApi, 'offer').mockResolvedValue({ available: true, amountUsdCents: 499, testMode: true, ...policies });
   vi.spyOn(billingApi, 'status').mockResolvedValue(free);
   vi.spyOn(billingApi, 'confirm').mockResolvedValue({ entitled: false });
-  vi.spyOn(billingApi, 'preview').mockResolvedValue({ eligible: true, topics: 1, focusTopics: ['graphs'], dueReviews: 2, recentReviews: 3, unresolvedEntries: 1 });
+  vi.spyOn(billingApi, 'preview').mockResolvedValue({ eligible: true, topics: 1, focusTopics: ['graphs'], dueReviews: 2, recentReviews: 3, unresolvedEntries: 1, firstWeek });
   vi.spyOn(billingApi, 'checkout').mockResolvedValue('https://checkout.stripe.com/c/pay/test');
   vi.spyOn(billingApi, 'report').mockResolvedValue('# Report');
   vi.spyOn(billingApi, 'calendar').mockResolvedValue('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
@@ -193,7 +196,7 @@ describe('optional Practice report offer', () => {
   it('requires a selected report-ready profile and ignores delayed previews', async () => {
     let finish!: (value: ReportPreview) => void;
     vi.mocked(billingApi.preview).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
-      .mockResolvedValueOnce({ eligible: false, topics: 0, focusTopics: [], dueReviews: 0, recentReviews: 0, unresolvedEntries: 0 });
+      .mockResolvedValueOnce({ eligible: false, topics: 0, focusTopics: [], dueReviews: 0, recentReviews: 0, unresolvedEntries: 0, firstWeek: null });
     useAccountStore.setState({ account: account('a'), status: 'authenticated' });
     vi.mocked(billingApi.status).mockResolvedValue({ ...free, profiles: ['tourist', 'empty'] });
     render(<ReportOffer />);
@@ -204,9 +207,25 @@ describe('optional Practice report offer', () => {
     fireEvent.change(select, { target: { value: 'empty' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview profile' }));
     expect(await screen.findByText(/no report-ready topic evidence/)).toBeVisible();
-    await act(async () => finish({ eligible: true, topics: 1, focusTopics: ['graphs'], dueReviews: 1, recentReviews: 0, unresolvedEntries: 0 }));
+    await act(async () => finish({ eligible: true, topics: 1, focusTopics: ['graphs'], dueReviews: 1, recentReviews: 0, unresolvedEntries: 0, firstWeek }));
+    expect(screen.queryByRole('heading', { name: 'Your first week preview' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /secure checkout/ })).not.toBeInTheDocument();
     expect(billingApi.checkout).not.toHaveBeenCalled();
+  });
+
+  it('shows the selected first week before checkout and clears it when the profile changes', async () => {
+    useAccountStore.setState({ account: account('a'), status: 'authenticated' });
+    vi.mocked(billingApi.status).mockResolvedValue({ ...free, profiles: ['tourist', 'other'] });
+    render(<ReportOffer />);
+    await previewTourist();
+    expect(screen.getByRole('heading', { name: 'Your first week preview' })).toBeVisible();
+    expect(screen.getByText(/Trace a graph by hand/)).toBeVisible();
+    expect(screen.getByText(/Explain the visited set/)).toBeVisible();
+    expect(screen.getByText(/Study 20, review 20, practice 60/)).toBeVisible();
+    expect(billingApi.checkout).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Profile for report preview'), { target: { value: 'other' } });
+    expect(screen.queryByRole('heading', { name: 'Your first week preview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /secure checkout/ })).not.toBeInTheDocument();
   });
 
   it('shows changed terms after refresh and waits for a new explicit preview and click', async () => {

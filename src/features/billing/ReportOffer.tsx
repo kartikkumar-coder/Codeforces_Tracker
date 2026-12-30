@@ -229,6 +229,16 @@ function AccountReports({ accountId, accountLoading, offer, returned, offerFaile
           : <p>This profile has no report-ready topic evidence. Add a topic goal, a due review, a recent review or an unresolved journal entry in Practice and sync again.</p>}
         {preview.data.eligible && <p>First suggested topics {preview.data.focusTopics.map(topic => topic.replaceAll('-', ' ')).join(', ')}.</p>}
       </div>}
+      {preview?.data.eligible && preview.data.firstWeek && <section aria-labelledby="report-week-preview" className="space-y-2">
+        <h3 id="report-week-preview" className="font-semibold">Your first week preview</h3>
+        <p>{preview.data.firstWeek.topicId.replaceAll('-', ' ')} · {preview.data.firstWeek.stage}</p>
+        <p>{preview.data.firstWeek.focus}</p>
+        <p><strong>Exercise</strong> {preview.data.firstWeek.exercise}</p>
+        <p><strong>Check</strong> {preview.data.firstWeek.check}</p>
+        <p>{preview.data.firstWeek.reason}</p>
+        <p>Suggested minutes · Study {preview.data.firstWeek.study}, review {preview.data.firstWeek.review}, practice {preview.data.firstWeek.practice}</p>
+        <p className="text-sm">The report includes the full four-week plan and calendar. Suggestions can change when your synced records change.</p>
+      </section>}
       {preview?.data.eligible && <button className={button} disabled={busy || needsRefresh}
         onClick={() => void act('checkout')}>{label}</button>}
     </div>;

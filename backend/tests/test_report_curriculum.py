@@ -1,7 +1,7 @@
 """Topic-specific report stages and calendar parity using fictional snapshots."""
 from typing import get_args
 
-from backend.services.practice_report import practice_calendar, practice_report
+from backend.services.practice_report import practice_calendar, practice_report, report_preview
 from backend.services.report_curriculum import EXERCISES, GUIDED_ANSWERS
 from backend.services.training_sync import Topic
 
@@ -56,3 +56,32 @@ def test_future_and_old_reviews_do_not_advance_a_stage() -> None:
     topic = "graphs"
     events = [review(topic, "1/A", "good", -1), review(topic, "2/A", "easy", 29 * 86400000)]
     assert "Guided — " + EXERCISES[topic].guided in practice_report("Example", snapshot(topic, events), 1, NOW)
+
+
+def test_preview_matches_first_report_week_without_private_evidence() -> None:
+    for topic in get_args(Topic):
+        state = snapshot(topic, [review(topic, "981234/A", "good", 1000),
+                                 review(topic, "981235/B", "easy", 2000)], unresolved=True)
+        preview = report_preview(state, NOW)
+        week = preview["firstWeek"]
+        assert preview["eligible"] and week is not None
+        assert week["topicId"] == topic and week["stage"] == "Guided"
+        assert week["study"] + week["review"] + week["practice"] == 120
+        report = practice_report("Example", state, 1, NOW)
+        first_section = report.split("### Week 1", 1)[1].split("### Week 2", 1)[0]
+        for text in (week["focus"], week["exercise"], week["check"], week["reason"]):
+            assert text in first_section
+        assert "private fixture note" not in str(preview)
+        assert "981234/A" not in str(preview)
+        assert "981235/B" not in str(preview)
+
+
+def test_preview_empty_and_ready_stages() -> None:
+    empty = snapshot("graphs")
+    empty["goal"] = None
+    assert report_preview(empty, NOW)["firstWeek"] is None
+    assert report_preview(empty, NOW)["eligible"] is False
+    events = [review("graphs", "1/A", "good", 1000), review("graphs", "2/A", "easy", 2000)]
+    week = report_preview(snapshot("graphs", events), NOW)["firstWeek"]
+    assert week is not None and week["stage"] == "Independent"
+    assert week["exercise"] == EXERCISES["graphs"].independent

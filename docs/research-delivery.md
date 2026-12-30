@@ -397,3 +397,12 @@ answers, checks and reasons for the suggested stage across all curriculum
 topics. Calendar reminders use the same schedule. Tests cover distinct review
 evidence, unresolved entries and privacy. This improves the proposed offer
 without establishing buyer demand or authorizing checkout.
+
+### Personalized report preview
+
+The optional offer previews the first suggested week from the same plan used
+in the report. It includes the stage, exercise, check and time allocation.
+Private notes and problem identifiers are omitted. Changing profiles clears
+the preview. Local validation passed 1,056 frontend tests and 653 backend tests
+with one backend skip. Desktop and mobile billing fixtures passed with reduced
+motion. The preview can change after a sync and does not establish buyer demand.
