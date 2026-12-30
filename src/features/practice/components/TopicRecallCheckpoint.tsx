@@ -85,7 +85,7 @@ export default function TopicRecallCheckpoint({ topicId, learningKey, onReview, 
     {error && <p role="alert" className="text-sm">{error}</p>}
     {mode === 'idle' && <>
       {progress && <p className="text-sm">
-        Last check · {progress.lastCorrect} of 3 correct.{' '}
+        Last check · {progress.lastCorrect} of 3 correct · <time dateTime={new Date(progress.lastAttemptAt).toISOString()}>{dueLabel(progress.lastAttemptAt)}</time>.{' '}
         {due === null ? 'Review the guide and try again.' : isDue ? 'Your repeat check is due.'
           : 'Next repeat check ' + dueLabel(due) + '.'}
       </p>}

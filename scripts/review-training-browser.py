@@ -118,7 +118,7 @@ def main():
             if not chrome and os.name == "nt":
                 candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
                 chrome = str(candidate) if candidate.exists() else None
-            browser = playwright.chromium.launch(headless=True, executable_path=chrome)
+            browser = playwright.chromium.launch(headless=True, executable_path=chrome, timeout=30000)
             for width, height in [(1280, 900), (390, 844)]:
                 context = browser.new_context(viewport={"width": width, "height": height},
                                               reduced_motion="reduce", service_workers="block")
@@ -545,6 +545,46 @@ def main():
             print("PASS core transfer topics preserve the selected target")
             context.close()
             print("PASS delayed transfer scheduling, keyboard return, target preservation and deletion")
+            context = browser.new_context(viewport={"width": 390, "height": 844},
+                                          reduced_motion="reduce", service_workers="block")
+            context.route("**/*", route_request)
+            context.add_init_script("""(() => {
+              const key = 'cf-tracker-learning-v1:guest:';
+              if (!localStorage.getItem(key)) {
+                const ratings = [800,800,800,800,800,800,800,800,1000,1000,1200,1200,1200,1500,1500];
+                localStorage.setItem(key, JSON.stringify({ selectedTopic: 'implementation', read: [], skipped: [],
+                  practiced: ratings.map((rating, i) => ({topicId: 'implementation', contestId: 3000+i,
+                    index: 'A', name: 'Fixture '+i, rating, ...(i === 0 ? {recordedAt: 1700000000000} : {})})) }));
+              }
+              const goalKey = 'cf-tracker-training-v1:guest::goals-v1';
+              if (!localStorage.getItem(goalKey)) localStorage.setItem(goalKey, JSON.stringify({
+                goal: {kind: 'topic', rating: null, topicId: 'implementation', weeklyMinutes: 60, updatedAt: 1700000000000},
+                diagnostic: null
+              }));
+            })();""")
+            page = context.new_page()
+            page.goto(origin + "/practice", wait_until="networkidle")
+            expect(page.get_by_text("15 distinct problems recorded · 0 accepted on Codeforces · 15 self reported only")).to_be_visible()
+            expect(page.get_by_text("Some older self-reports have no date.", exact=False)).to_be_visible()
+            page.get_by_role("group", name="Study and problem levels").get_by_role("button", name=re.compile("^Foundation")).click()
+            page.get_by_text("Adjust problem difficulty").click()
+            target = page.get_by_label("Preferred problem rating")
+            target.select_option("900")
+            open_tools(page)
+            review = page.get_by_role("button", name="Review Implementation practice")
+            expect(review).to_be_visible()
+            review.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("heading", name="Implementation", exact=True)).to_be_focused()
+            expect(target).to_have_value("1500")
+            expect(page.get_by_text("Your saved preference is 900.", exact=False)).to_be_visible()
+            page.reload(wait_until="networkidle")
+            page.get_by_text("Adjust problem difficulty").click()
+            expect(page.get_by_text("Your saved preference is 900.", exact=False)).to_be_visible()
+            page.get_by_role("group", name="Study and problem levels").get_by_role("button", name=re.compile("^Foundation")).click()
+            expect(target).to_have_value("900")
+            context.close()
+            print("PASS self-report evidence, optional goal review and saved target preservation")
             browser.close()
         assert not writes, writes
         print("PASS no API writes")

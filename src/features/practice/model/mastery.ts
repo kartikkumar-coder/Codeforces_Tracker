@@ -10,6 +10,11 @@ export const MASTERY_LEVELS = [
 export type MasteryLevel = typeof MASTERY_LEVELS[number]['id'];
 export type MasteryRank = 'Starting' | typeof MASTERY_LEVELS[number]['rank'];
 
+/** Coverage labels avoid claiming independent mastery from self-reported practice. */
+export function milestoneRankLabel(rank: MasteryRank): string {
+  return rank === 'Mastered' ? 'Advanced' : rank;
+}
+
 // Narrow curated topics need their own boundaries to keep every level usable.
 // Other topics use offsets from their curriculum minimum.
 const RATING_BOUNDARIES: Readonly<Record<string, readonly [number, number, number]>> = {

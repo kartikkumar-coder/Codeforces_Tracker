@@ -33,6 +33,9 @@ describe('mark practiced keyboard feedback', () => {
     fireEvent.click(mark);
     expect(heading).toHaveFocus();
     expect(within(section).getByText('2001A marked practiced in this browser.')).toHaveAttribute('role', 'status');
+    const saved = JSON.parse(storage.get(learningStorageKey(null, ''))!);
+    expect(saved.practiced[0].recordedAt).toEqual(expect.any(Number));
+    expect(saved.practiced[0].recordedAt).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: /^A[.] Keyboard exercise/ })).not.toBeInTheDocument();
   });
 

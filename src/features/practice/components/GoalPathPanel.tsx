@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 import { WEEKLY_MINUTES, type GoalSettings, type WeeklyMinutes, pathGoal } from '@/features/practice/model/learningGoal';
-import { getDiagnosticQuestions, getDiagnosticSummary, getGoalLearningPath, type DiagnosticAnswer,
+import { getDiagnosticQuestions, getDiagnosticSummary, getGoalEvidenceReview, getGoalLearningPath, type DiagnosticAnswer,
   type DiagnosticQuestion, type DiagnosticResult } from '@/features/practice/model/goalLearningPath';
 import type { MasteryLevel, TopicMastery } from '@/features/practice/model/mastery';
 
@@ -103,6 +103,8 @@ export function GoalPathPanel({ goal, diagnostic, masteries, availableTopicIds, 
   const startRef = useRef<HTMLButtonElement>(null);
   const steps = goal ? getGoalLearningPath({ goal: pathGoal(goal), masteries, diagnostic, availableTopicIds, skipped: skippedTopicIds }) : [];
   const next = steps.find(step => step.ready && step.available) ?? steps.find(step => step.ready);
+  const evidenceReview = goal && steps.length === 0
+    ? getGoalEvidenceReview({ goal: pathGoal(goal), masteries, diagnostic, availableTopicIds, skipped: skippedTopicIds }) : null;
   const summary = diagnostic ? getDiagnosticSummary(diagnostic.answers) : null;
   const weeklyCount = goal ? Math.max(1, Math.floor(goal.weeklyMinutes / 30)) : 0;
   return <section aria-labelledby="goal-path-title" className="space-y-3 rounded-2xl border border-[rgb(var(--card-border))] bg-[rgb(var(--card))] p-5">
@@ -135,7 +137,13 @@ export function GoalPathPanel({ goal, diagnostic, masteries, availableTopicIds, 
       {!availableTopicIds && <p className="text-xs text-[rgb(var(--muted-foreground))]">Problem availability is checked when you open each topic.</p>}
       {next ? <><button className={action} type="button" onClick={() => onOpen(next.topicId, next.level)}>Study next · {topicName(next.topicId)}</button>
         {!next.available && <p className="text-sm">Matching problems are unavailable. You can still study the lesson.</p>}</>
-        : <p role="status">{steps.length ? 'Review the prerequisite steps below.' : 'All topics in this goal are mastered. Choose a new goal to continue.'}</p>}
+        : <p role="status">{steps.length ? 'Review the prerequisite steps below.' : 'Practice milestones for this goal are recorded. You can review a topic or choose a new goal.'}</p>}
+      {evidenceReview && <div className="space-y-2 text-sm">
+        <p>Some practice is self-reported. Try a problem you have not seen to check your understanding. Loaded history may be incomplete.</p>
+        <button className={action} type="button" onClick={() => onOpen(evidenceReview.topicId, evidenceReview.level)}>
+          Review {topicName(evidenceReview.topicId)} practice
+        </button>
+      </div>}
       <h4 className="font-semibold">This week’s suggested steps</h4>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">Each step is a suggested 30 minute study block. Repeat a topic as needed.</p>
       <ol className="list-decimal space-y-2 pl-5 text-sm">

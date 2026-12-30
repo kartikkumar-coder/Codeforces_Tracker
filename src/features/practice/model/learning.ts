@@ -34,6 +34,12 @@ export interface PracticeRecord {
   index: string;
   name: string;
   rating: number;
+  /** Local time when the learner marked practice, in milliseconds. Older records are undated. */
+  recordedAt?: number;
+}
+
+function validPracticeDate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 8_640_000_000_000_000;
 }
 
 export const EMPTY_LEARNING_PREFERENCES: LearningPreferences = { selectedTopic: null, read: [], skipped: [], practiced: [] };
@@ -55,7 +61,9 @@ function parseLearningPreferences(value: unknown): LearningPreferences | null {
       || typeof record.contestId !== 'number' || !Number.isSafeInteger(record.contestId) || record.contestId <= 0
       || typeof record.index !== 'string' || !/^[A-Z][0-9]{0,2}$/.test(record.index)
       || typeof record.name !== 'string' || typeof record.rating !== 'number' || !Number.isFinite(record.rating)) return [];
-    return [{ topicId: record.topicId, contestId: record.contestId, index: record.index, name: record.name, rating: record.rating }];
+    if (record.recordedAt !== undefined && !validPracticeDate(record.recordedAt)) return [];
+    return [{ topicId: record.topicId, contestId: record.contestId, index: record.index, name: record.name, rating: record.rating,
+      ...(record.recordedAt !== undefined ? { recordedAt: record.recordedAt } : {}) }];
   }) : [];
   return {
     selectedTopic: typeof data.selectedTopic === 'string' && known.has(data.selectedTopic) ? data.selectedTopic : null,
@@ -90,7 +98,7 @@ export function readLearningPreferencesForUpdate(key: string): LearningPreferenc
       || !Array.isArray(record.practiced) || record.practiced.length !== parsed.practiced.length
       || (record.studied !== undefined && (!Array.isArray(record.studied) || record.studied.length !== parsed.studied?.length))
       || record.practiced.some(item => Object.keys(item as object).some(key =>
-        !['topicId', 'contestId', 'index', 'name', 'rating'].includes(key)))) return null;
+        !['topicId', 'contestId', 'index', 'name', 'rating', 'recordedAt'].includes(key)))) return null;
     return parsed;
   } catch { return null; }
 }
@@ -106,7 +114,10 @@ export function writeLearningPreferences(key: string, value: LearningPreferences
 export function mergeLearningPreferences(profile: LearningPreferences, guest: LearningPreferences): LearningPreferences {
   const records = new Map<string, PracticeRecord>();
   for (const record of [...guest.practiced, ...profile.practiced]) {
-    records.set(record.topicId + ':' + identity(record.contestId, record.index), record);
+    const key = record.topicId + ':' + identity(record.contestId, record.index);
+    const previous = records.get(key);
+    const dates = [previous?.recordedAt, record.recordedAt].filter(validPracticeDate);
+    records.set(key, { ...record, ...(dates.length ? { recordedAt: Math.max(...dates) } : {}) });
   }
   return {
     selectedTopic: profile.selectedTopic ?? guest.selectedTopic,
@@ -151,6 +162,19 @@ export function latestTopicAcceptance(topic: PracticeTopic, submissions: readonl
       && seconds <= 8_640_000_000_000 && (latest === null || seconds > latest)) latest = seconds;
   }
   return latest;
+}
+
+/** Report dates as recorded, without assigning dates to older self-reports. */
+export function topicSelfReportDates(topic: PracticeTopic, records: readonly PracticeRecord[]): { latest: number | null; undated: boolean } {
+  let latest: number | null = null;
+  let undated = false;
+  for (const record of records) {
+    if (record.topicId !== topic.id || !identity(record.contestId, record.index)
+      || !Number.isFinite(record.rating) || record.rating < topic.minimumRating) continue;
+    if (!validPracticeDate(record.recordedAt)) undated = true;
+    else if (latest === null || record.recordedAt > latest) latest = record.recordedAt;
+  }
+  return { latest, undated };
 }
 
 /** Mastery is independent of the target slider and counts each problem once. */

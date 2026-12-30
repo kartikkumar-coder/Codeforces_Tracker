@@ -190,10 +190,11 @@ interface PathInput {
   diagnostic?: DiagnosticResult | null;
   availableTopicIds?: ReadonlySet<string>;
   skipped?: readonly string[];
+  includeCompleted?: boolean;
 }
 
 /** Build a prerequisite ordered path. A quiz can prioritize a topic, never mark it mastered. */
-export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopicIds, skipped = [] }: PathInput): GoalPathStep[] {
+export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopicIds, skipped = [], includeCompleted = false }: PathInput): GoalPathStep[] {
   const selected = parseLearningGoal(goal);
   if (!selected) return [];
   const result = diagnostic ? parseDiagnosticResult(diagnostic) : null;
@@ -220,7 +221,7 @@ export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopi
   const requiredLevels = (topic: PracticeTopic) => selected.kind === 'topic'
     ? topic.id === selected.topicId ? MASTERY_LEVELS.length : 1
     : Math.max(1, MASTERY_LEVELS.findIndex(level => level.id === masteryBand(topic, selected.rating)) + 1);
-  return ordered.filter(topic => !skipped.includes(topic.id) && (masteries.get(topic.id)?.completedLevels ?? 0) < requiredLevels(topic)).map(topic => {
+  return ordered.filter(topic => !skipped.includes(topic.id) && (includeCompleted || (masteries.get(topic.id)?.completedLevels ?? 0) < requiredLevels(topic))).map(topic => {
     const blockedBy = unmetPrerequisites(topic, masteries, skipped);
     const level = masteries.get(topic.id)?.nextLevel ?? 'foundation';
     const available = availableTopicIds ? availableTopicIds.has(topic.id) : true;
@@ -230,4 +231,20 @@ export function getGoalLearningPath({ goal, masteries, diagnostic, availableTopi
       : 'This topic supports your rating goal or its prerequisites.';
     return { topicId: topic.id, level, ready: blockedBy.length === 0, available, blockedBy, reason };
   });
+}
+
+/** Offer a voluntary fresh check when completed milestones rely on self-reports. */
+export function getGoalEvidenceReview(input: Omit<PathInput, 'includeCompleted'>): { topicId: string; level: MasteryLevel } | null {
+  const candidates = getGoalLearningPath({ ...input, includeCompleted: true }).filter(step => {
+    const mastery = input.masteries.get(step.topicId);
+    return step.ready && !!mastery && mastery.completedLevels > 0 && mastery.selfReported > 0;
+  });
+  const fraction = (id: string) => {
+    const mastery = input.masteries.get(id)!;
+    return mastery.accepted / Math.max(1, mastery.total);
+  };
+  const first = candidates.sort((a, b) => fraction(a.topicId) - fraction(b.topicId))[0];
+  if (!first) return null;
+  const completed = input.masteries.get(first.topicId)!.completedLevels;
+  return { topicId: first.topicId, level: MASTERY_LEVELS[Math.min(completed, MASTERY_LEVELS.length) - 1].id };
 }

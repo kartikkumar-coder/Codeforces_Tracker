@@ -237,3 +237,14 @@ lifecycle, content and runtime rights, jurisdiction review, staffed support,
 verified alert routing or reconciled operating costs have been established.
 The [commercial validation guide](commercial-validation.md) and [pilot
 guide](pilot-study.md) define the remaining owner and participant work.
+
+### Practice evidence clarity
+
+Practice milestones include both judged and self-reported problems. The UI now
+labels them as recorded coverage and shows the two counts separately. New local
+self-reports retain their recording date. Legacy marks remain undated, and
+merging a duplicate preserves a known date. Recall checks show their last
+attempt date independently. When a goal's milestones are recorded, a learner
+can optionally open a topic for a fresh problem check. Loaded history may be
+incomplete, so this does not establish independent mastery or change the
+learner's target. The original coverage and prerequisite rules remain in use.
