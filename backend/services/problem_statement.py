@@ -13,6 +13,7 @@ import httpx
 
 from backend.services.cache import cache_service
 from backend.services.cf_api import cf_api_service
+from backend.services.statement_stream import StatementResponseTooLarge, fetch_statement_response
 from backend.services.worker_upstream import STATEMENT_READER_HEADERS
 
 STATEMENT_CACHE_TTL = 24 * 60 * 60
@@ -227,7 +228,7 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
     client = await cf_api_service._get_client()
     try:
         await cf_api_service.pacer.acquire()
-        response = await client.get(source_url)
+        response = await fetch_statement_response(client, source_url)
         if response.status_code == 404:
             raise ProblemStatementError("That problem was not found on Codeforces.", 404)
         response.raise_for_status()
@@ -242,7 +243,7 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 404:
             raise ProblemStatementError("That problem was not found on Codeforces.", 404) from error
-    except (httpx.TimeoutException, httpx.RequestError, TimeoutError):
+    except (httpx.TimeoutException, httpx.RequestError, TimeoutError, StatementResponseTooLarge):
         pass
     else:
         payload = {
@@ -258,7 +259,7 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
 
     try:
         await cf_api_service.pacer.acquire()
-        response = await client.get(reader_url, headers=STATEMENT_READER_HEADERS)
+        response = await fetch_statement_response(client, reader_url, headers=STATEMENT_READER_HEADERS)
         response.raise_for_status()
         statement_html, samples = _parse_statement(response.text, source_url)
     except (
@@ -266,11 +267,12 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
         httpx.TimeoutException,
         httpx.RequestError,
         TimeoutError,
+        StatementResponseTooLarge,
         ProblemStatementError,
     ):
         try:
             await cf_api_service.pacer.acquire()
-            response = await client.get(archive_url)
+            response = await fetch_statement_response(client, archive_url)
             response.raise_for_status()
             statement_html, samples = _parse_statement(response.text, source_url)
         except (
@@ -278,6 +280,7 @@ async def get_problem_statement(contest_id: int, index: str, name: str) -> dict[
             httpx.TimeoutException,
             httpx.RequestError,
             TimeoutError,
+            StatementResponseTooLarge,
             ProblemStatementError,
         ) as error:
             if stale_response() is not None:

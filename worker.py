@@ -34,6 +34,7 @@ os.environ.setdefault("DB_PATH", _WORKER_DB_PATH)
 from backend.config import get_settings  # noqa: E402
 from backend.site_routes import is_solve_detail_path  # noqa: E402
 from backend.services.pacer_retention import PacerResultRetention, RETENTION_SECONDS  # noqa: E402
+from backend.services.statement_stream import StatementResponseTooLarge, read_worker_statement  # noqa: E402
 from backend.services.pacer_state import (  # noqa: E402
     GLOBAL_PACER_NAME,
     STATE_KEY,
@@ -250,7 +251,9 @@ class GlobalPacer(DurableObject):
             response = await js_fetch(url, to_js(options, dict_converter=Object.fromEntries))
             raw_content_type = response.headers.get("content-type")
             content_type = raw_content_type if isinstance(raw_content_type, str) else ""
-            body = await response.text()
+            body = await read_worker_statement(response) if is_public_statement_url(url) else await response.text()
+        except StatementResponseTooLarge:
+            return UpstreamResult(502, _failed_body("Upstream statement is too large")).encode()
         except JsException:
             if signal.aborted:
                 return UpstreamResult(504, _failed_body("Upstream request timed out")).encode()

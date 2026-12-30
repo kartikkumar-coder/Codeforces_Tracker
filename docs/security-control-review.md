@@ -28,6 +28,8 @@ independent review of hosting permissions remain outstanding.
 Statement parsing now limits document length, element count and nesting before
 recursive processing. Both reader and cached statement rendering reject malformed
 or credentialed links and nonstandard ports. Oversized cached content shows a
-recovery message with the existing link to the original statement. These limits
-apply after response text is read and do not cap network transfer size. The custom
-sanitizer still requires independent review.
+recovery message with the existing link to the original statement. The native
+client and Worker stop consuming public statement streams above 4 million decoded
+bytes. The browser reader and companion use 3 million bytes. Network buffers and
+compression can make actual transferred bytes differ. Other upstream APIs retain
+their existing handling. The custom sanitizer still requires independent review.
