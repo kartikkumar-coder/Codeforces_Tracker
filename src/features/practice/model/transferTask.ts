@@ -1,11 +1,14 @@
 import type { LocalTestCase } from '@/features/solve/model/solutionRunner';
+import { ADDITIONAL_TRANSFER_TASKS } from '@/features/practice/model/additionalTransferTasks';
 
-export const TRANSFER_TOPICS = ['implementation', 'sorting', 'prefix-sums', 'binary-search', 'graphs'] as const;
+export const TRANSFER_TOPICS = ['implementation', 'sorting', 'prefix-sums', 'binary-search', 'graphs',
+  'brute-force', 'two-pointers', 'greedy', 'data-structures', 'backtracking', 'number-theory', 'strings',
+  'trees', 'shortest-paths', 'dsu', 'dp', 'bitmasks', 'combinatorics', 'segment-tree', 'divide-conquer'] as const;
 export type TransferTopic = typeof TRANSFER_TOPICS[number];
 export const TRANSFER_DELAY = 24 * 60 * 60 * 1000;
 export const TRANSFER_UPDATED = 'cf-tracker-transfer-updated';
 
-interface TransferTask {
+export interface TransferTask {
   title: string;
   statement: string;
   format: string;
@@ -17,6 +20,7 @@ interface TransferTask {
 }
 
 export const TRANSFER_TASKS: Record<TransferTopic, TransferTask> = {
+  ...ADDITIONAL_TRANSFER_TASKS,
   implementation: {
     title: 'Inventory ledger',
     statement: 'An inventory starts empty. Process deliveries (+) and withdrawal requests (−) in the given order. Reject a withdrawal if it exceeds the current inventory. Report the final inventory and the number of rejected requests.',

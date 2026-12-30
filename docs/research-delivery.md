@@ -10,7 +10,7 @@ remain open where evidence or owner approval is required.
 | --- | --- | --- |
 | First session and return | Practice exposes a reasoned next action, preserves the selected goal, and offers a lesson when problems are unavailable. Existing saved steps and reviews remain accessible. | Observe uncoached learners and measure task success, assistance and delayed transfer. Follow the [pilot guide](pilot-study.md), which includes a local aggregate report tool. |
 | First usable session measurement | The optional v2 study distinguishes assigned, preview-exposed, full-plan started and checklist-completed participants. Legacy cohorts remain separate. | Run a predeclared consented study. Exposure is subject to delivery and visibility bias. |
-| Prerequisites and evidence | Both learning paths share prerequisite decisions. Evidence distinguishes self-reports, judged work and checkpoint results. Every topic has three rotating diagnostic items, separate from checkpoint forms. Implementation, Sorting, Prefix sums, Binary search and Graphs also include partially worked exercises and optional delayed coding tasks with local checks and reflection. | Review item quality with subject specialists and calibrate against delayed unseen tasks. Other topics do not yet have dedicated coding transfer sequences. |
+| Prerequisites and evidence | Both learning paths share prerequisite decisions. Evidence distinguishes self-reports, judged work and checkpoint results. Every topic has three rotating diagnostic items, separate from checkpoint forms, a completion step and an optional delayed coding task with local checks and reflection. | Review item quality with subject specialists and calibrate against delayed unseen tasks. |
 | Feedback and solving | Local example results are explained separately from official verdicts. Output comparison, a statement-reader choice and draft export support recovery and independent attempts. | Test whether learners understand feedback and transfer their approach to a fresh problem. |
 | Practice data | Versioned, filtered catalog pages use a bounded source-versioned index and opaque cursors, reduce the first response and retain the full-bank fallback. Tests cover version changes, cancellation, stale data and target changes. A controlled browser benchmark compares unpaged and paged responses. | Compare on representative devices and networks. The proposed 30% timing gain was not reached in the controlled benchmark. |
 | Portable Solve drafts | A [local draft bundle](solve-draft-transfer.md) transfers one language and custom tests for the matching problem. Import previews changes, preserves existing tests and requires confirmation. | Validate the transfer flow with learners moving devices. Files can contain private source and tests. |
@@ -248,3 +248,12 @@ attempt date independently. When a goal's milestones are recorded, a learner
 can optionally open a topic for a fresh problem check. Loaded history may be
 incomplete, so this does not establish independent mastery or change the
 learner's target. The original coverage and prerequisite rules remain in use.
+
+### Transfer practice across the curriculum
+
+All 20 curriculum topics now have a completion step and an original delayed
+coding task with examples, additional local checks, hints and reflection.
+The new tasks' published cases are checked against independent reference
+calculations in tests. The schedule and drafts remain browser-local and the
+return queue preserves the selected topic and difficulty. These checks verify
+the examples, with pedagogical quality and difficulty still requiring review.

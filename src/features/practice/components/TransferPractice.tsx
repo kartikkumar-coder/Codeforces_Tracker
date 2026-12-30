@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { ADDITIONAL_TRANSFER_EXAMPLES, type TransferExample } from '@/features/practice/model/transferExamples';
 
-const sequences: Record<string, { prompt: string; options: string[]; correct: number; explanation: string; transfer: string }> = {
+const sequences: Record<string, TransferExample> = {
+  ...ADDITIONAL_TRANSFER_EXAMPLES,
   implementation: {
     prompt: 'A counter starts at 2. Apply +3, −1, then +4. The first two steps leave 4. What does the last step produce?',
     options: ['3', '8', '9'], correct: 1,
