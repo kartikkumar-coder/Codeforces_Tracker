@@ -21,6 +21,10 @@ tools from a CDN when running code. The hosting provider and external services
 may retain request metadata under their own policies. Review those settings and
 the current service policies before launch.
 
+Optional first-session measurement can also include a separately selected fixed
+public landing-page category. No raw URL or referrer is sent. Categories are
+removed with the associated measurement on withdrawal or scheduled expiry.
+
 Optional page performance diagnostics, Practice readiness measurements and
 Practice catalog diagnostics have separate browser-local consent controls.
 Readiness measurements contain a duration, a ready or unavailable outcome and

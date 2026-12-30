@@ -6,7 +6,7 @@ import sys
 from collections import OrderedDict
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.config import get_settings
 from backend.services.notifications import now_seconds
@@ -21,6 +21,12 @@ LOCAL_LIMIT = 60
 MAX_BUCKETS = 1000
 MAX_BODY = 512
 Event = Literal["started", "completed", "revoked"]
+LANDING_TOPICS = frozenset((
+    "implementation", "brute-force", "sorting", "prefix-sums", "two-pointers", "binary-search",
+    "greedy", "data-structures", "backtracking", "number-theory", "strings", "graphs", "trees",
+    "shortest-paths", "dsu", "dp", "bitmasks", "combinatorics", "segment-tree", "divide-conquer",
+))
+LANDING_PAGES = frozenset(("home", "practice", "topics", "other", *("topic:" + t for t in LANDING_TOPICS)))
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS practice_first_sessions (
@@ -30,6 +36,12 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_practice_first_sessions_start ON practice_first_sessions(started_at)",
     """CREATE TABLE IF NOT EXISTS practice_measurement_windows (
        window_start INTEGER PRIMARY KEY, hits INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS practice_first_session_landings (
+       session_hash TEXT PRIMARY KEY, landing_page TEXT NOT NULL)""",
+    """CREATE TRIGGER IF NOT EXISTS remove_revoked_first_landing AFTER UPDATE OF revoked ON practice_first_sessions
+       WHEN NEW.revoked=1 BEGIN DELETE FROM practice_first_session_landings WHERE session_hash=NEW.session_hash; END""",
+    """CREATE TRIGGER IF NOT EXISTS remove_expired_first_landing AFTER DELETE ON practice_first_sessions
+       BEGIN DELETE FROM practice_first_session_landings WHERE session_hash=OLD.session_hash; END""",
 )
 
 
@@ -37,9 +49,17 @@ class MeasurementInput(BaseModel):
     """No free text, account identifiers or profile fields are accepted."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    session: str = Field(min_length=64, max_length=66, pattern=r"^(?:v2)?[a-f0-9]{64}$")
+    session: str = Field(min_length=64, max_length=66, pattern=r"^(?:v[23])?[a-f0-9]{64}$")
     event: Event
     consent: bool
+    landing_page: str | None = None
+
+    @model_validator(mode="after")
+    def validate_landing(self) -> MeasurementInput:
+        needs_landing = self.session.startswith("v3") and self.event == "started"
+        if (needs_landing and self.landing_page not in LANDING_PAGES) or (not needs_landing and self.landing_page is not None):
+            raise ValueError("Invalid landing-page consent or category.")
+        return self
 
     @field_validator("consent")
     @classmethod
@@ -114,7 +134,7 @@ class FirstSessionService:
         if data.event == "started":
             # The token carries its creation second. Once a tombstone expires, an
             # old start cannot recreate it. Existing legacy tokens can still retry.
-            issued = int(data.session[2:10], 16) if data.session.startswith("v2") else None
+            issued = int(data.session[2:10], 16) if data.session.startswith(("v2", "v3")) else None
             if issued is not None and now - SESSION_SECONDS <= issued <= now + CLOCK_SKEW_SECONDS:
                 await self.database.execute(
                     """INSERT INTO practice_first_sessions(session_hash,started_at,completed,revoked)
@@ -124,8 +144,16 @@ class FirstSessionService:
                 "SELECT started_at,revoked FROM practice_first_sessions WHERE session_hash=?", (digest,),
             )
             started = row["started_at"] if row else None
-            return (row is not None and row["revoked"] == 0 and isinstance(started, int)
-                    and 0 <= now - started <= SESSION_SECONDS)
+            valid = (row is not None and row["revoked"] == 0 and isinstance(started, int)
+                     and 0 <= now - started <= SESSION_SECONDS)
+            if valid and data.landing_page is not None:
+                # Guard the insert against a concurrent withdrawal. Retries cannot change the category.
+                await self.database.execute(
+                    """INSERT OR IGNORE INTO practice_first_session_landings(session_hash,landing_page)
+                       SELECT session_hash,? FROM practice_first_sessions WHERE session_hash=? AND revoked=0""",
+                    (data.landing_page, digest),
+                )
+            return valid
         if data.event == "revoked":
             # A tombstone prevents an earlier in-flight start from re-creating the record.
             await self.database.execute(
