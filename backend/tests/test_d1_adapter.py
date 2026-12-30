@@ -210,6 +210,7 @@ async def test_d1_migration_creates_the_schema_the_services_write_to() -> None:
         "workflow_heartbeats",
         "workflow_watch_state",
         "workflow_incidents",
+        "workflow_alert_deliveries",
     }
 
     async with d1_environment(connection) as d1:

@@ -34,6 +34,8 @@ INSERT INTO performance_histograms (day, route, device, metric, bucket, count)
 INSERT INTO workflow_heartbeats (workflow, scheduled_at) VALUES ('operational', 1700000000);
 INSERT INTO workflow_watch_state VALUES ('operational', 1700000100, 'overdue');
 INSERT INTO workflow_incidents (workflow, started_at, initial_outcome) VALUES ('operational', 1700000100, 'overdue');
+INSERT INTO workflow_alert_deliveries (workflow, started_at, attempts, next_attempt_at, sent_at)
+  VALUES ('operational', 1700000100, 1, 1700001000, 1700000101);
 """
 QUERIES = (
     "SELECT id, email, password_hash, is_admin, created_at FROM users ORDER BY id",
@@ -44,6 +46,7 @@ QUERIES = (
     "SELECT * FROM workflow_heartbeats ORDER BY workflow",
     "SELECT * FROM workflow_watch_state ORDER BY workflow",
     "SELECT * FROM workflow_incidents ORDER BY workflow, started_at",
+    "SELECT * FROM workflow_alert_deliveries ORDER BY workflow, started_at",
     "SELECT name FROM d1_migrations ORDER BY name",
 )
 
@@ -82,7 +85,7 @@ def main() -> None:
         run(source, "execute", "restore-fixture", "--local", "--command",
             HEARTBEAT_SQL.replace("?", "'operational'"))
         expected = rows(source)
-        if [len(rows) for rows in expected[:-1]] != [2, 1, 1, 1, 1, 1, 1, 1] or not expected[-1]:
+        if len(expected) != len(QUERIES) or len(expected[0]) != 2 or any(len(result) != 1 for result in expected[1:-1]) or not expected[-1]:
             raise AssertionError("Synthetic source data or migrations are missing.")
         dump = root / "fixture.sql"
         run(source, "export", "restore-fixture", "--local", "--skip-confirmation", "--output", str(dump))
@@ -90,7 +93,7 @@ def main() -> None:
         actual = rows(restored)
         if actual != expected:
             raise AssertionError("Restored fixture rows differ from the source.")
-        print("PASS local D1 export and restore: users, handles, queue, training, metrics, workflow history and migrations match.")
+        print("PASS local D1 export and restore: users, handles, queue, training, metrics, workflow history, alert state and migrations match.")
 
 
 if __name__ == "__main__":

@@ -183,3 +183,29 @@ read-only evaluation at 04:22 UTC reported fresh markers and no alerts. This
 does not establish the cause of the gap or reliable notification delivery.
 Review scheduled run history and configure independent alert routing before
 relying on this monitor for launch coverage.
+
+## Optional schedule incident email
+
+The Worker can send one operator email when it detects a new overdue or
+unavailable schedule incident. Set the Worker secret `WORKFLOW_ALERT_EMAIL`
+to a single monitored operator address to opt in. The existing transactional
+email provider, sender and public URL must also be configured. Without these
+settings no email is sent. Do not use a learner address without their consent.
+
+The Worker claims each incident in D1 before sending. Failed or interrupted
+attempts are retried after 15 minutes, with exponential backoff capped at six
+hours. A stable provider idempotency key reduces duplicate delivery after an
+ambiguous response. Provider deduplication windows and a crash after provider
+acceptance can still permit duplicates. Sent incidents are not periodically
+resent. Recovered incidents are not sent, though recovery can race an in-flight
+send. Delivery status is logged as a bounded outcome without the recipient or
+provider response. The operational monitor flags delivery and storage errors.
+The incident and associated delivery state are pruned
+together after the existing retention period.
+
+This path covers schedule freshness only. It cannot detect a failed Worker
+cron, an unavailable database or a fresh GitHub run that subsequently fails.
+Retain external monitoring and verify the operator's actual inbox and provider
+delivery in a separately authorized test. Configure a separate external
+availability check and confirm alert routing before relying on it for paging.
+No recipient or delivery is provisioned by the repository.
