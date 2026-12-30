@@ -31,4 +31,16 @@ describe('ProblemStatement', () => {
     expect(container.querySelector('img')).not.toHaveAttribute('src');
     expect(container.querySelector('img')).not.toHaveAttribute('onerror');
   });
+
+  it('also filters malformed links in cached statement HTML', () => {
+    const { container } = render(<ProblemStatement html="<p><a href='https://[invalid'>bad</a><a href='https://user@codeforces.com/x'>credentials</a><img src='https://codeforces.com:444/x' alt='diagram'></p>" />);
+    expect([...container.querySelectorAll('a')].every(link => !link.hasAttribute('href'))).toBe(true);
+    expect(container.querySelector('img')).not.toHaveAttribute('src');
+    expect(container).toHaveTextContent('credentials');
+  });
+
+  it('shows a recovery message for an oversized cached statement', () => {
+    const { getByRole } = render(<ProblemStatement html={'x'.repeat(4_000_001)} />);
+    expect(getByRole('status')).toHaveTextContent('Original statement link');
+  });
 });

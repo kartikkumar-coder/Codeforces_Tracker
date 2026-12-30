@@ -1,4 +1,6 @@
 import { createElement, Fragment, type ReactNode, useEffect, useState } from 'react';
+import { parseStatementDocument } from '../model/statementDocument';
+import { safeStatementUrl } from '../model/statementUrls';
 
 const ALLOWED_TAGS = new Set([
   'a', 'b', 'blockquote', 'br', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4',
@@ -13,19 +15,6 @@ const ALLOWED_DIV_CLASSES = new Set([
   'input-specification', 'output-specification', 'note',
 ]);
 const MATH_DELIMITER = /\${6}([\s\S]+?)\${6}|\${3}([\s\S]+?)\${3}/g;
-
-function safeCodeforcesUrl(value: string): string | null {
-  try {
-    const url = new URL(value, 'https://codeforces.com');
-    const host = url.hostname.toLowerCase();
-    if (url.protocol !== 'https:' || (host !== 'codeforces.com' && !host.endsWith('.codeforces.com'))) {
-      return null;
-    }
-    return url.href;
-  } catch {
-    return null;
-  }
-}
 
 interface MathExpressionProps {
   tex: string;
@@ -122,14 +111,14 @@ function renderStatementNode(node: Node, key: string, insideCode = false): React
     const classes = [...node.classList].filter((className) => allowedClasses.has(className));
     if (classes.length > 0) props.className = classes.join(' ');
   } else if (tag === 'a') {
-    const href = safeCodeforcesUrl(node.getAttribute('href') ?? '');
+    const href = safeStatementUrl(node.getAttribute('href') ?? '');
     if (href) {
       props.href = href;
       props.target = '_blank';
       props.rel = 'noopener noreferrer';
     }
   } else if (tag === 'img') {
-    const src = safeCodeforcesUrl(node.getAttribute('src') ?? '');
+    const src = safeStatementUrl(node.getAttribute('src') ?? '');
     if (src) props.src = src;
     props.alt = node.getAttribute('alt') ?? '';
   }
@@ -143,7 +132,14 @@ interface ProblemStatementProps {
 }
 
 export function ProblemStatement({ html, className }: ProblemStatementProps) {
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  let parsed: Document;
+  try {
+    parsed = parseStatementDocument(html);
+  } catch {
+    return <article className={className} aria-label="Problem statement">
+      <p role="status">This statement is too large or complex to display. Use the Original statement link on Codeforces.</p>
+    </article>;
+  }
   const children = [...parsed.body.childNodes].map((node, index) => (
     renderStatementNode(node, 'statement-' + index)
   ));

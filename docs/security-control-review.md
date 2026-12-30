@@ -24,3 +24,10 @@ licensing, supply-chain or resource-exhaustion risks.
 Review the [operations guide](operations-monitoring.md) for alert ownership
 and retention. A production penetration test, complete ASVS assessment and
 independent review of hosting permissions remain outstanding.
+
+Statement parsing now limits document length, element count and nesting before
+recursive processing. Both reader and cached statement rendering reject malformed
+or credentialed links and nonstandard ports. Oversized cached content shows a
+recovery message with the existing link to the original statement. These limits
+apply after response text is read and do not cap network transfer size. The custom
+sanitizer still requires independent review.
