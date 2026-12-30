@@ -94,6 +94,31 @@ describe('optional peer study', () => {
     expect(screen.getByText(/Invitation expires/)).toBeVisible();
   });
 
+  it('opens the shared topic without updating either goal or selecting a difficulty', async () => {
+    vi.mocked(peerStudyApi.list).mockResolvedValue([challenge]);
+    const navigate = vi.fn();
+    window.addEventListener('cf-tracker:practice-topic', navigate);
+    try {
+      render(<PeerStudyPanel account="account-a" friends={['Bob']} />);
+      const link = await screen.findByRole('link', { name: 'Open Graph traversal in Practice' });
+      expect(link).toHaveAttribute('href', '/practice?topic=graphs');
+      fireEvent.click(link);
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(navigate.mock.calls[0][0].detail).toBe('graphs');
+      expect(peerStudyApi.update).not.toHaveBeenCalled();
+      expect(peerStudyApi.accept).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('cf-tracker:practice-topic', navigate);
+    }
+  });
+
+  it('does not link an unknown topic from a stale challenge', async () => {
+    vi.mocked(peerStudyApi.list).mockResolvedValue([{ ...challenge, topicId: 'unknown-topic' }]);
+    render(<PeerStudyPanel account="account-a" friends={['Bob']} />);
+    expect(await screen.findByRole('heading', { name: 'unknown-topic · Bob' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Open .* in Practice/ })).not.toBeInTheDocument();
+  });
+
   it('offers manual copying when clipboard access is unavailable', async () => {
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
     vi.mocked(peerStudyApi.create).mockResolvedValue({ id: 'challenge-1', token: 'secret-code' });

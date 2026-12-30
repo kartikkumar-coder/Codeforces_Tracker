@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { requestPracticeTopic } from '@/app/navigation';
 import { peerStudyApi, type InvitationPreview, type SharedGoal, type StudyChallenge } from '@/features/account/peerStudyApi';
 import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
+import { isPracticeTopicId } from '@/features/practice/model/topicIds';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card';
 
 const fieldClass = 'rounded-lg border border-[rgb(var(--outline-border))] bg-[rgb(var(--background))] px-3 py-2 text-sm';
@@ -66,6 +68,15 @@ function ChallengeRow({ challenge, disabled, onUpdate, onRevoke }: {
       <p className="text-sm">Your goal last updated {displayTime(challenge.ownGoalUpdatedAt) ?? 'at an unknown time'}.</p>
       {challenge.status === 'active' &&
         <p className="text-sm">Friend’s goal last updated {displayTime(challenge.otherGoalUpdatedAt) ?? 'at an unknown time'}.</p>}
+      {isPracticeTopicId(challenge.topicId) && <div className="space-y-1 text-sm">
+        <a className="inline-flex min-h-11 items-center text-[rgb(var(--primary-text))] underline"
+          href={'/practice?topic=' + encodeURIComponent(challenge.topicId)} onClick={event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            requestPracticeTopic(challenge.topicId);
+          }}>Open {topicTitle(challenge.topicId)} in Practice</a>
+        <p className="text-[rgb(var(--muted-foreground))]">Return here to update your shared goal when you choose.</p>
+      </div>}
       <form className="space-y-2" onSubmit={event => { event.preventDefault(); onUpdate(goal); }}>
         <GoalFields goal={goal} onChange={setGoal} />
         <button className={buttonClass} disabled={disabled} type="submit">Save shared goal</button>
