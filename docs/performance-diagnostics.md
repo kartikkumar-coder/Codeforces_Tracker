@@ -283,3 +283,30 @@ and the updated build made zero requests. After scrolling to Contest plans,
 both builds had made one request at each width. This verifies request deferral
 and access to the schedule. It does not establish a 30% readiness gain or
 measure production latency.
+
+### Ten-trial route comparison, 30 December 2026
+
+The built client completed 160 of 160 controlled journeys with ten trials per
+route, device and cache condition. The benchmark alternates cold and warm
+trials. Desktop used a 1280-pixel viewport, 20 ms simulated latency and
+10 MB/s throughput. Slow mobile used 390 pixels, 4× CPU throttling, 150 ms
+latency and 200 KB/s throughput. API responses and documents were local
+fixtures. The table reports time to the visible task and static transfer
+observed through the readiness snapshot plus 250 ms. Assets arriving later
+can be absent from that snapshot.
+
+| Device | Route | Cold median / p95 (ms) | Warm median / p95 (ms) | Cold / warm static transfer (bytes) |
+| --- | --- | --- | --- | --- |
+| desktop | search | 504.4 / 650.2 | 137.3 / 214.3 | 411679 / 0 |
+| desktop | practice | 795.6 / 916.4 | 638.4 / 1029.9 | 563842 / 0 |
+| desktop | profile | 1327.5 / 1541 | 474.1 / 665 | 537137 / 0 |
+| desktop | solve | 782.8 / 907.5 | 702.4 / 1012.6 | 617667 / 0 |
+| slow-mobile | search | 2228.8 / 2268.3 | 485.7 / 513.8 | 216507 / 0 |
+| slow-mobile | practice | 3608.6 / 3723.4 | 1608 / 1913.1 | 457894 / 0 |
+| slow-mobile | profile | 4413.4 / 5886.7 | 1791.4 / 1845 | 537137 / 0 |
+| slow-mobile | solve | 3860.3 / 4054.7 | 1152 / 1201 | 425897 / 12472 |
+
+Run `python -m scripts.benchmark_route_performance --cache-comparison --repetitions 10`
+after building. Use `--chrome` to select an installed Chromium if needed.
+No tasks failed. These synthetic results do not establish production p95,
+real-device performance or the proposed 30% first-recommendation improvement.
