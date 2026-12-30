@@ -390,7 +390,8 @@ describe('in-site problem solver', () => {
     const status = await screen.findByText(/1 passed · 1 failed · 1 runtime error · 1 ran without expected output/);
     expect(status).toHaveAttribute('role', 'status');
     expect(status).toHaveTextContent('Review Sample 1 in Tests. First differing token 1');
-    expect(status).toHaveTextContent('Trace the input by hand');
+    expect(status).toHaveTextContent('Next experiment: Calculate the first differing value by hand');
+    expect(screen.getByText(/Next experiment · Calculate the first differing value/)).toBeInTheDocument();
     expect(screen.getByText('Sample 1', { exact: true }).closest('[aria-live]')).toBeNull();
     expect(screen.getAllByLabelText('Program output')).toHaveLength(4);
   });

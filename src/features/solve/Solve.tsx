@@ -18,6 +18,7 @@ import { fetchProblemStatementFromReader } from '@/features/solve/model/statemen
 import { clearPendingSubmission, getPendingSubmission, isCodeforcesExtensionMessage, probeCodeforcesExtension, queueCodeforcesSubmission, rememberPendingSubmission } from '@/features/solve/model/codeforcesExtension';
 import { ProblemStatement } from '@/features/solve/components/ProblemStatement';
 import { describeTestResult, runLocalTests, type LocalTestCase, type LocalTestResult } from '@/features/solve/model/solutionRunner';
+import { nextTestExperiment } from '@/features/solve/model/testExperiment';
 import { requestNavigation, type SolveTarget } from '@/app/navigation';
 
 const DRAFT_STORAGE_KEY = 'cf-tracker-solution-drafts';
@@ -83,8 +84,8 @@ function summarizeRun(results: readonly LocalTestResult[]): string {
   ];
   const issue = results.find(result => result.verdict === 'failed' || result.verdict === 'error');
   if (!issue) return counts.join(' · ') + '.';
-  const next = issue.verdict === 'failed'
-    ? ' Trace the input by hand and compare the expected and actual output.' : '';
+  const experiment = nextTestExperiment(issue);
+  const next = experiment ? ' Next experiment: ' + experiment : '';
   return `${counts.join(' · ')}. Review ${issue.label} in Tests. ${describeTestResult(issue)}${next}`;
 }
 
@@ -574,7 +575,9 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                     </div>
                   ))}
                   {results.length > 0 && <div className="space-y-3 border-t border-[rgb(var(--card-border))] pt-4">
-                    {results.map((result) => (
+                    {results.map((result) => {
+                      const experiment = nextTestExperiment(result);
+                      return (
                       <div key={result.id} className={`rounded-xl border border-[rgb(var(--card-border))] p-3 ${result.verdict === 'passed' ? 'motion-feedback' : ''}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-medium text-sm text-[rgb(var(--foreground))]">{result.label}</p>
@@ -584,11 +587,12 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
                           </span>
                         </div>
                         <p className="mt-2 text-xs text-[rgb(var(--muted-foreground))]">{describeTestResult(result)}</p>
+                        {experiment && <p className="mt-2 text-xs">Next experiment · {experiment}</p>}
                         {result.verdict === 'error' && diagnosticHint(language, result.stderr) && <p className="text-xs">{diagnosticHint(language, result.stderr)}</p>}
                         <pre tabIndex={0} aria-label="Program output" className="mt-2 max-h-48 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--foreground))]">{result.actual || '(no output)'}</pre>
                         {result.stderr && <pre tabIndex={0} aria-label="Standard error" className="mt-2 max-h-32 overflow-auto rounded-lg bg-[rgb(var(--muted))]/30 p-3 font-mono text-xs leading-5 text-[rgb(var(--warning-text))]">{result.stderr}</pre>}
                       </div>
-                    ))}
+                    ); })}
                   </div>}
                 </CardContent>
               </Card>
