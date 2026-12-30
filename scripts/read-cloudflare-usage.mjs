@@ -2,6 +2,7 @@
 import { createCipheriv, createPublicKey, publicEncrypt, randomBytes, constants } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { readOutcomeDiagnostics } from './cloudflare-outcome-diagnostics.mjs';
 
 const WORKER_QUERY = `query Usage($account: string!, $start: string!, $end: string!, $script: string!) {
   viewer { accounts(filter: { accountTag: $account }) {
@@ -74,7 +75,10 @@ export async function readUsage({ account, token, database, now = new Date(), fe
     aggregate(D1_QUERY, { account, start: window.startDate, end: window.endDate, database },
       'd1AnalyticsAdaptiveGroups', ['rowsRead', 'rowsWritten'], token, fetcher),
   ]);
-  return { window: { start: window.start, end: window.end }, worker, d1 };
+  const diagnostics = worker.status === 'observed' && worker.errors > 0
+    ? await readOutcomeDiagnostics({ account, token, start: window.start, end: window.end, fetcher })
+    : { status: 'not_requested' };
+  return { window: { start: window.start, end: window.end }, worker, d1, diagnostics };
 }
 
 export function encryptReport(report, publicKeyDer) {
