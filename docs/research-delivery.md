@@ -341,3 +341,19 @@ and a Chromium executable supporting unpacked extensions. Set `CHROME_PATH`
 or pass `--chrome` if necessary. The extension and browser profiles are
 temporary. This automated check does not establish screen-reader usability,
 zoom behavior in other browsers or WCAG conformance.
+
+### Anonymous production learner journey
+
+The [opt-in live smoke](../scripts/smoke-live-learner.py) verified the deployed
+desktop and mobile
+landing, Graphs Advanced recommendation, Solve statement and return to the
+same topic and level. The public statement for 717E rendered successfully.
+Each session made three catalog GETs and one statement GET, with no HTTP
+failures or account writes. The signed-out account check returned 401.
+
+Run `python scripts/smoke-live-learner.py --origin https://YOUR-TRACKER-HOST`
+with Playwright and Chromium installed. Use `--mobile` for the narrow
+viewport or `--chrome` to select an executable. This manual check contacts
+the deployed site and may exercise its upstream cache. It blocks non-GET
+requests and external origins. Keep it out of frequent automated schedules.
+It does not submit code, test authenticated accounts or establish learning gain.
