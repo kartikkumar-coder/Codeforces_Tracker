@@ -645,3 +645,13 @@ changes. Any database restore requires separate authorization and can lose
 subsequent writes. Check the affected time range and preserve current data
 before attempting recovery. Verify the resulting Worker and schema with
 read-only checks.
+
+## CI coverage reports
+
+The frontend and backend test jobs generate coverage reports. When the
+`CODECOV_TOKEN` repository secret is available, the jobs attempt Codecov uploads.
+Without it, the jobs retain the reports as separate workflow artifacts for seven
+days. Fork pull requests may not receive repository secrets and use the same
+fallback. Codecov failures remain non-blocking for releases. Configure the token
+in GitHub Actions secrets if external coverage reporting is desired. Do not put
+the token in the repository or logs.

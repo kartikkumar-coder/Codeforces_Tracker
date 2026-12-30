@@ -30,6 +30,7 @@ OPERATOR_ONLY_KEYS = frozenset(
         "CF_OWNER_PASSWORD",
         "CF_WORKER_BASE_URL",
         "CLOUDFLARE_ACCOUNT_ID",
+        "CODECOV_TOKEN",
         "GITHUB_REPO_URL",
     }
 )

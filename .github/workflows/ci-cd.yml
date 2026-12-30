@@ -85,12 +85,35 @@ jobs:
       - name: Test browser runner helpers
         run: npm run test:runners
 
-      - name: Upload coverage
+      - name: Check coverage upload configuration
+        id: coverage-config
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          if [ -n "$CODECOV_TOKEN" ]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Codecov token unavailable; retaining coverage as a workflow artifact.'
+          fi
+
+      - name: Upload coverage to Codecov
+        if: steps.coverage-config.outputs.configured == 'true'
         uses: codecov/codecov-action@v6
         with:
+          token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/lcov.info
           flags: frontend
           fail_ci_if_error: false
+
+      - name: Retain frontend coverage
+        if: steps.coverage-config.outputs.configured == 'false'
+        uses: actions/upload-artifact@v6
+        with:
+          name: frontend-coverage
+          path: coverage/lcov.info
+          retention-days: 7
+          if-no-files-found: error
 
   # Backend linting and type checking
   backend-lint:
@@ -149,12 +172,35 @@ jobs:
       - name: Verify public release smoke checks
         run: python -m unittest discover -s scripts -p "test_public_release_smoke.py"
 
-      - name: Upload coverage
+      - name: Check coverage upload configuration
+        id: coverage-config
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          if [ -n "$CODECOV_TOKEN" ]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Codecov token unavailable; retaining coverage as a workflow artifact.'
+          fi
+
+      - name: Upload coverage to Codecov
+        if: steps.coverage-config.outputs.configured == 'true'
         uses: codecov/codecov-action@v6
         with:
+          token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
           flags: backend
           fail_ci_if_error: false
+
+      - name: Retain backend coverage
+        if: steps.coverage-config.outputs.configured == 'false'
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-coverage
+          path: coverage.xml
+          retention-days: 7
+          if-no-files-found: error
 
   # Build frontend
   build-frontend:
