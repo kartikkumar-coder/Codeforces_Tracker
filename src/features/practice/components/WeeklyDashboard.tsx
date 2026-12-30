@@ -40,7 +40,24 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
   const { store, error } = useContestStore(contestStorageKey(accountId, handle));
   const [now, setNow] = useState(Date.now);
   const heading = useRef<HTMLHeadingElement>(null);
+  const contestSection = useRef<HTMLDivElement>(null);
+  const contestHeading = useRef<HTMLHeadingElement>(null);
+  const loadScheduleButton = useRef<HTMLButtonElement>(null);
+  const [scheduleRequested, setScheduleRequested] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (scheduleRequested || !contestSection.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        if (document.activeElement === loadScheduleButton.current) contestHeading.current?.focus({ preventScroll: true });
+        setScheduleRequested(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '200px' });
+    observer.observe(contestSection.current);
+    return () => observer.disconnect();
+  }, [scheduleRequested]);
   const contests = useQuery({ queryKey: ['contest-preparation-contests'], queryFn: () => cfApi.getContestCatalog(),
+    enabled: scheduleRequested,
     staleTime: query => query.state.data?.stale ? 0 : 5 * 60 * 1000 });
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -106,14 +123,17 @@ function Dashboard({ accountId, handle, training, goal, submissions, historyQual
         </li>)}</ul>
         <a className={link} href="#review-queue-title" onClick={event => revealSection(event, 'review-queue-title')}>Open spaced review</a>
       </div>
-      <div className="space-y-2">
-        <h3 className="font-semibold">Contest plans</h3>
+      <div ref={contestSection} className="space-y-2">
+        <h3 ref={contestHeading} tabIndex={-1} className="font-semibold">Contest plans</h3>
         {error ? <p>Saved contest plans could not be read.</p> : view.plans.length ? <ul>
           {view.plans.map(s => <li key={s.id}>{s.name} · {s.status}</li>)}
         </ul> : <p>No active local contest session.</p>}
         {contests.data?.stale && <p role="status">The contest schedule may be out of date.{' '}
           <button type="button" className={link} onClick={() => void contests.refetch()}>Retry schedule</button></p>}
-        {contests.isPending ? <p>Loading upcoming contests…</p> : contests.isError ? <p role="status">Upcoming contests unavailable.{' '}
+        {!scheduleRequested && !contests.data ? <button ref={loadScheduleButton} type="button" className={link} onClick={() => {
+          contestHeading.current?.focus({ preventScroll: true }); setScheduleRequested(true);
+        }}>Load upcoming contests</button> :
+          contests.isPending ? <p>Loading upcoming contests…</p> : contests.isError ? <p role="status">Upcoming contests unavailable.{' '}
           <button type="button" className={link} onClick={() => void contests.refetch()}>Retry</button></p> :
           view.upcoming.length ? <ul className="space-y-1 text-sm" aria-label="Upcoming contests this week">
             {view.upcoming.slice(0, 5).map(c => <li key={c.id}>{c.name} · {dateTime(c.startTimeSeconds * 1000)}</li>)}
