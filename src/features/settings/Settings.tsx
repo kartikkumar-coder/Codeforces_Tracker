@@ -33,15 +33,20 @@ function sectionFromHash(hash: string): SettingsSection {
     || section === 'privacy' || section === 'data' ? section : 'profile';
 }
 
+function openPracticeDataControl(fragment: string) {
+  requestNavigation('practice');
+  window.history.replaceState(window.history.state, '', '/practice#' + fragment);
+}
+
 function DataInventory() {
   return <section aria-labelledby="data-inventory-title" className="space-y-3">
     <h3 id="data-inventory-title" className="font-medium">Where your data lives</h3>
     <ul className="space-y-3 text-sm text-[rgb(var(--muted-foreground))]">
       <li><strong>Viewed Codeforces profile</strong> — Download public profile information from Privacy. This export does not include your tracker account or training records.</li>
       <li><strong>Practice training</strong> — Plans, reviews, goals and journal entries can be synced to your account. Manage sync and the server copy in{' '}
-        <PublicLink className="underline" href="/practice" destination="practice" onNavigate={() => requestNavigation('practice')}>Practice → Goals, insights and tools</PublicLink>.
+        <PublicLink className="underline" href="/practice#training-sync-heading" destination="practice" onNavigate={() => openPracticeDataControl('training-sync-heading')}>Manage training sync</PublicLink>.
         {' '}Turning sync off leaves the existing server copy in place.</li>
-      <li><strong>Local backups</strong> — The training backup excludes goals, diagnostics, transfer tasks, drafts and preferences. Competition plans have a separate backup in Practice. Lab code can be downloaded separately. Keep these files private.</li>
+      <li><strong>Local backups</strong> — The <PublicLink className="underline" href="/practice#training-backup-title" destination="practice" onNavigate={() => openPracticeDataControl('training-backup-title')}>training backup</PublicLink> excludes goals, diagnostics, transfer tasks, drafts and preferences. Use the separate <PublicLink className="underline" href="/practice#opportunity-backup-title" destination="practice" onNavigate={() => openPracticeDataControl('opportunity-backup-title')}>competition plan backup</PublicLink> for opportunities. Lab code can be downloaded separately. Keep these files private.</li>
       <li><strong>Tracker account</strong> — Download account-owned server data or delete the account under Data. Browser-local records and provider records have separate retention policies.</li>
     </ul>
     <PublicLink className="public-back-link" href="/privacy" destination="privacy" onNavigate={() => requestNavigation('privacy')}>Read the full data inventory</PublicLink>
