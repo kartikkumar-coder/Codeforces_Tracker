@@ -13,7 +13,7 @@ can receive network metadata. Browser isolation depends on the browser's
 sandbox and content security policy implementation. A failed isolated runtime
 shows an error and does not fall back to running on the application's origin.
 
-CheerpJ is loaded from its community CDN and the Java selector includes the
+CheerpJ is loaded from its community CDN. The Solve, study-lab and transfer Java selectors include the
 required “Built with CheerpJ” credit. Its published terms allow personal,
 educational and one-person-company use, including paid software with credit.
 Other business use may require an application licence. Confirm the owner's

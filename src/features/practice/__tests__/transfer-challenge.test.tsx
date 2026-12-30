@@ -78,6 +78,20 @@ describe('transfer practice journey', () => {
     expect(screen.queryByText(/Implementation transfer/)).not.toBeInTheDocument();
   });
 
+  it('shows the Java runtime credit before running and removes it for other languages', () => {
+    const scheduled = saveTransfer('one', 'binary-search', null, { type: 'schedule' }, now).progress!;
+    now += TRANSFER_DELAY;
+    saveTransfer('one', 'binary-search', scheduled, { type: 'start' }, now);
+    render(<TransferChallenge learningKey="one" topic="binary-search" />);
+    const language = screen.getByRole('combobox', { name: 'Language' });
+    expect(screen.queryByRole('link', { name: 'Built with CheerpJ' })).not.toBeInTheDocument();
+    fireEvent.change(language, { target: { value: 'java17' } });
+    expect(screen.getByRole('link', { name: 'Built with CheerpJ' })).toHaveAttribute('href', 'https://cheerpj.com');
+    expect(runLocalTests).not.toHaveBeenCalled();
+    fireEvent.change(language, { target: { value: 'python3' } });
+    expect(screen.queryByRole('link', { name: 'Built with CheerpJ' })).not.toBeInTheDocument();
+  });
+
   it('allows retry after runtime failure and requires a new check after editing', async () => {
     const scheduled = saveTransfer('one', 'sorting', null, { type: 'schedule' }, now).progress!;
     now += TRANSFER_DELAY;
