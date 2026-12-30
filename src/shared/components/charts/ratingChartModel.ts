@@ -11,6 +11,7 @@ export interface RatingChartPoint {
   readonly axisKey: string;
   readonly rating: number;
   readonly change: number;
+  readonly timestamp?: number;
   readonly contestLabel: string;
   readonly axisLabel: string;
   readonly tierName: string;
@@ -27,6 +28,24 @@ export interface RatingModel {
   readonly milestoneIndexes: ReadonlySet<number>;
   readonly legendItems: readonly ChartLegendItem[];
   readonly hasInvalidValue: boolean;
+  readonly timeDomain?: readonly [number, number];
+}
+
+export function isValidTimestamp(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && Number.isFinite(new Date(value * 1000).getTime());
+}
+
+export function ratingTableData(data: readonly RatingPoint[]) {
+  return {
+    columns: ['Contest', 'Date (UTC)', 'Rating', 'Change'],
+    rows: [...data].reverse().map((point) => {
+      const date = isValidTimestamp(point.date) ? new Date(point.date * 1000).toISOString().split('T')[0] : 'Unknown';
+      const change = point.changeSource === 'unknown' || !Number.isFinite(point.change)
+        ? 'Unknown'
+        : `${point.change > 0 ? '+' : ''}${point.change.toLocaleString('en-US')}${point.changeSource === 'derived' ? ' (derived)' : ''}`;
+      return [point.label, date, point.rating.toLocaleString('en-US'), change];
+    }),
+  };
 }
 
 const MAX_IMPACT_MILESTONES = 5;
@@ -37,14 +56,26 @@ export function ratingHistoryToPoints(history: readonly CFRatingChange[]): Ratin
     label: entry.contestName,
     rating: entry.newRating,
     change: deltas[index]?.change ?? 0,
+    changeSource: deltas[index]?.source ?? 'unknown',
     date: entry.ratingUpdateTimeSeconds,
   }));
 }
 
 export function formatAxisLabel(dateSeconds: number): string {
   const date = new Date(dateSeconds * 1000);
-  const month = date.toLocaleDateString('en-US', { month: 'short' });
-  return `${month} '${String(date.getFullYear()).slice(2)}`;
+  const month = date.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+  return `${month} '${String(date.getUTCFullYear()).slice(2)}`;
+}
+
+export function formatTimeAxisLabel(dateSeconds: number, spanSeconds: number): string {
+  const date = new Date(dateSeconds * 1000);
+  if (spanSeconds < 2 * 86400) {
+    return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  }
+  if (spanSeconds < 120 * 86400) {
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+  return formatAxisLabel(dateSeconds);
 }
 
 function selectMilestones(
@@ -87,9 +118,10 @@ export function buildRatingModel(
       axisKey: String(index),
       rating: point.rating,
       change: point.change,
+      timestamp: isValidTimestamp(point.date) ? point.date : undefined,
       contestLabel: point.label,
       axisLabel:
-        point.date !== undefined ? formatAxisLabel(point.date) : truncateLabel(point.label, 10),
+        isValidTimestamp(point.date) ? formatAxisLabel(point.date) : truncateLabel(point.label, 10),
       tierName: tier.name,
       tierAbbreviation: tier.abbreviation,
       tierColor: tier.color,
@@ -100,6 +132,12 @@ export function buildRatingModel(
   const ratings = points.map((point) => point.rating);
   const domain = niceRatingDomain(ratings);
   const peakRating = ratings.length > 0 ? Math.max(...ratings) : 0;
+  const hasOrderedDates = points.length > 1 && points.every((point, index) =>
+    point.timestamp !== undefined && (index === 0 || point.timestamp > (points[index - 1].timestamp ?? Infinity))
+  );
+  const timeDomain: readonly [number, number] | undefined = hasOrderedDates
+    ? [points[0].timestamp!, points[points.length - 1].timestamp!]
+    : undefined;
 
   return {
     points,
@@ -110,5 +148,6 @@ export function buildRatingModel(
     milestoneIndexes: selectMilestones(points, showMilestones),
     legendItems: buildLegendItems(),
     hasInvalidValue: points.some((point) => !Number.isFinite(point.rating)),
+    timeDomain,
   };
 }

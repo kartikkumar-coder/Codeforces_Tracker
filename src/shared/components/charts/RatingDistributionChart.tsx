@@ -73,6 +73,10 @@ export function RatingDistributionChart({
       height={height}
       className={cn('w-full', className)}
       emptyMessage="No solved problems to distribute yet."
+      tableData={{
+        columns: ['Problem rating', 'Solved', 'Share'],
+        rows: points.map((point) => [formatAxisNumber(point.rating), formatAxisNumber(point.count), formatPercent(point.count, total)]),
+      }}
     >
       {({ title: accessibleTitle, description: accessibleDescription }) => (
         <ResponsiveContainer width="100%" height={height}>
