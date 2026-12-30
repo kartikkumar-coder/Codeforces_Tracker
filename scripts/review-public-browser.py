@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -119,6 +120,40 @@ def main():
             expect(failed_sign_in).to_be_focused()
             failed_context.close()
             print("PASS sign-in chunk failure keeps Practice usable and restores focus")
+            preview_context = browser.new_context(service_workers="block", reduced_motion="reduce")
+            preview_context.route("**/*", route_request)
+            preview_context.route("**/api/auth/me", lambda route: route.fulfill(json={"user": {
+                "id": "fixture-user", "email": "fixture@example.test", "is_admin": False,
+                "created_at": "2026-01-01T00:00:00Z", "last_login_at": None,
+            }}))
+            preview_context.route("**/api/notifications/preferences", lambda route: route.fulfill(json={
+                "preferences": {"handle": "fixture", "contest_reminder": True, "rating_change": True,
+                    "streak_reminder": True, "weekly_summary": False, "weekly_email": False, "new_features": False,
+                    "reminder_hour": 18, "practice_reminder": False, "time_zone": "UTC", "practice_hour": 18,
+                    "quiet_start": 22, "quiet_end": 8}, "email_available": False, "email_verified": False, "email_failures": 0,
+            }))
+            preview_context.route("**/api/notifications/inbox*", lambda route: route.fulfill(json={"items": [], "unread": 0}))
+            preview_requests = []
+            def preview_activity(route):
+                preview_requests.append(route.request.method)
+                route.fulfill(json={"success": True, "data": [
+                    {"id": 1, "contest_id": 10, "creation_time_seconds": int(time.time()),
+                     "relative_time_seconds": 0, "problem": {"index": "A"}, "verdict": "OK"},
+                    {"id": 2, "contest_id": 10, "creation_time_seconds": int(time.time()),
+                     "relative_time_seconds": 0, "problem": {"index": "A"}, "verdict": "OK"},
+                ]})
+            preview_context.route("**/api/user/fixture/submissions*", preview_activity)
+            preview_page = preview_context.new_page()
+            preview_page.goto(origin + "/settings#notifications", wait_until="networkidle")
+            preview_page.get_by_text("Preview weekly summary").click()
+            assert not preview_requests
+            preview_page.get_by_role("button", name="Load activity preview").click()
+            expect(preview_page.get_by_role("status")).to_contain_text("2 submissions and 1 distinct accepted problem")
+            expect(preview_page.get_by_role("switch", name="Weekly summary")).not_to_be_checked()
+            expect(preview_page.get_by_role("link", name="Open weekly dashboard", exact=False)).to_have_attribute("href", "/practice#weekly-dashboard")
+            assert preview_requests == ["GET"] and not writes
+            preview_context.close()
+            print("PASS optional weekly preview uses a public GET without saving or sending")
             for width, height in [(1280, 900), (390, 844)]:
                 context = browser.new_context(viewport={"width": width, "height": height},
                                               reduced_motion="reduce", service_workers="block")

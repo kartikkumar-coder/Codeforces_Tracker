@@ -5,11 +5,13 @@ import { NotificationSettings } from '@/features/notifications/components/Notifi
 import { NotificationCenter } from '@/features/notifications/components/NotificationCenter';
 import type { NotificationSettings as SettingsData } from '@/shared/types/notificationTypes';
 import { useAccountStore } from '@/shared/state/accountStore';
+import type { CFSubmission } from '@/shared/types';
+import { weeklySummaryCounts } from '@/features/notifications/weeklySummary';
 
 const api = vi.hoisted(() => ({
   getNotificationSettings: vi.fn(), saveNotificationSettings: vi.fn(), getNotificationInbox: vi.fn(),
   readNotifications: vi.fn(), testNotification: vi.fn(), requestNotificationEmail: vi.fn(),
-  verifyNotificationEmail: vi.fn(), retryNotificationEmail: vi.fn(),
+  verifyNotificationEmail: vi.fn(), retryNotificationEmail: vi.fn(), getUserSubmissions: vi.fn(),
 }));
 vi.mock('@/shared/api/api', () => ({ cfApi: api }));
 
@@ -43,16 +45,53 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+function submission(id: number, contestId: number | null, index: string, time: number, verdict = 'OK'): CFSubmission {
+  return { id, contestId, creationTimeSeconds: time, relativeTimeSeconds: 0,
+    problem: { index, name: 'Fixture', type: 'PROGRAMMING', tags: [] }, author: { contestId: contestId ?? 0, members: [] },
+    verdict, testset: '', programmingLanguage: '', passedTestCount: 0, timeConsumedMillis: 0, memoryConsumedBytes: 0 };
+}
+
+it('counts only recent submissions and distinct known accepted problems', () => {
+  const now = 2_000_000;
+  expect(weeklySummaryCounts([
+    submission(1, 12, 'A', now), submission(2, 12, 'A', now - 10), submission(3, 13, 'A', now - 86400),
+    submission(4, null, 'A', now), submission(5, 14, '', now), submission(6, 15, 'B', now, 'WRONG_ANSWER'),
+    submission(7, 16, 'C', now - 7 * 86400 - 1), submission(8, 17, 'D', now + 1),
+  ], now)).toEqual({ submissions: 6, solved: 2 });
+});
+
 it('previews the weekly summary without enabling or sending notifications', async () => {
   mount(<NotificationSettings suggestedHandle="tourist" />);
   const preview = await screen.findByText('Preview weekly summary');
   fireEvent.click(preview);
-  expect(screen.getByText(/Example only/)).toBeVisible();
-  expect(screen.getByText(/8 submissions and 3 distinct accepted problems/)).toBeVisible();
-  expect(screen.getByRole('link', { name: /Open Practice/ })).toHaveAttribute('href', '/practice');
+  expect(api.getUserSubmissions).not.toHaveBeenCalled();
+  api.getUserSubmissions.mockResolvedValue([submission(1, 12, 'A', Math.floor(Date.now() / 1000))]);
+  fireEvent.click(screen.getByRole('button', { name: 'Load activity preview' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('1 submission and 1 distinct accepted problem');
+  expect(api.getUserSubmissions).toHaveBeenCalledWith('tourist', 1000, 1, false, expect.any(AbortSignal));
+  expect(screen.getByRole('link', { name: /Open weekly dashboard/ })).toHaveAttribute('href', '/practice#weekly-dashboard');
   expect(screen.getByRole('switch', { name: /Weekly summary/ })).not.toBeChecked();
   expect(api.saveNotificationSettings).not.toHaveBeenCalled();
   expect(api.testNotification).not.toHaveBeenCalled();
+});
+
+it('cancels a preview on handle change and retries failures without saving', async () => {
+  let finish!: (items: CFSubmission[]) => void;
+  api.getUserSubmissions.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce([]);
+  mount(<NotificationSettings suggestedHandle="tourist" />);
+  fireEvent.click(await screen.findByText('Preview weekly summary'));
+  fireEvent.click(screen.getByRole('button', { name: 'Load activity preview' }));
+  const signal = api.getUserSubmissions.mock.calls[0][4] as AbortSignal;
+  fireEvent.change(screen.getByLabelText('Codeforces handle'), { target: { value: 'new_handle' } });
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finish([submission(1, 12, 'A', Math.floor(Date.now() / 1000))]); });
+  expect(screen.queryByText(/1 submission and/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Load activity preview' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/retry/);
+  fireEvent.click(screen.getByRole('button', { name: 'Load activity preview' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('0 submissions and 0 distinct accepted problems');
+  expect(api.saveNotificationSettings).not.toHaveBeenCalled();
 });
 
 describe('notification settings and inbox', () => {

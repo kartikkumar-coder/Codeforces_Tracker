@@ -181,6 +181,29 @@ async def test_notification_storage_matches_d1(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
+async def test_weekly_summary_counts_known_distinct_problems_only(
+    notifications: NotificationService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 21, 19, tzinfo=timezone.utc).timestamp()
+    def submission(number: int, contest: int | None, index: str, age: int, verdict: str = "OK") -> CFSubmission:
+        return CFSubmission.model_validate({
+            "id": number, "contest_id": contest, "creation_time_seconds": int(now - age),
+            "relative_time_seconds": 0, "problem": {"index": index}, "verdict": verdict,
+        })
+    rows = [submission(1, 12, "A", 0), submission(2, 12, "A", 10), submission(3, 13, "A", 86400),
+            submission(4, None, "A", 0), submission(5, 14, "", 0), submission(6, 15, "B", 0, "WRONG_ANSWER"),
+            submission(7, 16, "C", 7 * 86400 + 1), submission(8, 17, "D", -1)]
+    monkeypatch.setattr(job.cf_api_service, "get_user_submissions", AsyncMock(return_value=rows))
+    prefs = NotificationPreferences(handle="tourist", weekly_summary=True, contest_reminder=False,
+                                    rating_change=False, streak_reminder=False)
+    await notifications.save_preferences("a", prefs)
+    await job._generate("a", prefs, now)
+    summary = (await notifications.inbox("a"))[0]
+    assert summary["body"] == "6 submissions and 2 distinct accepted problems in the last 7 days (up to 1,000 recent submissions)."
+    assert summary["href"] == "/practice#weekly-dashboard"
+
+
+@pytest.mark.anyio
 async def test_scheduled_events_deduplicate_and_respect_preferences(
     notifications: NotificationService, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -212,7 +235,7 @@ async def test_scheduled_events_deduplicate_and_respect_preferences(
     }
     assert len(inbox) == 5
     summary = next(item for item in inbox if item["kind"] == "weekly_summary")
-    assert summary["href"] == "/practice"
+    assert summary["href"] == "/practice#weekly-dashboard"
     assert summary["body"] == ("1 submission and 1 distinct accepted problem "
                                "in the last 7 days (up to 1,000 recent submissions).")
     await job._generate("b", NotificationPreferences(handle="tourist", contest_reminder=False,

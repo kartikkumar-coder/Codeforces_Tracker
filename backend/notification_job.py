@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -78,7 +79,9 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
             )
     if weekly_due:
         recent = [s for s in submissions if now - 7 * 86400 <= s.creationTimeSeconds <= now]
-        solved = {(s.contestId, str(s.problem.get("index", ""))) for s in recent if s.verdict == "OK"}
+        solved = {(s.contestId, s.problem["index"]) for s in recent
+                  if s.verdict == "OK" and s.contestId is not None and s.contestId > 0
+                  and isinstance(s.problem.get("index"), str) and re.fullmatch(r"[A-Z][0-9]{0,2}", s.problem["index"])}
         submission_label = "submission" if len(recent) == 1 else "submissions"
         problem_label = "problem" if len(solved) == 1 else "problems"
         await service.create_activity_event(
@@ -86,7 +89,7 @@ async def _generate(user_id: str, prefs: NotificationPreferences, now: float) ->
             "Your weekly activity summary",
             f"{len(recent)} {submission_label} and {len(solved)} distinct accepted {problem_label} "
             "in the last 7 days (up to 1,000 recent submissions).",
-            "/practice", prefs, email=prefs.weekly_email,
+            "/practice#weekly-dashboard", prefs, email=prefs.weekly_email,
         )
 
 
