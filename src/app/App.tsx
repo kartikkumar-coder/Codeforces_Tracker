@@ -877,11 +877,7 @@ function AppContent() {
               </Button>
             </div>
           )}
-          <ErrorBoundary
-            onError={(error, errorInfo) => {
-              console.error('App ErrorBoundary caught:', error, errorInfo);
-            }}
-          >
+          <ErrorBoundary>
             {currentUser && !isLoading && SUBMISSION_PAGES.has(activePage) && (
               <SubmissionCoverage
                 submissions={submissionsAvailable ? submissions : null}

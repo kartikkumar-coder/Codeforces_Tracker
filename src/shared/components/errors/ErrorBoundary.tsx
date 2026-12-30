@@ -14,6 +14,7 @@ interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
   errorInfo: ErrorInfo | null;
+  copyStatus: string | null;
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -21,6 +22,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     hasError: false,
     error: null,
     errorInfo: null,
+    copyStatus: null,
   };
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
@@ -29,9 +31,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     this.setState({ errorInfo });
-    console.error('ErrorBoundary caught an error:', error, errorInfo);
-    console.error('Error message:', error.message);
-    console.error('Error stack:', error.stack);
     this.props.onError?.(error, errorInfo);
   }
 
@@ -47,7 +46,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   reset = (): void => {
-    this.setState({ hasError: false, error: null, errorInfo: null });
+    this.setState({ hasError: false, error: null, errorInfo: null, copyStatus: null });
     this.props.onReset?.();
   };
 
@@ -72,7 +71,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   Something went wrong
                 </h2>
                 <p className="text-[rgb(var(--muted-foreground))]">
-                  We encountered an unexpected error. Our team has been notified.
+                  This view encountered an unexpected error. Try again or return to the home page.
                 </p>
               </div>
 
@@ -102,33 +101,31 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 >
                   Try Again
                 </Button>
-                <Button
-                  onClick={() => window.location.reload()}
-                  leftIcon={<Home className="w-4 h-4" />}
-                  variant="ghost"
-                >
-                  Go Home
-                </Button>
+                <a href="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 underline focus-visible:outline-2">
+                  <Home className="w-4 h-4" aria-hidden="true" /> Go Home
+                </a>
               </div>
 
               <Button
-                onClick={() => {
+                onClick={async () => {
                   const errorReport = {
-                    message: error?.message,
-                    stack: error?.stack,
-                    componentStack: this.state.errorInfo?.componentStack,
+                    errorType: error && ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'].includes(error.name) ? error.name : 'Error',
                     timestamp: new Date().toISOString(),
-                    userAgent: navigator.userAgent,
-                    url: window.location.href,
                   };
-                  navigator.clipboard.writeText(JSON.stringify(errorReport, null, 2));
+                  try {
+                    await navigator.clipboard.writeText(JSON.stringify(errorReport, null, 2));
+                    this.setState({ copyStatus: 'Diagnostic summary copied. It excludes the page URL and error details.' });
+                  } catch {
+                    this.setState({ copyStatus: 'Could not copy the diagnostic summary. Check clipboard permissions.' });
+                  }
                 }}
                 variant="ghost"
                 size="sm"
                 leftIcon={<Bug className="w-3 h-3" />}
               >
-                Copy Error Report
+                Copy diagnostic summary
               </Button>
+              {this.state.copyStatus && <p role="status" className="text-sm">{this.state.copyStatus}</p>}
             </CardContent>
           </Card>
         </div>
