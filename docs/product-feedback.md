@@ -77,3 +77,25 @@ operational monitor checks capacity, cleanup lag and missing gauges. Rejection
 logs contain only fixed categories, sampled per isolate. They cannot establish
 an exact rejection rate. See the [operations guide](operations-monitoring.md)
 for thresholds and startup timing.
+
+## Review feedback themes
+
+An authorized operator can count area and category selections over an explicit
+UTC date range using a protected SQLite snapshot. The end date is exclusive.
+The report opens the snapshot read-only and never selects message text.
+
+```powershell
+python -m scripts.report_feedback_themes --database PATH_TO_SNAPSHOT --start 2026-12-01 --end 2027-01-01
+```
+
+For D1, generate the equivalent read-only SQL and run it through the approved
+operator query process against the intended database.
+
+```powershell
+python -m scripts.report_feedback_themes --sql --start 2026-12-01 --end 2027-01-01
+```
+
+Counts describe voluntary submissions, including selections without text. They
+do not count distinct people or establish prevalence. Unrecognized values are
+grouped as `unknown`. Keep reports in restricted storage and avoid publishing
+small counts. Review any free text separately under the existing access rules.
