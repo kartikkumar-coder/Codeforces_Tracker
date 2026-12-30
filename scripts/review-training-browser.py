@@ -520,6 +520,9 @@ def main():
                 ("prefix-sums", "Prefix sums", "Daily balance queries"),
                 ("binary-search", "Binary search", "Factory completion time"),
                 ("graphs", "Graphs", "Relay reachability"),
+                ("two-pointers", "Two pointers", "Longest affordable stretch"),
+                ("shortest-paths", "Shortest paths", "Cheapest delivery"),
+                ("dp", "Dynamic programming", "Fewest tokens"),
             ]:
                 page.get_by_label("Choose a topic").select_option(topic)
                 levels.get_by_role("button", name=re.compile("^Foundation")).click()
@@ -542,7 +545,7 @@ def main():
                 queue.get_by_role("button", name="Delete transfer record").click()
                 queue.get_by_role("button", name="Confirm delete record").click()
                 expect(queue).to_have_count(0)
-            print("PASS core transfer topics preserve the selected target")
+            print("PASS core and extended transfer topics preserve the selected target")
             context.close()
             print("PASS delayed transfer scheduling, keyboard return, target preservation and deletion")
             context = browser.new_context(viewport={"width": 390, "height": 844},

@@ -1,13 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { readTransfer, TRANSFER_TOPICS, TRANSFER_UPDATED, transferKey, type TransferProgress, type TransferTopic } from '@/features/practice/model/transferTask';
+import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
 
 const TransferChallenge = lazy(() => import('@/features/practice/components/TransferChallenge')
   .then(module => ({ default: module.TransferChallenge })));
 
-const topicLabels: Record<TransferTopic, string> = {
-  implementation: 'Implementation', sorting: 'Sorting', 'prefix-sums': 'Prefix sums',
-  'binary-search': 'Binary search', graphs: 'Graphs',
-};
+const topicLabels = new Map(PRACTICE_TOPICS.map(topic => [topic.id, topic.title]));
+topicLabels.set('graphs', 'Graphs');
 
 function entries(scope: string): Partial<Record<TransferTopic, TransferProgress>> {
   const result: Partial<Record<TransferTopic, TransferProgress>> = {};
@@ -22,7 +21,7 @@ function TransferEntry({ scope, topic, progress, now }: {
   scope: string; topic: TransferTopic; progress: TransferProgress; now: number;
 }) {
   const [open, setOpen] = useState(false);
-  const label = topicLabels[topic];
+  const label = topicLabels.get(topic) ?? topic;
   const status = progress.completedAt !== null ? 'Completed' : now >= progress.dueAt ? 'Ready' : 'Due ' + new Date(progress.dueAt).toLocaleString();
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer py-2 font-medium text-[rgb(var(--primary))]">{label} transfer · {status}</summary>
