@@ -176,3 +176,14 @@ response is lost, an unrecorded test session can remain until its automatic
 expiry. The probe does not complete a payment or verify hosted checkout,
 webhook delivery, refunds, disputes or the deployed Worker. Complete those
 checks in an isolated, authorized test environment before live activation.
+
+## Study stages
+
+The report includes original guided, independent and transfer exercises for each
+curriculum topic. Guided exercises include an answer to check after attempting
+the task. Each week explains its suggested stage and gives a check. Two distinct
+recent Good or Easy self-ratings with no unresolved entry can start a topic at
+the independent stage. Later stages are conditional suggestions. Repeat an
+earlier stage if its check is difficult. Calendar reminders use the same plan
+and omit the guided answers. These suggestions do not establish mastery or
+prove that the paid offer is worth buying.

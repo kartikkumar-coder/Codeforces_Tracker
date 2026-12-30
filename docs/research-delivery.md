@@ -389,3 +389,11 @@ original question-led walkthroughs, an optional check and links to the next
 topic and the matching Practice level. Local tests check the example results,
 including duplicate values and short inputs. The standalone pages remain
 usable without JavaScript. Search demand and learning outcomes are unverified.
+
+### Report study stages
+
+The optional report now includes original topic-specific exercises, guided
+answers, checks and reasons for the suggested stage across all curriculum
+topics. Calendar reminders use the same schedule. Tests cover distinct review
+evidence, unresolved entries and privacy. This improves the proposed offer
+without establishing buyer demand or authorizing checkout.
