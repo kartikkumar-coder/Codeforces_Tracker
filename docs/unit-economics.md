@@ -1,5 +1,28 @@
 # Estimating product economics
 
+## Observed Cloudflare usage
+
+The repository owner can run `node scripts/request-cloudflare-usage.mjs` from an
+authenticated GitHub CLI session. It starts a manual read-only workflow on main
+and prints the decrypted aggregate report locally. The private key exists only
+in the local process. The public workflow log contains an authenticated encrypted
+report and the public recipient key. The job requires the existing Cloudflare
+secrets and an API token with Account Analytics Read permission. It does not
+change the Worker, database or customer records.
+
+The report covers seven complete UTC days for the `cf-tracker` Worker and the
+configured `DB` binding. Missing data or permission errors are reported as
+unavailable. Cloudflare adaptive analytics can be sampled and do not replace
+billing records. Worker requests omit static asset requests that bypass the
+Worker, and usage excludes other account resources, storage, support, taxes and
+payment costs. Use invoices, actual plan terms and a consistent learner count
+before estimating profit. See [Worker metrics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/)
+and [D1 metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/).
+
+Run `node --test scripts/cloudflare-usage.test.mjs` for the query, missing-data
+and encryption tests. The workflow is manual and restricted to the repository
+owner. If the local process exits before retrieval, start a new request.
+
 Use the local estimator to compare scenarios before choosing a price. It makes
 no network calls and does not read customer or payment records. Supply your own
 assumptions for each input.
