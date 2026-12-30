@@ -151,6 +151,14 @@ def main():
                 expect(page.locator('a[href*="codeforces.com"]')).to_have_count(0)
                 page.get_by_role("link", name="Back to pricing").click()
                 expect(page.get_by_role("heading", name="Simple pricing")).to_be_visible()
+                worksheet = page.get_by_role("link", name="Download free planning worksheet")
+                worksheet.focus()
+                with page.expect_download() as event:
+                    page.keyboard.press("Enter")
+                assert event.value.suggested_filename == "practice-plan-worksheet.md"
+                contents = Path(event.value.path()).read_text(encoding="utf-8")
+                for stage in ("Week 1 — Guided", "Week 2 — Independent", "Week 3 — Transfer", "Week 4 — Review and adjust"):
+                    assert stage in contents
                 if args.screenshots:
                     page.screenshot(path=str(directory / f"pricing-{width}.png"), full_page=True)
                 page.get_by_role("region", name="When you need an account").get_by_role("button", name="Sign in to your account").click()

@@ -11,8 +11,10 @@ The offer is disabled by default. Demand, retention and revenue remain untested.
 1. Use the [learner pilot](pilot-study.md) to observe the free path first.
    Record the number invited, number consenting and tasks completed. Ask what
    decisions the learner still finds difficult.
-2. Show a fictional report and ask the learner to explain how they would use
-   it next week. Record objections and alternatives they already use. Keep
+2. Show the free [manual worksheet](../public/examples/practice-plan-worksheet.md)
+   and the [fictional report](../public/examples/practice-report-sample.html).
+   Ask the learner how they would use each next week and what the generated
+   report adds. Record objections and alternatives they already use. Keep
    expressions of interest separate from purchases.
 3. Estimate costs using [unit economics](unit-economics.md). Include support
    time, acquisition spending and a tax reserve as assumptions. Run low,
