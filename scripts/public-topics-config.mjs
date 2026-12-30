@@ -18,3 +18,15 @@ export function escapeHtml(value) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
 }
+
+/** Headers for the public home and non-indexable interactive workspace routes. */
+export function publicSiteHeaders(origin, workspacePaths) {
+  const canonical = publicSiteOrigin(origin);
+  const paths = [...new Set([...workspacePaths, '/reset-password'])];
+  if (paths.some(path => !/^\/[a-z][a-z0-9-]*$/.test(path))) {
+    throw new Error('Workspace paths must be single lowercase path segments.');
+  }
+  const rules = paths.flatMap(path => [path, path + '/']);
+  return `\n/\n  Link: <${canonical}/>; rel="canonical"\n` +
+    [...rules, '/solve/*'].map(path => `\n${path}\n  X-Robots-Tag: noindex\n`).join('');
+}

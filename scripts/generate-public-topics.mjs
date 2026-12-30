@@ -1,12 +1,12 @@
 // Generate standalone, JavaScript-free public lesson pages after the Vite build.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
-import { escapeHtml, publicSiteOrigin } from './public-topics-config.mjs';
+import { escapeHtml, publicSiteOrigin, publicSiteHeaders } from './public-topics-config.mjs';
 
 const origin = publicSiteOrigin(process.env.PUBLIC_SITE_ORIGIN || undefined);
 const dist = resolve('dist');
@@ -55,8 +55,8 @@ try {
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     sitemapPaths.map(path => `  <url><loc>${escapeHtml(origin + path)}</loc></url>`).join('\n') + `\n</urlset>\n`;
   await writeFile(join(dist, 'sitemap.xml'), sitemap, 'utf8');
-  const robots = `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /settings\nDisallow: /friends\n` +
-    `Disallow: /overview\nDisallow: /solving\nDisallow: /consistency\nDisallow: /heatmap\nDisallow: /solve/\n` +
+  // Allow crawlers to read the noindex headers on interactive pages.
+  const robots = `User-agent: *\nAllow: /\nDisallow: /api/\n` +
     `Disallow: /reset-password\nSitemap: ${origin}/sitemap.xml\n`;
   await writeFile(join(dist, 'robots.txt'), robots, 'utf8');
   // Serve known SPA routes from static assets without sending all page views
@@ -67,6 +67,11 @@ try {
   ]);
   rewrites.push('/solve/:contest/:index / 200', '/solve/:contest/:index/ / 200');
   await writeFile(join(dist, '_redirects'), rewrites.join('\n') + '\n', 'utf8');
+  const workspacePaths = Object.entries(PAGE_PATHS)
+    .filter(([page]) => !['search', 'pricing', 'privacy', 'support'].includes(page))
+    .map(([, path]) => path);
+  const baseHeaders = await readFile(resolve('public/_headers'), 'utf8');
+  await writeFile(join(dist, '_headers'), baseHeaders + publicSiteHeaders(origin, workspacePaths), 'utf8');
   console.log(`Generated ${paths.length} public topic pages and ${sitemapPaths.length} sitemap URLs.`);
 } finally {
   await server.close();
