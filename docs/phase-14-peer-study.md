@@ -42,3 +42,16 @@ Run `python -m pytest backend/tests/test_peer_study.py -q` and
 `npm.cmd run test:run -- src/features/account/__tests__/peer-study.test.tsx`.
 Tests use isolated SQLite and a D1 binding fake. A live D1 migration and
 cross-device browser session require separate deployment verification.
+
+## Practice handoff and browser check
+
+A challenge links to its topic in Practice without changing the learner's
+selected difficulty. Each participant updates their shared count manually
+when they return to Friends. Opening a lesson sends no goal update.
+
+After building, run python scripts/review-peer-study-browser.py with
+Playwright and Chromium installed. Set CHROME_PATH or pass --chrome
+when needed. The fixture uses two isolated browser sessions and a fake API
+to check invitation, consent, updates, keyboard navigation, target preservation
+and revocation on desktop and mobile. It does not replace a study with
+consenting real participants.
