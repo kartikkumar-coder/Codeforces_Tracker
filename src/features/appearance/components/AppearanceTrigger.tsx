@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Palette } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { AppearancePanel } from '@/features/appearance/components/AppearancePanel';
+import { ErrorBoundary } from '@/shared/components/errors/ErrorBoundary';
+
+const AppearancePanel = lazy(() => import('@/features/appearance/components/AppearancePanel')
+  .then(({ AppearancePanel: panel }) => ({ default: panel })));
 
 const PANEL_MAX_WIDTH = 384;
 const VIEWPORT_GUTTER = 12;
@@ -81,7 +84,13 @@ export function AppearanceTrigger() {
           style={{ top, left, width, maxHeight }}
         >
           <h2 className="mb-4 text-base font-semibold text-[rgb(var(--foreground))]">Appearance</h2>
-          <AppearancePanel />
+          <ErrorBoundary fallback={<div role="alert" className="space-y-2 text-sm">
+            <p>Appearance controls could not be loaded. Your current settings are unchanged.</p>
+            <button type="button" className="mr-3 underline" onClick={() => { setOpen(false); triggerRef.current?.focus(); }}>Close</button>
+            <button type="button" className="underline" onClick={() => window.location.reload()}>Reload page</button>
+          </div>}>
+            <Suspense fallback={<p role="status">Loading appearance controls…</p>}><AppearancePanel /></Suspense>
+          </ErrorBoundary>
         </div>,
         document.body
       )}

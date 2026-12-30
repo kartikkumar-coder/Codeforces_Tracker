@@ -139,7 +139,7 @@ describe('two mounted choosers stay independent', () => {
 });
 
 describe('appearance trigger', () => {
-  it('exposes its expanded state and opens the panel on activation', () => {
+  it('exposes its expanded state and opens the panel on activation', async () => {
     render(<AppearanceTrigger />);
     const trigger = screen.getByRole('button', { name: 'Appearance' });
 
@@ -149,6 +149,7 @@ describe('appearance trigger', () => {
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('group', { name: 'Appearance' })).toBeInTheDocument();
+    expect(await screen.findByRole('radiogroup', { name: 'Background' })).toBeVisible();
   });
   it('closes on Escape and returns focus to the trigger', () => {
     render(<AppearanceTrigger />);
