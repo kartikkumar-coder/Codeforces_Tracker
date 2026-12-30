@@ -94,7 +94,11 @@ def main() -> None:
                             ready = path.endswith("/tourist")
                             route.fulfill(json={"eligible": ready, "topics": int(ready),
                                                 "focusTopics": ["graphs"] if ready else [], "dueReviews": int(ready),
-                                                "recentReviews": 0, "unresolvedEntries": 0})
+                                                "recentReviews": 0, "unresolvedEntries": 0,
+                                                "firstWeek": {"topicId": "graphs", "stage": "Guided", "focus": "Graph traversal",
+                                                              "exercise": "Trace a graph by hand.", "check": "Explain the visited set.",
+                                                              "reason": "No recent reviews.", "study": 20, "review": 20,
+                                                              "practice": 60} if ready else None})
                         elif path == "/api/billing/reports/tourist":
                             route.fulfill(content_type="text/plain", body="# Practice report for tourist")
                         elif path == "/api/billing/reports/tourist/calendar":
@@ -116,6 +120,7 @@ def main() -> None:
                 expect(page.get_by_role("link", name="refund policy (opens in new tab)")).to_have_attribute("href", POLICIES["refundPolicyUrl"])
                 checkout = page.get_by_role("button", name="Continue to secure checkout")
                 expect(checkout).to_have_count(0)
+                expect(page.get_by_role("heading", name="Your first week preview")).to_have_count(0)
                 profile = page.get_by_label("Profile for report preview")
                 profile.select_option("empty")
                 preview = page.get_by_role("button", name="Preview profile")
@@ -127,6 +132,9 @@ def main() -> None:
                 preview.focus()
                 page.keyboard.press("Enter")
                 expect(page.get_by_text("First suggested topics graphs.")).to_be_visible()
+                expect(page.get_by_role("heading", name="Your first week preview")).to_be_visible()
+                expect(page.get_by_text("Trace a graph by hand.", exact=False)).to_be_visible()
+                expect(page.get_by_text("Explain the visited set.", exact=False)).to_be_visible()
                 checkout.focus()
                 page.keyboard.press("Enter")
                 expect(page.get_by_text("The offer or selected profile changed.", exact=False)).to_be_visible()

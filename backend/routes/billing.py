@@ -123,7 +123,7 @@ async def readiness(request: Request, response: Response,
     except BillingError as exc:
         raise HTTPException(exc.status, exc.message, headers=PRIVATE) from exc
     response.headers.update(PRIVATE)
-    return result
+    return dict(result)
 
 
 async def _report_snapshot(request: Request, handle: str, current: CurrentSession) -> tuple[TrainingSnapshot, BillingConfig | None]:

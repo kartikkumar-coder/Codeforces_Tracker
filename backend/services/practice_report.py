@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import TypedDict
 
 from backend.services.report_curriculum import EXERCISES, GUIDED_ANSWERS
 from backend.services.training_sync import Card, ReviewEvent, TrainingDocument
@@ -48,6 +49,28 @@ class ReportEvidence:
     budget: int
 
 
+class WeekPreview(TypedDict):
+    topicId: str
+    stage: str
+    focus: str
+    exercise: str
+    check: str
+    reason: str
+    study: int
+    review: int
+    practice: int
+
+
+class ReportPreview(TypedDict):
+    eligible: bool
+    topics: int
+    focusTopics: list[str]
+    dueReviews: int
+    recentReviews: int
+    unresolvedEntries: int
+    firstWeek: WeekPreview | None
+
+
 def _evidence(document: TrainingDocument, now_ms: int) -> ReportEvidence:
     training = document.training
     history = training.reviewHistory
@@ -68,12 +91,18 @@ def _evidence(document: TrainingDocument, now_ms: int) -> ReportEvidence:
                           document.goal.weeklyMinutes if document.goal else training.minutes)
 
 
-def report_preview(state: dict, now_ms: int) -> dict[str, int | bool | list[str]]:
-    """Describe the evidence a report can use without exposing journal text."""
+def report_preview(state: dict, now_ms: int) -> ReportPreview:
+    """Preview the first suggested week without exposing private notes or problem IDs."""
     evidence = _evidence(TrainingDocument.model_validate(state), now_ms)
+    week = _weeks(evidence)[0] if evidence.topics else None
+    first: WeekPreview | None = None if week is None else {
+        "topicId": week.topic, "stage": week.stage, "focus": week.focus, "exercise": week.exercise,
+        "check": week.check, "reason": week.reason, "study": week.study, "review": week.review,
+        "practice": week.practice,
+    }
     return {"eligible": bool(evidence.topics), "topics": len(evidence.topics), "focusTopics": evidence.topics[:3],
             "dueReviews": len(evidence.due), "recentReviews": len(evidence.reviews),
-            "unresolvedEntries": sum(evidence.open_errors.values())}
+            "unresolvedEntries": sum(evidence.open_errors.values()), "firstWeek": first}
 
 
 def _weeks(evidence: ReportEvidence) -> list[ReportWeek]:

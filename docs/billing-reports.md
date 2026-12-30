@@ -13,7 +13,10 @@ reminders. The dates start on the current UTC date and can be moved after
 import. The file contains suggested study tasks and omits journal text.
 Importing a new export can create duplicates in some calendar applications.
 
-Before checkout, select a synced profile and preview the evidence counts. A
+Before checkout, select a synced profile and preview the evidence counts and
+first suggested week, including its exercise, check, stage and time allocation.
+The preview uses the same plan as the report and omits private notes and problem
+identifiers. Suggestions can change after a profile sync. A
 profile qualifies when it has a topic goal, a due review, a review in the last
 28 days, or an unresolved journal entry. Empty snapshots and rating-only goals
 do not qualify. Add evidence in Practice and sync again to make a profile

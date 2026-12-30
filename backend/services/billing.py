@@ -10,7 +10,7 @@ from backend.services.billing_provider import (
     BillingConfig, ProviderError, checkout_url, stripe_request,
 )
 from backend.services.notifications import now_seconds
-from backend.services.practice_report import report_preview
+from backend.services.practice_report import ReportPreview, report_preview
 from backend.services.training_sync import SCHEMA as TRAINING_SCHEMA, TrainingSyncService
 from backend.storage import D1Database, Database, SqliteDatabase, Statement
 
@@ -118,8 +118,8 @@ class BillingService:
         )
         return [str(row["handle_key"]) for row in rows]
 
-    async def preview(self, user_id: str, handle: str) -> dict[str, int | bool | list[str]]:
-        """Check a selected synced profile and return only report evidence counts."""
+    async def preview(self, user_id: str, handle: str) -> ReportPreview:
+        """Return report evidence and a privacy-safe first-week preview for a synced profile."""
         try:
             snapshot = await TrainingSyncService(self.database).get(user_id, handle)
             if snapshot.state is None:

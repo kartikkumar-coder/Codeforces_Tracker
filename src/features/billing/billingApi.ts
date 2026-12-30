@@ -16,6 +16,18 @@ export interface ReportStatus {
   moreProfiles: boolean;
 }
 
+export interface ReportWeekPreview {
+  topicId: string;
+  stage: string;
+  focus: string;
+  exercise: string;
+  check: string;
+  reason: string;
+  study: number;
+  review: number;
+  practice: number;
+}
+
 export interface ReportPreview {
   eligible: boolean;
   topics: number;
@@ -23,6 +35,7 @@ export interface ReportPreview {
   dueReviews: number;
   recentReviews: number;
   unresolvedEntries: number;
+  firstWeek: ReportWeekPreview | null;
 }
 
 export interface CheckoutTerms {
