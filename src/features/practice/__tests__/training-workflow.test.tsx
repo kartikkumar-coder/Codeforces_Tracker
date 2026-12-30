@@ -196,6 +196,40 @@ describe('training workflow', () => {
     }
   });
 
+  it.each([
+    ['training-sync-heading', 'Training sync'],
+    ['training-backup-title', 'Local training backup'],
+    ['opportunity-backup-title', 'Back up or restore opportunity plans'],
+  ])('opens and focuses the data control %s for a guest', async (fragment, name) => {
+    window.history.replaceState({}, '', '/practice?topic=implementation#' + fragment);
+    try {
+      render(<Practice {...props} />);
+      const target = await screen.findByText(name, {}, { timeout: 5000 });
+      await waitFor(() => expect(target).toHaveFocus());
+      expect(target.closest('details')).toHaveAttribute('open');
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
+      if (fragment === 'training-sync-heading') expect(screen.getByText(/Sign in and open a profile to sync/)).toBeVisible();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('reopens a data control when history returns to its fragment', async () => {
+    window.history.replaceState({}, '', '/practice#training-backup-title');
+    try {
+      render(<Practice {...props} />);
+      const heading = await screen.findByRole('heading', { name: 'Local training backup' });
+      await waitFor(() => expect(heading).toHaveFocus());
+      fireEvent.click(screen.getByText('Goals, insights and tools'));
+      expect(heading.closest('details')).not.toHaveAttribute('open');
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(heading.closest('details')).toHaveAttribute('open');
+      expect(heading).toHaveFocus();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('keeps a planner fragment focused when a topic is also requested', async () => {
     window.history.replaceState({}, '', '/practice?topic=implementation#opportunity-planner-title');
     try {

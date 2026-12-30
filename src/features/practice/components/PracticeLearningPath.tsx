@@ -96,7 +96,8 @@ const ProgressInsightsPanel = lazy(() => import('@/features/practice/components/
 const TrainingSyncPanel = lazy(() => import('@/features/practice/components/TrainingSyncPanel').then(m => ({ default: m.TrainingSyncPanel })));
 const TrainingBackupPanel = lazy(() => import('@/features/practice/components/TrainingBackupPanel').then(m => ({ default: m.TrainingBackupPanel })));
 const GoalPathPanel = lazy(() => import('@/features/practice/components/GoalPathPanel').then(m => ({ default: m.GoalPathPanel })));
-const TOOL_SECTIONS = new Set(['opportunity-planner-title', 'contest-preparation-title', 'goal-path-title']);
+const TOOL_SECTIONS = new Set(['opportunity-planner-title', 'contest-preparation-title', 'goal-path-title',
+  'training-sync-heading', 'training-backup-title', 'opportunity-backup-title']);
 
 function FocusOpenedTool() {
   useEffect(() => {
@@ -277,13 +278,19 @@ function LearningPath({
   }, [toolsOpened, goals.goal, topicScoped, onRequestFullBank]);
   useEffect(() => {
     const reveal = () => {
-      if (!TOOL_SECTIONS.has(window.location.hash.slice(1))) return;
+      const id = window.location.hash.slice(1);
+      if (!TOOL_SECTIONS.has(id)) return;
       if (toolsDetails.current) toolsDetails.current.open = true;
       setToolsOpened(true);
+      if (focusPracticeSection(id)) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
     };
     reveal();
     window.addEventListener('hashchange', reveal);
-    return () => window.removeEventListener('hashchange', reveal);
+    window.addEventListener('popstate', reveal);
+    return () => {
+      window.removeEventListener('hashchange', reveal);
+      window.removeEventListener('popstate', reveal);
+    };
   }, []);
   const [levelChoice, setLevelChoice] = useState<{ topicId: string; level: MasteryLevel } | null>(
     () => initialTopic && initialLevel ? { topicId: initialTopic, level: initialLevel } : null);

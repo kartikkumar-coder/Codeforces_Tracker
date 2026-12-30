@@ -81,7 +81,7 @@ export function OpportunityBackupPanel({ profile, storageKey, store, blocked, up
   }
 
   return <details className="space-y-3 rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
-    <summary className="cursor-pointer font-medium text-[rgb(var(--primary))] focus-visible:outline-2">Back up or restore opportunity plans</summary>
+    <summary className="cursor-pointer font-medium text-[rgb(var(--primary))] focus-visible:outline-2"><span id="opportunity-backup-title" tabIndex={-1}>Back up or restore opportunity plans</span></summary>
     <div className="mt-3 space-y-3">
       <p>Download a private JSON file for this account and Codeforces profile. It includes competition links, checklists and any self-reported prize amounts. Restore adds new plans and keeps existing ones on conflicts.</p>
       <button type="button" className={button} disabled={blocked} onClick={download}>Download opportunity backup</button>

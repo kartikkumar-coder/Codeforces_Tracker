@@ -15,7 +15,9 @@ describe('Settings data controls', () => {
     expect(screen.getByRole('link', { name: 'Read about data and privacy' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('button', { name: 'Export viewed profile' })).toBeDisabled();
     expect(screen.getByRole('heading', { name: 'Where your data lives' })).toBeVisible();
-    expect(screen.getByRole('link', { name: /Practice → Goals, insights and tools/ })).toHaveAttribute('href', '/practice');
+    expect(screen.getByRole('link', { name: 'Manage training sync' })).toHaveAttribute('href', '/practice#training-sync-heading');
+    expect(screen.getByRole('link', { name: 'training backup' })).toHaveAttribute('href', '/practice#training-backup-title');
+    expect(screen.getByRole('link', { name: 'competition plan backup' })).toHaveAttribute('href', '/practice#opportunity-backup-title');
     fireEvent.click(screen.getByRole('button', { name: 'Clear Cache' }));
     expect(clear).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Data' }));

@@ -371,8 +371,21 @@ def main():
                 expect(page.get_by_text("marked practiced in this browser.", exact=False)).to_be_visible()
                 assert page.evaluate("getComputedStyle(document.documentElement).scrollBehavior") == "auto"
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                for label, fragment in [("Manage training sync", "training-sync-heading"),
+                                        ("training backup", "training-backup-title"),
+                                        ("competition plan backup", "opportunity-backup-title")]:
+                    page.goto(origin + "/settings#data", wait_until="networkidle")
+                    link = page.get_by_role("link", name=label, exact=True)
+                    link.focus()
+                    page.keyboard.press("Enter")
+                    expect(page).to_have_url(origin + "/practice#" + fragment)
+                    expect(page.locator("#" + fragment)).to_be_focused()
+                    page.reload(wait_until="networkidle")
+                    expect(page.locator("#" + fragment)).to_be_focused()
+                    page.go_back(wait_until="networkidle")
+                    expect(page.get_by_role("button", name="Data", exact=True)).to_have_attribute("aria-pressed", "true")
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, practiced focus, reload, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, data links and history, practiced focus, reload, reduced motion, width")
                 context.close()
             problems_unavailable = True
             context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce", service_workers="block")
