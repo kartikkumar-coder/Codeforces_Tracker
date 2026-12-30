@@ -269,3 +269,17 @@ mobile was 3,794 ms and 3,715 ms. Cold first-response gzip sizes were 14,853
 and 1,551 bytes. Warm cache outcomes varied between trials. These small,
 simulated samples do not establish a 30% readiness improvement or isolate the
 index's effect on navigation time.
+
+### Deferred weekly contest schedule
+
+The weekly dashboard now requests the contest schedule when its contest
+section approaches the viewport or the learner activates Load upcoming
+contests. Browsers without IntersectionObserver load it immediately. The
+existing shared query cache and explicit retry remain in use.
+
+A controlled desktop and mobile comparison used 11,643 synthetic problems.
+Before scrolling, the base requested the contest schedule once at each width
+and the updated build made zero requests. After scrolling to Contest plans,
+both builds had made one request at each width. This verifies request deferral
+and access to the schedule. It does not establish a 30% readiness gain or
+measure production latency.

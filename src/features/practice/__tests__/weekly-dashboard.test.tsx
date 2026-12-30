@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
 import { weeklyDashboard, localWeek } from '@/features/practice/model/weeklyDashboard';
@@ -30,9 +30,41 @@ beforeEach(() => {
   vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
   vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 describe('weekly dashboard', () => {
+  it.each(['visible', 'requested'] as const)('loads the schedule only when %s', async trigger => {
+    let notify: IntersectionObserverCallback = () => {};
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { notify = callback; }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    api.getContestCatalog.mockResolvedValue({ contests: [contest(1, now + 1000)], stale: false });
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(<QueryClientProvider client={client}>
+      <WeeklyDashboard accountId={null} handle="" training={emptyTrainingState()} goal={null}
+        submissions={null} historyQuality="unavailable" />
+    </QueryClientProvider>);
+    expect(observe).toHaveBeenCalledOnce();
+    expect(api.getContestCatalog).not.toHaveBeenCalled();
+    if (trigger === 'visible') {
+      act(() => notify([{ isIntersecting: false } as IntersectionObserverEntry], {} as IntersectionObserver));
+      expect(api.getContestCatalog).not.toHaveBeenCalled();
+      act(() => notify([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Load upcoming contests' }));
+    }
+    await screen.findByText(/Contest 1/);
+    expect(api.getContestCatalog).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalled();
+    view.unmount();
+    client.clear();
+  });
+
   it('labels stale schedules and replaces them after an explicit retry', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     api.getContestCatalog.mockResolvedValueOnce({ contests: [contest(1, now + 1000)], stale: true })
@@ -42,6 +74,7 @@ describe('weekly dashboard', () => {
       <WeeklyDashboard accountId={null} handle="" training={emptyTrainingState()} goal={null}
         submissions={null} historyQuality="unavailable" />
     </QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Load upcoming contests' }));
     expect(await screen.findByText(/contest schedule may be out of date/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry schedule' }));
     await screen.findByText(/Contest 2/);
@@ -121,6 +154,7 @@ describe('weekly dashboard', () => {
     const rendered = render(renderDashboard('a', 'alpha'));
     expect(screen.getByText('Private round · running')).toBeTruthy();
     expect(screen.getByText(/History is partial/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load upcoming contests' }));
     await screen.findByText(/Upcoming contests unavailable/);
     screen.getByRole('button', { name: 'Retry' }).click();
     await screen.findByText(/Contest 1/);
