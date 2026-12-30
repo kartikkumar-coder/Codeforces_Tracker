@@ -15,8 +15,11 @@ function describeAuthError(error: unknown): string {
   return 'Could not complete that request. Please try again.';
 }
 
-export function AuthDialog() {
-  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
+export function AuthDialog({ initiallyOpen = false, takeInitialOpener }: {
+  initiallyOpen?: boolean; takeInitialOpener?: () => HTMLElement | null;
+} = {}) {
+  const [open, setOpen] = useState(() => initiallyOpen || new URLSearchParams(window.location.search).get('signin') === '1');
+  const initialOpenerRef = useRef(takeInitialOpener);
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,7 +54,8 @@ export function AuthDialog() {
 
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = initialOpenerRef.current?.() ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    initialOpenerRef.current = undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();

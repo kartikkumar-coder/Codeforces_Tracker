@@ -32,7 +32,7 @@ import { SearchPage } from '@/features/search/Search';
 import { PricingPage } from '@/features/public/PricingPage';
 import { DataPrivacyPage } from '@/features/public/DataPrivacyPage';
 import { PublicLink } from '@/features/public/PublicLink';
-import { AuthDialog } from '@/features/account/components/AuthDialog';
+import { DeferredAuthDialog } from '@/features/account/components/DeferredAuthDialog';
 import { useAccountStore } from '@/shared/state/accountStore';
 import { useCacheStore } from '@/shared/state/cacheStore';
 import { RouteLoadBoundary } from '@/app/components/RouteLoadBoundary';
@@ -946,7 +946,7 @@ function AppContent() {
       <DeferredCommandPalette />
       {/* Keyboard shortcuts help modal */}
       <KeyboardShortcutsHelp />
-      <AuthDialog />
+      <DeferredAuthDialog />
     </div>
   );
 }

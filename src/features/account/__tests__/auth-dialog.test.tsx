@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AuthDialog } from '@/features/account/components/AuthDialog';
+import { DeferredAuthDialog } from '@/features/account/components/DeferredAuthDialog';
 import { openAuthDialog } from '@/shared/events/authDialogEvents';
 import { createAxiosMock } from '@/testing/mocks/axiosMock';
 import { resetAccountStoreForTests, useAccountStore } from '@/shared/state/accountStore';
@@ -43,6 +44,32 @@ beforeEach(() => {
 });
 
 describe('the sign-in and sign-up view', () => {
+  it('opens the deferred dialog, preserves recovery access and restores the opener', async () => {
+    render(<><button type="button" onClick={openAuthDialog}>Open account</button><DeferredAuthDialog /></>);
+    const opener = screen.getByRole('button', { name: 'Open account' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in' });
+    expect(screen.getByLabelText(/Email/)).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(dialog).toHaveAccessibleName('Reset your password');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(opener).toHaveFocus();
+    fireEvent.click(opener);
+    expect(await screen.findByRole('dialog', { name: 'Sign in' })).toBeVisible();
+  });
+
+  it('opens the deferred sign-in return link and removes its flag', async () => {
+    window.history.replaceState(null, '', '/?signin=1');
+    try {
+      render(<DeferredAuthDialog />);
+      expect(await screen.findByRole('dialog', { name: 'Sign in' })).toBeVisible();
+      await waitFor(() => expect(window.location.search).toBe(''));
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('contains keyboard focus, supports arrow-key tabs, and restores the opener on Escape', () => {
     render(<><button type="button" onClick={openAuthDialog}>Open account</button><AuthDialog /></>);
     const opener = screen.getByRole('button', { name: 'Open account' });
