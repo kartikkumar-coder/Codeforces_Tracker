@@ -18,7 +18,13 @@ function apply(base: LearningPreferences, changes: readonly Change[]): LearningP
 
 /** Rebase explicit edits on the latest local copy and retain failed writes for retry. */
 export function useLearningPreferences(key: string, initialTopic: string | null) {
-  const [preferences, publishState] = useState(() => apply(readLearningPreferences(key), pending.get(key) ?? []));
+  const [preferences, publishState] = useState(() => {
+    const current = apply(readLearningPreferences(key), pending.get(key) ?? []);
+    // Use the linked topic on the first render. The effect below persists it
+    // against the latest saved copy without requesting the old topic first.
+    return initialTopic && PRACTICE_TOPICS.some(topic => topic.id === initialTopic)
+      ? { ...current, selectedTopic: initialTopic } : current;
+  });
   const visible = useRef(preferences);
   const [error, setError] = useState<string | null>(() => pending.has(key)
     ? 'Learning changes are waiting to be saved. Retry browser storage.'

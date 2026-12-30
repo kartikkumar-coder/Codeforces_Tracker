@@ -35,6 +35,22 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('training workflow', () => {
+  it.each(['&level=foundation', '', '&level=invalid'])('requests the linked topic without fetching the saved topic (%s)', async level => {
+    storage.set(learningStorageKey(null, ''), JSON.stringify({ selectedTopic: 'binary-search', read: [], skipped: [], practiced: [] }));
+    window.history.replaceState({}, '', '/practice?topic=implementation' + level);
+    try {
+      render(<Practice {...props} />);
+      await screen.findByRole('heading', { name: 'Implementation problem bank' });
+      const calls = vi.mocked(cfApi.getPracticeCatalogPage).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.every(([options]) => options.tags.includes('implementation'))).toBe(true);
+      expect(calls.every(([options]) => options.maximumRating !== undefined)).toBe(true);
+      expect(screen.getByLabelText('Choose a topic')).toHaveValue('implementation');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('keeps the selected level usable while review suggestions load and retry', async () => {
     const card = createReview({ contestId: 2000, index: 'A', name: 'Review me', rating: 1200 }, 'implementation', 'manual', NOW - 10 * DAY);
     storage.set(key, JSON.stringify({ ...emptyTrainingState(), cards: [card] }));
