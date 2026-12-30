@@ -114,6 +114,12 @@ retention, access, cost and URL handling before relying on production logs.
 
 ## Independent schedule watchdog
 
+The public-availability workflow also reads the operational marker directly
+and fails if it is missing, more than three hours old or invalid. This provides
+an independent check when the operational workflow itself stops running.
+Manual runs do not refresh the marker. Both workflows still depend on GitHub
+schedule delivery and notification routing, which must be verified separately.
+
 Scheduled GitHub runs record a fixed workflow name and database timestamp in
 the dedicated workflow_heartbeats table before running their checks. Manual
 runs do not record a heartbeat. The two workflows use the existing Cloudflare
