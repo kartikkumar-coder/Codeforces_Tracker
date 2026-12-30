@@ -276,3 +276,12 @@ benchmark measured 62.4 ms for repeated mastery and date scans and 18.7 ms for
 the indexed calculation, with identical results. The separate browser run did
 not demonstrate the proposed 30% readiness improvement. See
 [performance diagnostics](performance-diagnostics.md) for conditions and limits.
+
+### Account data download
+
+Settings now offers a password-confirmed download of account-owned server data.
+It excludes credentials, tokens, other people's private data and browser-only
+records. Oversized exports fail without a partial download. The
+[privacy inventory](data-privacy.md) describes the limits and separate provider
+and backup retention. Isolated SQLite and D1 tests cover ownership, session
+changes and limits, and UI tests cover account switching during download.

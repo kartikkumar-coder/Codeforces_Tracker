@@ -41,6 +41,7 @@ from backend.services.cf_api import CACHE_HEADER_NAME, STALE_EXPIRY_HEADER_NAME,
 from backend.services.auth import Account, AuthError, Session
 from backend.services import login_throttle, password_reset
 from backend.services.account_deletion import DeletionUnavailableError, delete_account
+from backend.services.account_export import ExportAuthenticationError, ExportTooLarge, export_account
 from backend.services.notification_email import EmailDeliveryError, email_configured, public_url, send_email
 from backend.services.training_sync import (
     MAX_REQUEST_BYTES,
@@ -208,6 +209,36 @@ class DeleteAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(min_length=1, max_length=256)
     confirmation: Literal["DELETE"]
+
+
+class AccountExportRequest(BaseModel):
+    """The current password for a private account data download."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/export-account", openapi_extra=_json_body_schema(AccountExportRequest))
+async def export_account_data(request: Request, response: Response,
+                              current: CurrentSession = Depends(require_user)) -> dict[str, object]:
+    """Download account-owned data after reauthentication and a session recheck."""
+    require_browser_intent(request)
+    if request.headers.get("x-account-id") != current.account.id:
+        raise HTTPException(412, "Account changed. Refresh and try again.", headers=_PRIVATE_HEADERS)
+    payload = await _private_json(request, AccountExportRequest)
+    if not await password_reset.allow_attempt(auth_service, current.account.id, "account-export", limit=5):
+        raise HTTPException(429, "Too many attempts. Try again later.", headers={**_PRIVATE_HEADERS, "Retry-After": "900"})
+    try:
+        result = await export_account(auth_service, current.account.id, current.session.id, payload.password)
+    except ExportAuthenticationError:
+        raise HTTPException(403, "Password or session changed. Sign in again and retry.", headers=_PRIVATE_HEADERS) from None
+    except ExportTooLarge:
+        raise HTTPException(413, "This account exceeds the download limit. Use individual exports or contact support.",
+                            headers=_PRIVATE_HEADERS) from None
+    except Exception:
+        raise HTTPException(503, "Account export is temporarily unavailable.", headers=_PRIVATE_HEADERS) from None
+    response.headers.update(_PRIVATE_HEADERS)
+    return result
 
 
 @router.post("/delete-account", status_code=204)
