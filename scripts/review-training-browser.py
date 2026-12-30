@@ -33,10 +33,45 @@ def open_tools(page):
         summary.click()
 
 
+def review_lazy_sections(browser, origin, route_request):
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  reduced_motion="reduce", service_workers="block")
+    blocked = set()
+    allow_chunks = False
+    def lazy_failure_route(route):
+        path = urlparse(route.request.url).path
+        match = re.search(r"/assets/(TopicStudyReader|TopicRecallCheckpoint)-[^/]+\.js$", path)
+        if match and not allow_chunks:
+            blocked.add(match.group(1))
+            route.abort()
+        else:
+            route_request(route)
+    context.route("**/*", lazy_failure_route)
+    page = context.new_page()
+    page.goto(origin + "/practice?topic=implementation&level=foundation", wait_until="networkidle")
+    guide = page.get_by_role("group", name="Study guide")
+    recall = page.get_by_role("group", name="Recall checkpoint")
+    expect(guide.get_by_role("alert")).to_be_visible()
+    expect(recall.get_by_role("alert")).to_be_visible()
+    assert blocked == {"TopicStudyReader", "TopicRecallCheckpoint"}, blocked
+    allow_chunks = True
+    expect(page.get_by_role("button", name="Jump to practice problems")).to_be_visible()
+    guide.get_by_role("button", name="Retry study guide").focus()
+    page.keyboard.press("Enter")
+    expect(guide).to_be_focused()
+    expect(guide.get_by_role("heading", name="Worked example")).to_be_visible()
+    recall.get_by_role("button", name="Retry recall checkpoint").click()
+    expect(recall.get_by_role("button", name="Start checkpoint")).to_be_visible()
+    expect(page.get_by_label("Choose a topic")).to_have_value("implementation")
+    context.close()
+    print("PASS failed lazy sections retry in place with keyboard focus and selected topic preserved")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", default="dist")
     parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
+    parser.add_argument("--lazy-only", action="store_true", help="Run only the failed module recovery fixture")
     args = parser.parse_args()
     dist = Path(args.dist).resolve()
     if not (dist / "index.html").is_file():
@@ -119,6 +154,12 @@ def main():
                 candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
                 chrome = str(candidate) if candidate.exists() else None
             browser = playwright.chromium.launch(headless=True, executable_path=chrome, timeout=30000)
+            if args.lazy_only:
+                review_lazy_sections(browser, origin, route_request)
+                browser.close()
+                assert not writes, writes
+                print("PASS no API writes")
+                return
             for width, height in [(1280, 900), (390, 844)]:
                 context = browser.new_context(viewport={"width": width, "height": height},
                                               reduced_motion="reduce", service_workers="block")
@@ -611,6 +652,7 @@ def main():
             expect(target).to_have_value("900")
             context.close()
             print("PASS self-report evidence, optional goal review and saved target preservation")
+            review_lazy_sections(browser, origin, route_request)
             browser.close()
         assert not writes, writes
         print("PASS no API writes")
