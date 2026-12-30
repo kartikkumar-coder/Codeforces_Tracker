@@ -42,6 +42,30 @@ async function isAllowedTrackerSender(sender) {
   }
 }
 
+async function readBoundedStatement(response) {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parts = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 3_000_000) {
+        await reader.cancel().catch(() => {});
+        throw new Error('The Codeforces statement response is too large.');
+      }
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return parts.join('');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function fetchPublicStatement(contestId, index) {
   const url = `https://codeforces.com/problemset/problem/${contestId}/${index}?locale=en`;
   const response = await fetch(url, {
@@ -60,8 +84,7 @@ async function fetchPublicStatement(contestId, index) {
   if (!response.headers.get('content-type')?.toLowerCase().includes('html')) {
     throw new Error('Codeforces did not return an HTML problem statement.');
   }
-  const html = await response.text();
-  if (html.length > 3_000_000) throw new Error('The Codeforces statement response is too large.');
+  const html = await readBoundedStatement(response);
   if (!html.includes('problem-statement')) {
     throw new Error('Codeforces did not return a readable public problem statement.');
   }

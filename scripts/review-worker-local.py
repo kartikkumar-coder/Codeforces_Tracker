@@ -149,6 +149,17 @@ def stage_sources(stage: Path, upstream_port: int, marker: str) -> None:
                             '    result = await D1Database().execute(\n'
                             '        "UPDATE users SET is_admin=1 WHERE id=?", (account_id,))\n'
                             '    return {"updated": result.rowcount}\n'
+                            'app.router.routes.insert(0, app.router.routes.pop())\n'
+                            f'@app.get("/api/__local_review_stream/{marker}")\n'
+                            'async def local_review_stream():\n'
+                            '    from js import Response as JsResponse\n'
+                            '    from backend.services.statement_stream import read_worker_statement, StatementResponseTooLarge\n'
+                            '    text = await read_worker_statement(JsResponse.new("é"))\n'
+                            '    try:\n'
+                            '        await read_worker_statement(JsResponse.new("x" * 4000001))\n'
+                            '    except StatementResponseTooLarge:\n'
+                            '        return {"unicode": text == "é", "oversized": True}\n'
+                            '    return {"unicode": text == "é", "oversized": False}\n'
                             'app.router.routes.insert(0, app.router.routes.pop())\n')
     worker_path.write_text(worker, encoding="utf-8")
     (stage / "dist").mkdir()
@@ -209,6 +220,9 @@ def compare(port: int, marker: str) -> None:
         response = probe.get(f"/api/__local_review/{marker}", timeout=30)
         if response.status_code != 200 or response.json().get("marker") != marker:
             raise RuntimeError("The endpoint is not the isolated review Worker.")
+        stream = probe.get(f"/api/__local_review_stream/{marker}", timeout=30)
+        assert stream.status_code == 200 and stream.json() == {"unicode": True, "oversized": True}, stream.status_code
+        print("PASS local Worker JavaScript statement stream and size limit", flush=True)
         for path in ("/solve/1801/A", "/solve/1801/A1/?topic=sorting", "/solve/"):
             page = probe.get(path, timeout=30)
             assert page.status_code == 200 and "Local review" in page.text, (path, page.status_code)

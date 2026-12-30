@@ -31,7 +31,7 @@ function loadStatementHandler(fetcher: typeof fetch, allowedOrigin: string) {
     },
   };
   const source = readFileSync('browser-extension/service-worker.js', 'utf8');
-  runInNewContext(source, { chrome, fetch: fetcher, URL, AbortSignal });
+  runInNewContext(source, { chrome, fetch: fetcher, URL, AbortSignal, TextDecoder });
   const activeListener = listener;
   if (!activeListener) throw new Error('The extension message listener was not registered.');
   return { listener: activeListener, chrome };
@@ -45,7 +45,7 @@ describe('companion public statement fetch', () => {
       status: 200,
       url: String(input),
       headers: { get: () => 'text/html; charset=utf-8' },
-      text: async () => html,
+      body: new Response(html).body,
     }) as unknown as Response);
     const { listener } = loadStatementHandler(fetcher, 'https://tracker.example');
     const response = await new Promise<ExtensionResponse>((resolve) => {
@@ -76,5 +76,24 @@ describe('companion public statement fetch', () => {
 
     expect(response).toEqual({ ok: false, error: 'Enable the companion for this tracker site, then try again.' });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('cancels an oversized statement response', async () => {
+    let canceled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(3_000_001)); },
+      cancel() { canceled = true; },
+    });
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => ({
+      ok: true, status: 200, url: String(input), headers: { get: () => 'text/html' }, body,
+    }) as unknown as Response);
+    const { listener } = loadStatementHandler(fetcher, 'https://tracker.example');
+    const response = await new Promise<ExtensionResponse>(resolve => {
+      listener({ type: 'fetch-problem-statement', requestId: '12345678-1234-1234-1234-123456789012', contestId: 2001, index: 'A' },
+        { url: 'https://tracker.example/solve/2001/A' }, resolve);
+    });
+    expect(response.ok).toBe(false);
+    expect(response.error).toContain('too large');
+    expect(canceled).toBe(true);
   });
 });

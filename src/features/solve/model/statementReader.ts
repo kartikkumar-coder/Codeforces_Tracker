@@ -1,7 +1,7 @@
 import type { ProblemStatement } from '@/shared/types';
 import { problemStatementFromHtml } from '@/features/solve/model/statementFromHtml';
+import { readBoundedStatement } from './boundedStatementResponse';
 
-const MAX_STATEMENT_LENGTH = 3_000_000;
 const STATEMENT_INDEX = /^[A-Z][0-9]{0,2}$/;
 
 async function readStatement(
@@ -28,8 +28,7 @@ async function readStatement(
     if (contentType && !contentType.includes('text/html') && !contentType.includes('text/plain')) {
       throw new Error('The statement source returned an unexpected format.');
     }
-    const html = await response.text();
-    if (html.length > MAX_STATEMENT_LENGTH) throw new Error('The public statement response is too large.');
+    const html = await readBoundedStatement(response);
     return problemStatementFromHtml(html, contestId, index);
   } finally {
     globalThis.clearTimeout(timeoutId);
