@@ -123,9 +123,7 @@ def practice_calendar(handle: str, state: dict, revision: int, now_ms: int, acco
         uid = hashlib.sha256(f"practice:{account_id}:{handle.lower()}:{revision}:{now.date()}:{number}".encode()).hexdigest()
         review = "Recall a previous approach before opening its explanation."
         if week.review_card:
-            problem = week.review_card.problem
-            review = (f"Recall https://codeforces.com/contest/{problem.contestId}/problem/{problem.index} "
-                      "before opening its explanation.")
+            review = f"Open your due {week.topic.replace('-', ' ')} reviews in Practice and recall the approach first."
         topic = week.topic.replace("-", " ")
         description = (f"Study ({week.study} min): Explain the {topic} lesson.\n"
                        f"Review ({week.review} min): {review}\n"
@@ -184,10 +182,8 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
     lines.extend(["", "## Next session", ""])
     if due:
         card = due[0]
-        problem = card.problem
-        lines.append(f"1. Recall the approach for [{problem.contestId}{problem.index}]"
-                     f"(https://codeforces.com/contest/{problem.contestId}/problem/{problem.index}) "
-                     "without opening the editorial. Then check and rate your recall.")
+        lines.append(f"1. Open the due {card.topicId.replace('-', ' ')} review in Practice. "
+                     "Recall the approach first, then check and rate your recall.")
     else:
         lines.append("1. Pick one foundation problem and explain the approach before reading its editorial.")
     if topics:
@@ -196,12 +192,9 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
         lines.append("2. Study a worked example, then solve a related problem.")
     lines.append("3. Record the edge case or mistake you would check next time and schedule a review.")
     if due:
-        lines.extend(["", "## First due reviews", ""])
-        for card in due[:10]:
-            problem = card.problem
-            lines.append(f"- [{problem.contestId}{problem.index}]"
-                         f"(https://codeforces.com/contest/{problem.contestId}/problem/{problem.index})"
-                         f" — {card.topicId.replace('-', ' ')}")
+        lines.extend(["", "## Due reviews by topic", ""])
+        for topic, count in due_topics.most_common(10):
+            lines.append(f"- {topic.replace('-', ' ')} — {_counted(count, 'due review')}")
     # Each week allocates the same explicit budget. Without a weekly goal,
     # suggest one session at the learner's saved session length.
     lines.extend(["", "## Four-week study plan", "",
@@ -214,10 +207,7 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
         lesson = f"[{topic_label}]({origin}/topics/{topic_id}/)" if origin else topic_label
         review_task = "Recall a previous approach before opening its explanation."
         if plan.review_card:
-            problem = plan.review_card.problem
-            review_task = (f"Recall [{problem.contestId}{problem.index}]"
-                           f"(https://codeforces.com/contest/{problem.contestId}/problem/{problem.index}) "
-                           "before opening its explanation.")
+            review_task = f"Open a due {topic_label} review in Practice and recall the approach first."
         lines.extend([
             f"### Week {week} — {topic_label}", "",
             f"- Study ({plan.study} min) — Work through the {lesson} lesson and explain its key idea.",

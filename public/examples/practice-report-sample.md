@@ -23,13 +23,13 @@ The order prioritizes a saved topic goal, unresolved journal entries and due rev
 
 ## Next session
 
-1. Recall the approach for [4A](https://codeforces.com/contest/4/problem/A) without opening the editorial. Then check and rate your recall.
+1. Open the due implementation review in Practice. Recall the approach first, then check and rate your recall.
 2. Study one worked example in graphs, then solve a related problem.
 3. Record the edge case or mistake you would check next time and schedule a review.
 
-## First due reviews
+## Due reviews by topic
 
-- [4A](https://codeforces.com/contest/4/problem/A) — implementation
+- implementation — 1 due review
 
 ## Four-week study plan
 
@@ -53,7 +53,7 @@ Adjust the schedule when your available time changes.
 ### Week 3 — implementation
 
 - Study (20 min) — Work through the implementation lesson and explain its key idea.
-- Review (20 min) — Recall [4A](https://codeforces.com/contest/4/problem/A) before opening its explanation.
+- Review (20 min) — Open a due implementation review in Practice and recall the approach first.
 - Practice (80 min) — Solve a related implementation problem. Try a timed problem, then review the first decision that cost you time.
 - If stuck, record the first mistake and revisit the approach in your next session.
 

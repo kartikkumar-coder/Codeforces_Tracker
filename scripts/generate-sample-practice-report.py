@@ -24,7 +24,7 @@ def sample_report() -> str:
                  "weeklyMinutes": 120, "updatedAt": NOW - 86400000},
         "training": {
             "version": 1, "minutes": 60, "dismissed": [], "plan": None,
-            "cards": [{"problem": {"contestId": 4, "index": "A", "name": "Watermelon"},
+            "cards": [{"problem": {"contestId": 987654, "index": "A", "name": "Fictional exercise"},
                        "topicId": "implementation", "source": "manual", "stage": 0,
                        "dueAt": NOW - 86400000, "lastReviewedAt": None, "revision": 1}],
             "journal": [
@@ -47,15 +47,8 @@ def sample_report() -> str:
 
 
 def _inline(text: str) -> str:
-    """Render only the Codeforces problem links emitted by this example."""
-    pattern = r"\[([A-Za-z0-9]+)\]\((https://codeforces\.com/contest/[0-9]+/problem/[A-Z][0-9]{0,2})\)"
-    parts = []
-    end = 0
-    for match in re.finditer(pattern, text):
-        parts.extend((html.escape(text[end:match.start()]),
-                      f'<a href="{html.escape(match[2], quote=True)}">{html.escape(match[1])}</a>'))
-        end = match.end()
-    return "".join(parts) + html.escape(text[end:])
+    """Escape example text without rendering external links or HTML."""
+    return html.escape(text)
 
 
 def sample_html(report: str) -> str:
