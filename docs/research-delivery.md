@@ -372,3 +372,12 @@ in `robots.txt`. Standalone lessons retain their HTML canonicals and remain
 indexable. Local Worker asset checks covered the home, workspace, Solve,
 recovery, topic and pricing responses. Practice is excluded from indexing in
 favor of the standalone lessons. Search rankings and traffic remain unverified.
+
+### Optional landing-page grouping
+
+First-session measurement now offers a separate, default-off choice to group
+starts by a fixed public page category. It stores no URL or referrer and removes
+the category with the session on withdrawal or expiry. The aggregate report
+suppresses categories with fewer than ten starts. Compare it with Search Console
+clicks over the same closed UTC window only as descriptive context. The groups
+include all traffic sources and cannot establish search conversion.

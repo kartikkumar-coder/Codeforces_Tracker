@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@/testing/setup';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as measurement from '@/features/practice/model/firstSessionMeasurement';
+import * as landing from '@/features/practice/model/landingPage';
 import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSessionMeasurement';
+import { FirstSessionMeasurement } from '@/features/practice/components/FirstSessionMeasurement';
 
 const storage = new Map<string, string>();
 const now = 1_800_000_000_000;
@@ -19,6 +21,38 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('optional first session measurement', () => {
+  it('keeps landing grouping off unless separately selected', () => {
+    function Harness() {
+      const m = useFirstSessionMeasurement(true, null, false);
+      return <FirstSessionMeasurement measurement={m} started={false} />;
+    }
+    const first = render(<Harness />);
+    expect(screen.getByRole('checkbox', { name: /group my start/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /Agree to measure/ }));
+    expect(measurement.sendMeasurement).not.toHaveBeenCalled();
+    first.unmount();
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /group my start/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Agree to measure/ }));
+    expect(measurement.sendMeasurement).not.toHaveBeenCalled();
+  });
+
+  it('sends the fixed landing category only after separate consent and preserves it on retry', async () => {
+    vi.mocked(measurement.newMeasurementToken).mockReturnValue('v3' + 'a'.repeat(64));
+    vi.spyOn(landing, 'currentLandingPage').mockReturnValue('topic:graphs');
+    vi.mocked(measurement.sendMeasurement).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useFirstSessionMeasurement(true, now, false));
+    act(() => result.current.arm(true));
+    act(() => result.current.start(now, true));
+    await waitFor(() => expect(result.current.error).toMatch(/could not be sent/));
+    expect(measurement.newMeasurementToken).toHaveBeenCalledWith(now, true);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.session?.startedSent).toBe(true));
+    expect(vi.mocked(measurement.sendMeasurement).mock.calls.map(call => call[3])).toEqual(['topic:graphs', 'topic:graphs']);
+    expect(measurement.parseMeasurementSession(JSON.stringify(result.current.session))?.landingPage).toBe('topic:graphs');
+    expect(measurement.parseMeasurementSession(JSON.stringify({ ...result.current.session, landingPage: '/private' }))).toBeNull();
+  });
+
   it('sends nothing and stores no claim before consent or without a practice task', async () => {
     const { result } = renderHook(() => useFirstSessionMeasurement(true, null, false));
     act(() => result.current.start(now, true));
@@ -175,6 +209,12 @@ describe('optional first session measurement', () => {
     expect(url).toBe('/api/general/first-session');
     expect(options).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', mode: 'same-origin' });
     expect(JSON.parse(options!.body as string)).toEqual({ session: 'a'.repeat(64), event: 'started', consent: true });
+    await measurement.sendMeasurement('v3' + 'a'.repeat(64), 'started', controller.signal, 'topic:graphs');
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[1][1]!.body as string)).toEqual({
+      session: 'v3' + 'a'.repeat(64), event: 'started', consent: true, landing_page: 'topic:graphs',
+    });
+    await measurement.sendMeasurement('v3' + 'a'.repeat(64), 'revoked', controller.signal, 'topic:graphs');
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[2][1]!.body as string)).not.toHaveProperty('landing_page');
   });
 
   it('generates a versioned, time-bounded token with fresh random bytes', () => {
@@ -184,6 +224,7 @@ describe('optional first session measurement', () => {
     expect(first).toMatch(/^v2[a-f0-9]{64}$/);
     expect(first.slice(2, 10)).toBe(Math.floor(now / 1000).toString(16));
     expect(second).not.toBe(first);
+    expect(measurement.newMeasurementToken(now, true)).toMatch(/^v3[a-f0-9]{64}$/);
     expect(() => measurement.newMeasurementToken(-1)).toThrow();
   });
 });

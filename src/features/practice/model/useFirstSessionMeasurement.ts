@@ -3,6 +3,7 @@ import {
   MEASUREMENT_CLAIM, MEASUREMENT_SESSION, MEASUREMENT_WINDOW, newMeasurementToken, parseMeasurementSession,
   sendMeasurement, type MeasurementSession,
 } from '@/features/practice/model/firstSessionMeasurement';
+import { currentLandingPage } from '@/features/practice/model/landingPage';
 
 type View = 'idle' | 'armed' | 'claimed' | 'paused' | 'removed' | 'blocked';
 interface Snapshot { view: View; session: MeasurementSession | null; error: string | null }
@@ -26,6 +27,7 @@ function readSnapshot(eligible: boolean): Snapshot {
 export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: number | null, complete: boolean) {
   const [snapshot, setSnapshot] = useState(() => readSnapshot(eligible));
   const current = useRef(snapshot);
+  const includeLanding = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const publish = useCallback((next: Snapshot) => { current.current = next; setSnapshot(next); }, []);
@@ -42,10 +44,11 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     }
   }, [publish]);
 
-  const arm = useCallback(() => {
+  const arm = useCallback((includePage = false) => {
     if (!eligible || current.current.view !== 'idle') return;
     try {
       if (window.localStorage.getItem(MEASUREMENT_CLAIM)) { publish({ view: 'claimed', session: null, error: null }); return; }
+      includeLanding.current = includePage;
       publish({ view: 'armed', session: null, error: null });
     } catch { publish({ view: 'blocked', session: null, error: 'Browser storage is unavailable. Measurement stays off.' }); }
   }, [eligible, publish]);
@@ -54,8 +57,9 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     if (!eligible || !hasPractice || current.current.view !== 'armed') return;
     try {
       if (window.localStorage.getItem(MEASUREMENT_CLAIM)) { publish({ view: 'claimed', session: null, error: null }); return; }
-      const session: MeasurementSession = { token: newMeasurementToken(createdAt), planCreatedAt: createdAt, phase: 'active',
-        startedSent: false, completionWanted: false, completedSent: false };
+      const landing = includeLanding.current ? currentLandingPage() : undefined;
+      const session: MeasurementSession = { token: newMeasurementToken(createdAt, !!landing), planCreatedAt: createdAt, phase: 'active',
+        startedSent: false, completionWanted: false, completedSent: false, ...(landing ? { landingPage: landing } : {}) };
       window.sessionStorage.setItem(MEASUREMENT_SESSION, JSON.stringify(session));
       window.localStorage.setItem(MEASUREMENT_CLAIM, '1');
       setClock(createdAt);
@@ -132,7 +136,7 @@ export function useFirstSessionMeasurement(eligible: boolean, planCreatedAt: num
     if (!event) return;
     const controller = new AbortController();
     let active = true;
-    void sendMeasurement(s.token, event, controller.signal).then(status => {
+    void sendMeasurement(s.token, event, controller.signal, event === 'started' ? s.landingPage : undefined).then(status => {
       if (!active) return;
       if (status !== 204) throw new Error('unavailable');
       if (event === 'revoked') { save({ view: 'removed', session: null, error: null }); return; }
