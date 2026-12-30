@@ -15,6 +15,7 @@ import { NotificationSettings } from '@/features/notifications/components/Notifi
 import { PublicLink } from '@/features/public/PublicLink';
 import { requestNavigation } from '@/app/navigation';
 import { AccountDeletionControl } from '@/features/account/components/AccountDeletionControl';
+import { AccountExportControl } from '@/features/account/components/AccountExportControl';
 import { PerformanceDiagnosticsSettings } from '@/shared/performance/PerformanceDiagnosticsSettings';
 
 interface SettingsProps {
@@ -41,7 +42,7 @@ function DataInventory() {
         <PublicLink className="underline" href="/practice" destination="practice" onNavigate={() => requestNavigation('practice')}>Practice → Goals, insights and tools</PublicLink>.
         {' '}Turning sync off leaves the existing server copy in place.</li>
       <li><strong>Local backups</strong> — The training backup excludes goals, diagnostics, transfer tasks, drafts and preferences. Competition plans have a separate backup in Practice. Lab code can be downloaded separately. Keep these files private.</li>
-      <li><strong>Tracker account</strong> — Account deletion is available under Data. Browser-local records and provider records may remain under separate retention policies.</li>
+      <li><strong>Tracker account</strong> — Download account-owned server data or delete the account under Data. Browser-local records and provider records have separate retention policies.</li>
     </ul>
     <PublicLink className="public-back-link" href="/privacy" destination="privacy" onNavigate={() => requestNavigation('privacy')}>Read the full data inventory</PublicLink>
   </section>;
@@ -311,6 +312,7 @@ export function Settings({ user, onLogout, onClearCache }: SettingsProps) {
                     </Button>
                   </div>
                 </div>
+                <AccountExportControl />
                 <AccountDeletionControl />
               </CardContent>
             </Card>

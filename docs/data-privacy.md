@@ -51,9 +51,25 @@ excludes the assignment from reporting. See [Experiments](experiments.md).
 Optional payment checkout uses Stripe. See [Paid Practice reports](billing-reports.md)
 for payment records and operational considerations.
 
-The Settings profile download contains the viewed Codeforces profile. It is not
-a complete account, support conversation or Practice export. Cache clearing removes cached API data.
-Practice backup and sync controls manage training data separately.
+The Settings profile download contains the viewed Codeforces profile. Cache
+clearing removes cached API data. Practice backup and sync controls manage
+training data separately.
+
+Under Settings → Data, a signed-in account holder can reenter their password
+to download account-owned application data as JSON. The export includes account
+details, session dates, saved handles, appearance, friends, Practice queue and
+activity, synced training, notification settings and messages, support
+conversations, the holder's own shared-study goals, and local billing metadata.
+It excludes passwords, authentication and invitation tokens, provider identifiers
+and records, internal security counters, anonymous feedback and telemetry, other
+people's private account data, and browser-only records. Provider-held data,
+logs and backups have separate retention and access procedures.
+
+The download reads categories in sequence and is not a point-in-time database
+snapshot. It is limited to 4 MiB of category data, 500 rows per category and 15
+training snapshots. If a limit is exceeded, no partial file is returned. Use
+the individual Practice exports or contact support for assistance. Store the
+download securely because it may contain journal and support text.
 Account deletion requires the current password and removes account-owned server
 data. Hashed authentication counters, payment restriction and dispute references,
 provider records, logs and backups have separate retention policies. Browser-local records may remain. See [Account deletion](account-deletion.md)
