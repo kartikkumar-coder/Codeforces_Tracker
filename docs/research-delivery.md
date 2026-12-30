@@ -266,3 +266,13 @@ numeric difference. Runtime errors direct learners to standard error and a
 small reproducer. These suggestions are heuristics and do not establish the
 cause of a failure or an official judge verdict. Learner comprehension still
 requires observation.
+
+### Dense Practice evidence processing
+
+Practice now shares an index of matching submissions across mastery, progress
+and acceptance dates. Differential tests cover all topics, curated IDs,
+exclusions, duplicates and target changes. A 10,000-submission calculation
+benchmark measured 62.4 ms for repeated mastery and date scans and 18.7 ms for
+the indexed calculation, with identical results. The separate browser run did
+not demonstrate the proposed 30% readiness improvement. See
+[performance diagnostics](performance-diagnostics.md) for conditions and limits.

@@ -42,7 +42,7 @@ import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, miles
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
-  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, latestTopicAcceptance, topicSelfReportDates, learningStorageKey, mergeLearningPreferences,
+  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, indexTopicSubmissions, latestTopicAcceptance, topicSelfReportDates, learningStorageKey, mergeLearningPreferences,
   readLearningPreferences, topicTarget,
   type TopicProgress,
 } from '@/features/practice/model/learning';
@@ -308,15 +308,16 @@ function LearningPath({
     try { setProblemRetryResult(await onRetryProblems() ? 'success' : 'failure'); }
     catch { setProblemRetryResult('failure'); }
   };
+  const topicEvidence = useMemo(() => indexTopicSubmissions(submissions ?? []), [submissions]);
   const masteries = useMemo(() => new Map(PRACTICE_TOPICS.map(topic => [topic.id,
-    getTopicMastery(topic, submissions ?? [], preferences.practiced)])), [submissions, preferences.practiced]);
+    getTopicMastery(topic, topicEvidence.get(topic.id) ?? [], preferences.practiced)])), [topicEvidence, preferences.practiced]);
   const availableTopicIds = useMemo(() => {
     if (topicScoped || providedLoading || problemsFailed) return undefined;
     return getAvailableTopicIds(providedProblems, submissions ?? [], preferences.practiced, masteries);
   }, [topicScoped, providedProblems, providedLoading, problemsFailed, masteries, submissions, preferences.practiced]);
-  const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget)
+  const progress = useMemo(() => getTopicProgress(submissions ?? [], target, preferences.practiced, customTarget, topicEvidence)
     .map(item => ({ ...item, complete: masteries.get(item.topic.id)?.completedLevels === 4 })),
-  [submissions, target, preferences.practiced, customTarget, masteries]);
+  [submissions, target, preferences.practiced, customTarget, masteries, topicEvidence]);
   const recommended = useMemo(() => {
     if (goals.goal) {
       const steps = getGoalLearningPath({ goal: pathGoal(goals.goal), masteries, diagnostic: goals.diagnostic,
@@ -857,7 +858,7 @@ function LearningPath({
 
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
-            latestAccepted={latestTopicAcceptance(topic, submissions ?? [])}
+            latestAccepted={latestTopicAcceptance(topic, topicEvidence.get(topic.id) ?? [])}
             selfReportDates={topicSelfReportDates(topic, preferences.practiced)}
             historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
