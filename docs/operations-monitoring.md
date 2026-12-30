@@ -152,3 +152,12 @@ isolate. Counts are sampled observations, not request totals or rejection rates.
 No feedback text, submission identifiers or addresses are included in these
 events. Review capacity and cleanup health with an authorized operator before
 changing limits or retention.
+
+### Observed scheduling limitation
+
+The scheduled run at 03:29 UTC on 30 December 2026 reported an overdue
+operational heartbeat after a multi-hour gap between scheduled runs. A manual
+read-only evaluation at 04:22 UTC reported fresh markers and no alerts. This
+does not establish the cause of the gap or reliable notification delivery.
+Review scheduled run history and configure independent alert routing before
+relying on this monitor for launch coverage.
