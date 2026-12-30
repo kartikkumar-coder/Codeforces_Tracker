@@ -310,3 +310,21 @@ Run `python -m scripts.benchmark_route_performance --cache-comparison --repetiti
 after building. Use `--chrome` to select an installed Chromium if needed.
 No tasks failed. These synthetic results do not establish production p95,
 real-device performance or the proposed 30% first-recommendation improvement.
+
+### Deferred command palette
+
+The command list now loads when its shortcut is used. Opening can be cancelled
+while the module loads, and closing restores focus to the original control.
+The initial static JavaScript closure changed from 562,271 to 552,581 bytes,
+or from 172,260 to 169,719 bytes when individually gzipped. The same build
+toolchain was used for both revisions. The first shortcut needs an additional
+module request, which may be slow on a weak connection.
+
+Three alternating cold trials per build measured median Practice plan readiness
+of 723.8 ms before and 714.5 ms after on desktop, and 3,717.8 ms before and
+3,685.7 ms after with 4x CPU throttling and a 150 ms, 200 KB/s network.
+These small samples do not establish a speed gain or the 30% target. Home,
+pricing and privacy were also checked. The comparison uses synthetic API data
+and excludes field conditions. Asset transfer at readiness can omit resources
+still loading. Repeat with `python -m scripts.benchmark_entry_views --baseline
+PATH_TO_BASELINE_DIST --updated dist` after building both revisions.

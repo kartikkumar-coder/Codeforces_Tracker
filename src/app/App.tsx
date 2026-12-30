@@ -25,7 +25,7 @@ import { Atmosphere } from '@/features/appearance/components/Atmosphere';
 import { Skeleton } from '@/shared/components/ui/Skeleton';
 import { KeyboardShortcutsProvider } from '@/shared/hooks/useKeyboardShortcuts';
 import { ErrorBoundary } from '@/shared/components/errors/ErrorBoundary';
-import { CommandPalette } from '@/app/components/CommandPalette';
+import { DeferredCommandPalette } from '@/app/components/DeferredCommandPalette';
 import { GlobalShortcuts } from '@/app/components/GlobalShortcuts';
 import { KeyboardShortcutsHelp } from '@/app/components/KeyboardShortcutsHelp';
 import { SearchPage } from '@/features/search/Search';
@@ -943,7 +943,7 @@ function AppContent() {
 
       {/* Global keyboard shortcuts */}
       <GlobalShortcuts />
-      <CommandPalette />
+      <DeferredCommandPalette />
       {/* Keyboard shortcuts help modal */}
       <KeyboardShortcutsHelp />
       <AuthDialog />

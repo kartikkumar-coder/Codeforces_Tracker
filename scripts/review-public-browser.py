@@ -64,6 +64,33 @@ def main():
                 candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
                 chrome = str(candidate) if candidate.exists() else None
             browser = playwright.chromium.launch(headless=True, executable_path=chrome)
+            # The command list is only needed after the keyboard shortcut.
+            assert len(list((dist / "assets").glob("CommandPalette-*.js"))) == 1
+            deferred_context = browser.new_context(service_workers="block", reduced_motion="reduce")
+            deferred_context.route("**/*", route_request)
+            deferred_page = deferred_context.new_page()
+            requested = []
+            deferred_page.on("request", lambda request: requested.append(Path(urlparse(request.url).path).name))
+            deferred_page.goto(origin + "/practice", wait_until="networkidle")
+            expect(deferred_page.get_by_role("heading", name="Practice", exact=True)).to_be_visible()
+            assert not any(name.startswith("CommandPalette-") for name in requested)
+            opener = deferred_page.get_by_role("button", name="Open lesson", exact=True).first
+            expect(opener).to_be_visible()
+            opener.focus()
+            deferred_page.keyboard.press("Control+Shift+K")
+            expect(deferred_page.get_by_role("dialog", name="Command palette")).to_be_visible()
+            assert any(name.startswith("CommandPalette-") for name in requested)
+            deferred_page.keyboard.press("Escape")
+            expect(deferred_page.get_by_role("dialog", name="Command palette")).not_to_be_visible()
+            expect(opener).to_be_focused()
+            deferred_page.keyboard.press("Control+Shift+K")
+            palette = deferred_page.get_by_role("dialog", name="Command palette")
+            palette.get_by_label("Command palette search").fill("Go to Settings")
+            deferred_page.keyboard.press("Enter")
+            expect(deferred_page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
+            expect(palette).not_to_be_visible()
+            deferred_context.close()
+            print("PASS command palette loads on demand and restores keyboard focus")
             for width, height in [(1280, 900), (390, 844)]:
                 context = browser.new_context(viewport={"width": width, "height": height},
                                               reduced_motion="reduce", service_workers="block")
