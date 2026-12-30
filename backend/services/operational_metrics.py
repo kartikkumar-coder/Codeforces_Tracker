@@ -42,6 +42,13 @@ def retention_event(kind: str, removed: int, oldest_eligible_seconds: int | None
     }, separators=(",", ":")))
 
 
+def workflow_alert_event(outcome: str) -> None:
+    """Report alert delivery outcomes without recipient or provider details."""
+    if outcome not in {"sent", "delivery_error", "storage_error"}:
+        raise ValueError("Unknown workflow alert outcome")
+    logger.info(json.dumps({"event": "workflow_alert", "outcome": outcome}, separators=(",", ":")))
+
+
 WORKFLOW_FAILURES = {"timeout", "http_403", "http_429", "http_error", "fetch_error", "invalid_json",
                      "invalid_payload", "storage_error"}
 

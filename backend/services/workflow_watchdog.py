@@ -66,10 +66,15 @@ async def record_workflow_incidents(database: Database, statuses: list[dict[str,
     statements.append(Statement("""DELETE FROM workflow_incidents WHERE (workflow, started_at) IN (
         SELECT workflow, started_at FROM workflow_incidents WHERE recovered_at < ?
         ORDER BY recovered_at LIMIT 100)""", (observed - INCIDENT_RETENTION_SECONDS,)))
+    statements.append(Statement("""DELETE FROM workflow_alert_deliveries WHERE (workflow, started_at) IN (
+        SELECT d.workflow, d.started_at FROM workflow_alert_deliveries d
+        WHERE NOT EXISTS (SELECT 1 FROM workflow_incidents i
+                          WHERE i.workflow=d.workflow AND i.started_at=d.started_at)
+        LIMIT 100)"""))
     await database.batch(statements)
 
 
-async def check_heartbeats(database: Database, now: float) -> None:
+async def check_heartbeats(database: Database, now: float) -> bool:
     """Read the two fixed operational markers and emit bounded outcomes."""
     try:
         statuses = await read_heartbeat_status(database, now)
@@ -77,8 +82,9 @@ async def check_heartbeats(database: Database, now: float) -> None:
     except Exception:
         for workflow in WORKFLOW_MAX_AGE:
             workflow_event(workflow, "unavailable", "storage_error")
-        return
+        return False
     for status in statuses:
         workflow = str(status["workflow"])
         outcome = str(status["outcome"])
         workflow_event(workflow, outcome, "invalid_payload" if outcome == "unavailable" else None)
+    return True

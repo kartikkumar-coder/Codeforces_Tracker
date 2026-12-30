@@ -47,3 +47,12 @@ def test_queue_and_retention_alerts_and_invalid_outcomes() -> None:
     assert alerts == ["sustained upstream queue degradation", "sustained retention backlog"]
     with pytest.raises(ValueError):
         evaluate([[{"event": "upstream_cache", "outcome": "unexpected"}], []])
+
+
+def test_workflow_alert_delivery_failures_are_visible() -> None:
+    event = {"event": "workflow_alert", "outcome": "delivery_error"}
+    assert payloads({"message": json.dumps(event)}) == [event]
+    alerts, _ = evaluate([[event], []])
+    assert "workflow alert delivery failed" in alerts
+    with pytest.raises(ValueError, match="invalid outcome"):
+        evaluate([[{"event": "workflow_alert", "outcome": "private"}], []])

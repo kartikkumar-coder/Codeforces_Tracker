@@ -61,6 +61,7 @@ from backend.storage.worker_env import register_worker_environment  # noqa: E402
 from backend.storage import RequestScope, reset_request_environment, set_request_environment  # noqa: E402
 from backend.notification_job import run_notifications  # noqa: E402
 from backend.services.workflow_watchdog import check_heartbeats  # noqa: E402
+from backend.services.workflow_alerts import deliver_workflow_alerts  # noqa: E402
 from backend.services.notifications import notification_service  # noqa: E402
 from main import app  # noqa: E402
 
@@ -366,6 +367,8 @@ class Default(asgi.entrypoint(app)):
             try:
                 await run_notifications()
             finally:
-                await check_heartbeats(notification_service.database, _now_seconds())
+                now = _now_seconds()
+                if await check_heartbeats(notification_service.database, now):
+                    await deliver_workflow_alerts(notification_service.database, now)
         finally:
             reset_request_environment(token)

@@ -12,11 +12,12 @@ from collections import Counter
 from typing import Any
 
 EVENTS = {"upstream_cache", "upstream_queue", "notification_job",
-          "retention_notifications", "retention_support", "workflow_watchdog", "feedback_health", "feedback_rejection"}
+          "retention_notifications", "retention_support", "workflow_watchdog", "workflow_alert", "feedback_health", "feedback_rejection"}
 OUTCOMES = {"upstream_cache": {"hit", "miss", "stale", "error"},
             "upstream_queue": {"complete", "error", "overloaded", "expired"},
             "notification_job": {"complete", "error"},
             "workflow_watchdog": {"fresh", "overdue", "unavailable"},
+            "workflow_alert": {"sent", "delivery_error", "storage_error"},
             "feedback_rejection": {"invalid", "local_limit", "global_limit", "conflict", "storage_error"}}
 WINDOW_MS = 30 * 60 * 1000
 INGESTION_DELAY_MS = 5 * 60 * 1000
@@ -46,7 +47,7 @@ def query_window(start: int, end: int, account: str, token: str) -> list[dict[st
         "timeframe": {"from": start, "to": end},
         "parameters": {
             "filters": [{"key": "$workers.scriptName", "operation": "eq", "type": "string", "value": "cf-tracker"}],
-            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support|workflow_watchdog|feedback_health|feedback_rejection",
+            "needle": {"value": "upstream_cache|upstream_queue|notification_job|retention_notifications|retention_support|workflow_watchdog|workflow_alert|feedback_health|feedback_rejection",
                        "isRegex": True},
         },
     }
@@ -143,6 +144,8 @@ def evaluate(windows: list[list[dict[str, Any]]]) -> tuple[list[str], list[dict[
                           "retentionSamples": dict(retention_samples),
                           "oldestRetentionSeconds": lag if retention_samples else None})
     alerts = []
+    if any(s["counts"].get("workflow_alert:delivery_error", 0) or s["counts"].get("workflow_alert:storage_error", 0) for s in summaries):
+        alerts.append("workflow alert delivery failed")
     if any(s["counts"].get("notification_job:error", 0) for s in summaries):
         alerts.append("notification job failed")
     if any(not s["counts"].get("notification_job:complete", 0) for s in summaries):

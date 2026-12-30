@@ -19,4 +19,13 @@ WORKFLOW_SCHEMA = (
     """CREATE INDEX IF NOT EXISTS idx_workflow_incident_time ON workflow_incidents(started_at DESC)""",
     """CREATE INDEX IF NOT EXISTS idx_workflow_incident_recovered
        ON workflow_incidents(recovered_at) WHERE recovered_at IS NOT NULL""",
+    """CREATE TABLE IF NOT EXISTS workflow_alert_deliveries (
+    workflow TEXT NOT NULL CHECK (workflow IN ('operational', 'availability')),
+    started_at INTEGER NOT NULL CHECK (started_at >= 0),
+    attempts INTEGER NOT NULL CHECK (attempts >= 1),
+    next_attempt_at INTEGER NOT NULL CHECK (next_attempt_at >= 0),
+    claim_token TEXT,
+    sent_at INTEGER,
+    PRIMARY KEY (workflow, started_at)
+);""",
 )
