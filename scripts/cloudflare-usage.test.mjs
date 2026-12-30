@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { databaseId, encryptReport, readUsage, usageWindow } from './read-cloudflare-usage.mjs';
 import { decryptReport } from './request-cloudflare-usage.mjs';
+import { readOutcomeDiagnostics, routeCategory, summarizeOutcomes } from './cloudflare-outcome-diagnostics.mjs';
 
 const account = 'a'.repeat(32), database = '00000000-0000-0000-0000-000000000001';
 
@@ -18,6 +19,7 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push([url, JSON.parse(options.body), options]);
+    if (url.endsWith('/telemetry/query')) return { ok: false, status: 403 };
     const field = JSON.parse(options.body).query.includes('workersInvocationsAdaptive')
       ? { workersInvocationsAdaptive: [{ sum: { requests: 7, errors: 1, subrequests: 4 }, dimensions: { status: 'exception' } }] }
       : { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 20, rowsWritten: 3 } }] };
@@ -27,8 +29,9 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
   assert.deepEqual(result.worker, { status: 'observed', requests: 7, errors: 1, subrequests: 4,
     byStatus: [{ status: 'exception', requests: 7, errors: 1 }] });
   assert.deepEqual(result.d1, { status: 'observed', rowsRead: 20, rowsWritten: 3 });
-  assert.equal(calls.length, 2);
-  assert.ok(calls.every(([url, , options]) => url === 'https://api.cloudflare.com/client/v4/graphql' && options.redirect === 'error'));
+  assert.deepEqual(result.diagnostics, { status: 'http_403' });
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(([url, , options]) => url.startsWith('https://api.cloudflare.com/client/v4/') && options.redirect === 'error'));
   assert.equal(calls[0][1].variables.script, 'cf-tracker');
   assert.equal(calls[1][1].variables.database, database);
   const missing = await readUsage({ account, database, token: 'fixture', fetcher: async () => ({ ok: false, status: 403 }) });
@@ -40,6 +43,31 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
   assert.equal(invalid.worker.status, 'invalid_data');
   assert.equal(invalid.d1.status, 'no_data');
   await assert.rejects(readUsage({ account: '', database, token: 'fixture', fetcher }));
+});
+
+test('outcome diagnostics retain only fixed categories and scoped requests', async () => {
+  const events = [
+    { $workers: { scriptName: 'cf-tracker', outcome: 'exceededCpu', event: { request: { url: 'https://example.test/api/auth/private-id?token=secret' } } }, $metadata: { error: 'TypeError: secret' } },
+    { $workers: { scriptName: 'other', outcome: 'exception' }, $metadata: { error: 'private' } },
+    { $workers: { scriptName: 'cf-tracker', outcome: 'exception', eventType: 'scheduled' } },
+  ];
+  assert.equal(routeCategory(events[0]), 'api_auth');
+  assert.deepEqual(summarizeOutcomes(events), [
+    { outcome: 'exceededCpu', route: 'api_auth', error: 'TypeError', records: 1 },
+    { outcome: 'exception', route: 'scheduled', error: 'unclassified', records: 1 },
+  ]);
+  const result = await readOutcomeDiagnostics({ account, token: 'fixture', start: '2026-12-23', end: '2026-12-29',
+    fetcher: async (url, options) => {
+      const body = JSON.parse(options.body);
+      assert.ok(url.includes(`/accounts/${account}/workers/observability/telemetry/query`));
+      assert.equal(body.parameters.filters[0].value, 'cf-tracker');
+      return { ok: true, json: async () => ({ success: true, result: { events: { events, count: 3 } } }) };
+    } });
+  assert.equal(result.status, 'observed_records');
+  assert.doesNotMatch(JSON.stringify(result), /secret|private-id|example\.test/);
+  const truncated = await readOutcomeDiagnostics({ account, token: 'fixture', start: '2026-12-23', end: '2026-12-29',
+    fetcher: async () => ({ ok: true, json: async () => ({ success: true, result: { events: { events, count: 1000 } } }) }) });
+  assert.equal(truncated.status, 'possibly_truncated');
 });
 
 test('encrypts the report for the recipient and rejects weak keys or tampering', () => {
