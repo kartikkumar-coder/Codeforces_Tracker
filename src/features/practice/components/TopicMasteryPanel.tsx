@@ -1,10 +1,10 @@
-import { lazy, Suspense, useRef } from 'react';
-import { AsyncErrorBoundary } from '@/shared/components/errors/AsyncErrorBoundary';
+import { useRef } from 'react';
+import { RetryableLazySection } from '@/shared/components/errors/RetryableLazySection';
 import { MASTERY_LEVELS, masteryRange, milestoneRankLabel, type MasteryLevel, type TopicMastery } from '@/features/practice/model/mastery';
 import type { PracticeTopic } from '@/features/practice/model/curriculum';
 
-const TopicStudyReader = lazy(() => import('@/features/practice/components/TopicStudyReader'));
-const TopicRecallCheckpoint = lazy(() => import('@/features/practice/components/TopicRecallCheckpoint'));
+const loadTopicStudyReader = () => import('@/features/practice/components/TopicStudyReader');
+const loadTopicRecallCheckpoint = () => import('@/features/practice/components/TopicRecallCheckpoint');
 
 interface TopicMasteryPanelProps {
   topic: PracticeTopic;
@@ -87,25 +87,13 @@ export function TopicMasteryPanel({ topic, learningKey, allowLegacyLabRecovery =
         Jump to recall checkpoint
       </button>
       <div ref={guide} role="region" tabIndex={-1} aria-label="Study guide" className="rounded-lg bg-[rgb(var(--muted))]/40 p-4 sm:p-5 focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
-        <AsyncErrorBoundary fallback={<div role="alert" className="text-sm">
-          <p>The study guide could not be loaded.</p>
-          <button type="button" className="mt-2 text-[rgb(var(--primary))] underline" onClick={() => window.location.reload()}>
-            Reload study guide
-          </button>
-        </div>}>
-          <Suspense fallback={<p role="status">Loading study guide…</p>}>
-            <TopicStudyReader key={learningKey + ':' + topic.id + ':' + level} learningKey={learningKey} allowLegacyLabRecovery={allowLegacyLabRecovery}
-              topicId={topic.id} level={level} studied={studied} onStudied={onStudied} onPractice={onPractice} />
-          </Suspense>
-        </AsyncErrorBoundary>
+        <RetryableLazySection key={learningKey + ':' + topic.id + ':' + level} label="Study guide" load={loadTopicStudyReader}
+          componentProps={{ learningKey, allowLegacyLabRecovery, topicId: topic.id, level, studied, onStudied, onPractice }} />
       </div>
       <div ref={checkpoint} role="region" aria-label="Recall checkpoint" tabIndex={-1}>
-        <AsyncErrorBoundary fallback={<p role="alert" className="text-sm">The recall checkpoint could not be loaded. Reload the page to try again.</p>}>
-          <Suspense fallback={<p role="status">Loading recall checkpoint…</p>}>
-            <TopicRecallCheckpoint key={learningKey + ':' + topic.id} topicId={topic.id} learningKey={learningKey}
-              onReview={() => { guide.current?.focus(); guide.current?.scrollIntoView?.({ block: 'start' }); }} onPractice={onPractice} />
-          </Suspense>
-        </AsyncErrorBoundary>
+        <RetryableLazySection key={learningKey + ':' + topic.id} label="Recall checkpoint" load={loadTopicRecallCheckpoint}
+          componentProps={{ topicId: topic.id, learningKey, onPractice,
+            onReview: () => { guide.current?.focus(); guide.current?.scrollIntoView?.({ block: 'start' }); } }} />
       </div>
       <p className="text-xs text-[rgb(var(--muted-foreground))]">
         Study marks are saved in this browser. Milestones use distinct accepted or self-reported problems, independent of the target slider.

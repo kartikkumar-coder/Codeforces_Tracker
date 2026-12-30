@@ -162,7 +162,7 @@ describe('Practice page', () => {
     render(<PracticeHarness accountId={null} handle="" rating={1200} submissions={null} canLoadOlder={false} />);
     await screen.findByRole('heading', { name: 'Foundation study material' });
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
-    expect(screen.getByRole('heading', { name: 'Practice lab' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Practice lab' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Review the solution'));
     expect(screen.getByText(/After each event, the balance equals/)).toBeVisible();
     fireEvent.click(screen.getByText('View GNU C++17 reference'));
@@ -176,7 +176,7 @@ describe('Practice page', () => {
     expect(screen.queryByRole('heading', { name: 'Practice lab' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
     expect(target).toHaveValue('1700');
-    expect(screen.getByText(/After each event, the balance equals/)).not.toBeVisible();
+    expect(await screen.findByText(/After each event, the balance equals/)).not.toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Foundation.*Rating/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save 900 as preference' }));
     expect(target).toHaveValue('900');
@@ -193,7 +193,7 @@ describe('Practice page', () => {
       render(<PracticeHarness accountId={null} handle="" rating={1200} submissions={null} canLoadOlder={false} />);
       await screen.findByRole('heading', { name: 'Foundation study material' });
       fireEvent.click(screen.getByRole('button', { name: /Advanced.*Rating/ }));
-      fireEvent.click(screen.getByText('View GNU C++17 reference'));
+      fireEvent.click(await screen.findByText('View GNU C++17 reference'));
       fireEvent.click(screen.getByRole('button', { name: 'Copy C++ reference' }));
       expect(await screen.findByText('Reference copied.')).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith(expect.stringContaining('long long replay'));
