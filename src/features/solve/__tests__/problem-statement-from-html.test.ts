@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { problemStatementFromHtml } from '@/features/solve/model/statementFromHtml';
+import { safeStatementUrl } from '@/features/solve/model/statementUrls';
+import { parseStatementDocument } from '@/features/solve/model/statementDocument';
 
 describe('problemStatementFromHtml', () => {
+  it('bounds statement documents before recursive rendering', () => {
+    expect(() => parseStatementDocument('x'.repeat(4_000_001))).toThrow('too large');
+    expect(() => parseStatementDocument('<div>'.repeat(140) + '</div>'.repeat(140))).toThrow('too complex');
+    expect(() => parseStatementDocument('<br>'.repeat(50_001))).toThrow('too complex');
+  });
+  it('rejects malformed, credentialed and nonstandard-port links', () => {
+    for (const url of ['https://[invalid', 'https://codeforces.com:444/x', 'https://user@codeforces.com/x',
+      'https://codeforces.com\\@evil.test/x', '', '\n/x']) {
+      expect(safeStatementUrl(url)).toBeNull();
+    }
+    expect(safeStatementUrl('/contest/2001')).toBe('https://codeforces.com/contest/2001');
+    expect(safeStatementUrl('https://assets.codeforces.com/image.png')).toBe('https://assets.codeforces.com/image.png');
+  });
   it('extracts the title and samples and removes unsafe statement markup', () => {
     const result = problemStatementFromHtml(`
       <div class="problem-statement">

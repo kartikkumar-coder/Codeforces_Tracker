@@ -44,6 +44,7 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
     javascript = {}
     writes = []
     block_new_scripts = False
+    oversized_statement = False
 
     def route_request(route):
         request = route.request
@@ -59,7 +60,7 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
             elif path == "/api/general/problems/1801/A/statement":
                 route.fulfill(json={"success": True, "data": {
                     "contest_id": 1801, "index": "A", "name": "Fixture problem",
-                    "statement_html": "<p>Read two integers.</p>",
+                    "statement_html": "x" * 4_000_001 if oversized_statement else "<p>Read two integers.</p>",
                     "samples": [{"input": "1 2\n", "output": "3\n"}],
                     "source_url": "https://codeforces.com/problemset/problem/1801/A",
                 }})
@@ -151,6 +152,15 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="Spaced review")).to_be_focused()
         assert page.url.endswith("/practice#review-queue-title")
+        oversized_statement = True
+        page.goto(origin + "/solve/1801/A", wait_until="networkidle")
+        expect(page.get_by_role("status").filter(has_text="too large or complex")).to_be_visible()
+        expect(page.get_by_role("link", name="Original statement")).to_have_attribute(
+            "href", "https://codeforces.com/problemset/problem/1801/A"
+        )
+        oversized_statement = False
+        page.reload(wait_until="networkidle")
+        expect(page.get_by_text("Read two integers.")).to_be_visible()
     assert not writes, writes
     context.close()
     return initial

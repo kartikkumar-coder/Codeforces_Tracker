@@ -23,6 +23,10 @@ _ALLOWED_TAGS = {
     "table", "tbody", "td", "th", "thead", "tr", "ul",
 }
 _VOID_TAGS = {"br", "hr", "img"}
+_HTML_VOID_TAGS = _VOID_TAGS | {"area", "base", "col", "embed", "input", "link", "meta", "param", "source", "track", "wbr"}
+_MAX_DOCUMENT_CHARS = 4_000_000
+_MAX_PARSE_DEPTH = 128
+_MAX_PARSE_NODES = 50_000
 _DROP_CONTENT_TAGS = {"iframe", "object", "script", "style", "svg", "video", "audio"}
 _ALLOWED_CLASSES = {"tex-span", "tex-font-style", "section-title", "tex"}
 _ALLOWED_DIV_CLASSES = {
@@ -45,16 +49,20 @@ class _ProblemHtmlParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.root = _Node(None, {})
         self.stack = [self.root]
+        self.node_count = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.node_count += 1
+        if self.node_count > _MAX_PARSE_NODES or len(self.stack) > _MAX_PARSE_DEPTH:
+            raise ProblemStatementError("Codeforces returned an overly complex statement.", 502)
         node = _Node(tag.lower(), {key.lower(): value or "" for key, value in attrs})
         self.stack[-1].children.append(node)
-        if tag.lower() not in _VOID_TAGS:
+        if tag.lower() not in _HTML_VOID_TAGS:
             self.stack.append(node)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
-        if tag.lower() not in _VOID_TAGS:
+        if tag.lower() not in _HTML_VOID_TAGS:
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
@@ -100,12 +108,18 @@ def _text_content(node: _Node) -> str:
 
 
 def _safe_link(value: str, base_url: str) -> str | None:
-    resolved = urljoin(base_url, value)
-    parsed = urlparse(resolved)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or not (host == "codeforces.com" or host.endswith(".codeforces.com")):
+    if not value or "\\" in value or any(ord(char) <= 32 or ord(char) == 127 for char in value):
         return None
-    return resolved
+    try:
+        resolved = urljoin(base_url, value)
+        parsed = urlparse(resolved)
+        host = (parsed.hostname or "").lower()
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.password is not None
+                or parsed.port not in (None, 443) or not (host == "codeforces.com" or host.endswith(".codeforces.com"))):
+            return None
+        return resolved
+    except ValueError:
+        return None
 
 
 def _sanitize_node(node: _Node, base_url: str) -> str:
@@ -150,9 +164,14 @@ def _sanitize_node(node: _Node, base_url: str) -> str:
 
 
 def _parse_statement(document: str, source_url: str) -> tuple[str, list[dict[str, str]]]:
+    if len(document) > _MAX_DOCUMENT_CHARS:
+        raise ProblemStatementError("Codeforces returned an oversized statement.", 502)
     parser = _ProblemHtmlParser()
-    parser.feed(document)
-    parser.close()
+    try:
+        parser.feed(document)
+        parser.close()
+    except (AssertionError, ValueError) as error:
+        raise ProblemStatementError("Codeforces returned an unreadable statement.", 502) from error
     statement = next(
         (node for node in _descendants(parser.root) if node.tag == "div" and _has_class(node, "problem-statement")),
         None,

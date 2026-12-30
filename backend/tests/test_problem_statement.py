@@ -69,9 +69,47 @@ def test_statement_parser_rejects_documents_without_problem_markup() -> None:
         _parse_statement("<html><body>not a problem</body></html>", "https://codeforces.com/problemset/problem/1/A")
 
 
+@pytest.mark.parametrize("url", ["https://[invalid", "https://codeforces.com:bad/x", "https://codeforces.com:444/x",
+                                 "https://user@codeforces.com/x", "https://codeforces.com\\@evil.test/x", "", "\n/x"])
+def test_statement_parser_ignores_malformed_or_disallowed_links(url: str) -> None:
+    from html import escape
+
+    document = f'<div class="problem-statement"><a href="{escape(url, quote=True)}">link</a><p>Readable</p></div>'
+    statement, _ = _parse_statement(document, "https://codeforces.com/problemset/problem/1/A")
+    assert "<a>link</a>" in statement
+    assert "Readable" in statement
+
+
+def test_statement_parser_bounds_untrusted_documents(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = "https://codeforces.com/problemset/problem/1/A"
+    monkeypatch.setattr(problem_statement_service, "_MAX_PARSE_DEPTH", 8)
+    with pytest.raises(ProblemStatementError, match="overly complex"):
+        _parse_statement('<div class="problem-statement">' + '<span>' * 10, source)
+    monkeypatch.setattr(problem_statement_service, "_MAX_PARSE_NODES", 5)
+    with pytest.raises(ProblemStatementError, match="overly complex"):
+        _parse_statement('<div class="problem-statement">' + '<br>' * 6, source)
+    monkeypatch.setattr(problem_statement_service, "_MAX_DOCUMENT_CHARS", 20)
+    with pytest.raises(ProblemStatementError, match="oversized"):
+        _parse_statement("x" * 21, source)
+
+
+def test_statement_parser_handles_html_void_tags_and_parser_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = "https://codeforces.com/problemset/problem/1/A"
+    statement, _ = _parse_statement('<html><head><meta><link></head><body><div class="problem-statement">ok</div></body></html>', source)
+    assert "ok" in statement
+
+    def invalid_feed(_parser: object, _document: str) -> None:
+        raise ValueError("invalid markup")
+
+    monkeypatch.setattr(problem_statement_service._ProblemHtmlParser, "feed", invalid_feed)
+    with pytest.raises(ProblemStatementError, match="unreadable"):
+        _parse_statement('<![invalid]><div class="problem-statement">ok</div>', source)
+
+
 @pytest.mark.anyio
+@pytest.mark.parametrize("first_response", ["blocked", "oversized"])
 async def test_statement_fetch_uses_reader_fallback_when_codeforces_blocks_worker(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, first_response: str,
 ) -> None:
     document = """
     <div class="problem-statement">
@@ -96,6 +134,8 @@ async def test_statement_fetch_uses_reader_fallback_when_codeforces_blocks_worke
             self.calls.append((url, headers))
             request = httpx.Request("GET", url)
             if len(self.calls) == 1:
+                if first_response == "oversized":
+                    return httpx.Response(200, request=request, headers={"content-type": "text/html"}, text="x" * 4_000_001)
                 return httpx.Response(403, request=request, text="blocked")
             return httpx.Response(
                 200,

@@ -1,4 +1,6 @@
 import type { ProblemStatement } from '@/shared/types';
+import { parseStatementDocument } from './statementDocument';
+import { safeStatementUrl } from './statementUrls';
 
 const ALLOWED_TAGS = new Set([
   'a', 'b', 'blockquote', 'br', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4',
@@ -22,19 +24,6 @@ function escapeAttribute(value: string): string {
   return escapeHtml(value).replaceAll('"', '&quot;').replaceAll("'", '&#x27;');
 }
 
-function safeCodeforcesUrl(value: string, baseUrl: string): string | null {
-  try {
-    const resolved = new URL(value, baseUrl);
-    const host = resolved.hostname.toLowerCase();
-    if (resolved.protocol !== 'https:' || (host !== 'codeforces.com' && !host.endsWith('.codeforces.com'))) {
-      return null;
-    }
-    return resolved.href;
-  } catch {
-    return null;
-  }
-}
-
 function sanitizeNode(node: Node, baseUrl: string): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent ?? '');
   if (!(node instanceof Element)) return '';
@@ -50,11 +39,11 @@ function sanitizeNode(node: Node, baseUrl: string): string {
     const classes = [...node.classList].filter((name) => allowed.has(name));
     if (classes.length > 0) attributes.push(`class="${escapeAttribute(classes.join(' '))}"`);
   } else if (tag === 'img') {
-    const source = safeCodeforcesUrl(node.getAttribute('src') ?? '', baseUrl);
+    const source = safeStatementUrl(node.getAttribute('src') ?? '', baseUrl);
     if (source) attributes.push(`src="${escapeAttribute(source)}"`);
     attributes.push(`alt="${escapeAttribute(node.getAttribute('alt') ?? '')}"`);
   } else if (tag === 'a') {
-    const href = safeCodeforcesUrl(node.getAttribute('href') ?? '', baseUrl);
+    const href = safeStatementUrl(node.getAttribute('href') ?? '', baseUrl);
     if (href) {
       attributes.push(
         `href="${escapeAttribute(href)}"`,
@@ -85,7 +74,7 @@ export function problemStatementFromHtml(
   index: string,
 ): ProblemStatement {
   const sourceUrl = `https://codeforces.com/problemset/problem/${contestId}/${index}`;
-  const document = new DOMParser().parseFromString(documentHtml, 'text/html');
+  const document = parseStatementDocument(documentHtml);
   const statement = document.querySelector('div.problem-statement');
   if (!statement) throw new Error('Codeforces did not return a readable public problem statement.');
   const title = statement.querySelector('.header .title')?.textContent?.trim() ?? '';
