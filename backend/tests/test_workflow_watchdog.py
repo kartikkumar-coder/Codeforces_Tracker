@@ -12,7 +12,10 @@ from backend.services.workflow_watchdog import check_heartbeats, read_heartbeat_
 from backend.storage import Database, D1Database, SqliteDatabase
 from backend.tests.d1_fakes import FakeD1Binding, migrated_connection
 from scripts.check_operational_alerts import evaluate
-from scripts.record_workflow_heartbeat import HEARTBEAT_SQL, NoRedirect, check, database_id, record
+from scripts.record_workflow_heartbeat import (
+    FRESH_OPERATIONAL_SQL, HEARTBEAT_SQL, MAX_OPERATIONAL_AGE_SECONDS, NoRedirect,
+    ScheduleNotFresh, check, database_id, record, verify_operational,
+)
 
 MIGRATION = Path("migrations/0023_workflow_heartbeats.sql")
 
@@ -95,6 +98,34 @@ def test_record_uses_fixed_bound_query_and_redacts_failures() -> None:
         with pytest.raises(ValueError, match="Heartbeat query failed") as exc:
             record("operational", "a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
     assert "private" not in str(exc.value)
+
+
+def test_independent_operational_check_uses_the_same_age_policy() -> None:
+    import sqlite3
+    import time
+
+    from backend.services.workflow_watchdog import WORKFLOW_MAX_AGE
+
+    assert MAX_OPERATIONAL_AGE_SECONDS == WORKFLOW_MAX_AGE["operational"]
+    with sqlite3.connect(":memory:") as database:
+        database.execute("CREATE TABLE workflow_heartbeats (workflow TEXT PRIMARY KEY, scheduled_at INTEGER)")
+        now = int(time.time())
+        for stamp, expected in [(now, True), (now - 100, True), (now - 10810, False),
+                                (now + 400, False), (None, False), ("invalid", False)]:
+            database.execute("DELETE FROM workflow_heartbeats")
+            database.execute("INSERT INTO workflow_heartbeats VALUES ('operational', ?)", (stamp,))
+            assert bool(database.execute(FRESH_OPERATIONAL_SQL, ("operational",)).fetchall()) is expected
+        assert not database.execute(FRESH_OPERATIONAL_SQL, ("availability",)).fetchall()
+
+
+def test_independent_operational_check_requires_confirmed_read_result() -> None:
+    with patch("scripts.record_workflow_heartbeat.query", return_value=[{"results": [{"fresh": 1}]}]) as query:
+        verify_operational("a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
+        assert query.call_args.args[:2] == (FRESH_OPERATIONAL_SQL, ["operational"])
+    results: tuple[list[dict[str, object]], ...] = ([], [{"results": []}], [{"results": None}], [{"results": [{"fresh": 0}]}])
+    for result in results:
+        with patch("scripts.record_workflow_heartbeat.query", return_value=result), pytest.raises(ScheduleNotFresh):
+            verify_operational("a" * 32, "fake-token", "00000000-0000-4000-8000-000000000001")
 
 
 def test_database_binding_resolution(tmp_path: Path) -> None:
