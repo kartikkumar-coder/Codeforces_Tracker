@@ -213,3 +213,27 @@ complete monitoring windows plus ingestion delay.
 The local backend suite passed 613 tests with one deployed parity check skipped.
 Its 148 warnings include one additional HTTPX test-client deprecation from the
 new feedback route test, compared with 147 on the previous revision.
+
+### Release and launch evidence, 30 December 2026
+
+The free website is deployed. [Release 85](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52630453348)
+passed all CI and deployment jobs, including 1,006 frontend tests and 613
+backend tests with one deployed-parity test skipped. The read-only public
+smoke check passed 15 of 15 checks, including password recovery routing.
+The controlled training browser fixture also passed the three new transfer
+topics and verified target preservation. The local runner was mocked in that
+fixture. Specialist review and learner outcomes remain unverified.
+
+[Release 84](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/84)
+added feedback health telemetry. The [manual monitor run](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52678289337)
+observed two healthy feedback windows and no alerts. The [preceding scheduled
+run](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52671321436)
+failed because its operational schedule heartbeat was overdue. Scheduled
+execution had a multi-hour gap. The cause is unconfirmed. A passing manual
+run does not establish reliable scheduling or alert delivery.
+
+The paid offer remains disabled. No customer interviews, provider sandbox
+lifecycle, content and runtime rights, jurisdiction review, staffed support,
+verified alert routing or reconciled operating costs have been established.
+The [commercial validation guide](commercial-validation.md) and [pilot
+guide](pilot-study.md) define the remaining owner and participant work.
