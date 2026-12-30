@@ -16,12 +16,21 @@ export interface SupportSummary {
 export interface SupportDetail extends SupportSummary {
   messages: { id: string; author: 'user' | 'support'; message: string; createdAt: number }[];
 }
+export interface WorkflowStatus {
+  workflow: 'operational' | 'availability';
+  outcome: 'fresh' | 'overdue' | 'unavailable';
+  scheduledAt: number | null;
+  maxAgeSeconds: number;
+}
 
 const base = (admin: boolean) => admin ? '/support/admin/conversations' : '/support/conversations';
 const options = (account: string, signal: AbortSignal) => ({ headers: { 'X-Support-Account': account }, signal });
 const item = (admin: boolean, id: string) => base(admin) + '/' + encodeURIComponent(id);
 
 export const supportApi = {
+  async workflowStatus(account: string, signal: AbortSignal) {
+    return (await cfApi.client.get<{ workflows: WorkflowStatus[] }>('/support/admin/workflow-status', options(account, signal))).data.workflows;
+  },
   async list(account: string, admin: boolean, signal: AbortSignal, offset = 0, needsReply?: boolean) {
     const params = admin ? { ...(offset > 0 ? { offset } : {}), ...(needsReply !== undefined ? { needs_reply: needsReply } : {}) } : {};
     return (await cfApi.client.get<{ conversations: SupportSummary[] }>(base(admin), {

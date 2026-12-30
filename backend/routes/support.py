@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from typing import Literal, TypeVar
 from uuid import UUID
 
@@ -11,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from backend.config import get_settings
 from backend.middleware import require_admin, require_user
 from backend.services.support_contact import public_support_email
+from backend.services.auth import auth_service
 from backend.services.support_conversations import SupportError, support_service
+from backend.services.workflow_watchdog import read_heartbeat_status
 
 router = APIRouter(prefix="/support", tags=["support"])
 PRIVATE = {"Cache-Control": "no-store", "Vary": "Cookie"}
@@ -178,6 +181,17 @@ async def add_message(request: Request, response: Response, conversation_id: str
 @router.post("/conversations/{conversation_id}/close")
 async def close_conversation(request: Request, response: Response, conversation_id: str = Path(pattern=UUID_PATTERN)) -> dict:
     return await _close(request, response, conversation_id, False)
+
+
+@router.get("/admin/workflow-status")
+async def admin_workflow_status(request: Request, response: Response) -> dict:
+    await _actor(request, True)
+    response.headers.update(PRIVATE)
+    try:
+        workflows = await read_heartbeat_status(auth_service.database, time.time())
+    except Exception:
+        raise HTTPException(503, "Workflow status is unavailable. Try again later.", headers=PRIVATE) from None
+    return {"workflows": workflows}
 
 
 @router.get("/admin/conversations")

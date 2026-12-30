@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.services.workflow_watchdog import check_heartbeats, workflow_outcome
+from backend.services.workflow_watchdog import check_heartbeats, read_heartbeat_status, workflow_outcome
 from backend.storage import Database, D1Database, SqliteDatabase
 from backend.tests.d1_fakes import FakeD1Binding, migrated_connection
 from scripts.check_operational_alerts import evaluate
@@ -46,6 +46,10 @@ async def test_heartbeat_storage_and_expiry(backend: str, tmp_path: Path, caplog
         row = await database.fetch_one("SELECT scheduled_at FROM workflow_heartbeats WHERE workflow=?", ("operational",))
         assert row is not None and row["scheduled_at"] == now + 10
         await database.execute("UPDATE workflow_heartbeats SET scheduled_at=? WHERE workflow=?", (now - 70000, "availability"))
+        statuses = await read_heartbeat_status(database, now + 10)
+        assert [(row["workflow"], row["outcome"]) for row in statuses] == [
+            ("operational", "fresh"), ("availability", "overdue"),
+        ]
         with caplog.at_level(logging.INFO, logger="cf_tracker.operations"):
             await check_heartbeats(database, now + 10)
         events = [json.loads(r.message) for r in caplog.records]

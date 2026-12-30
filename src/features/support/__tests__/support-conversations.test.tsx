@@ -29,6 +29,20 @@ afterEach(() => {
 });
 
 describe('support conversations', () => {
+  it('shows scheduled workflow status only in the admin view and retries failures', async () => {
+    const status = vi.spyOn(supportApi, 'workflowStatus').mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ workflow: 'operational', outcome: 'overdue', scheduledAt: null, maxAgeSeconds: 10800 }]);
+    const view = render(<SupportConversations />);
+    expect(status).not.toHaveBeenCalled();
+    act(() => useAccountStore.setState({ account: account('a', true) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Admin queue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Workflow status is unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh workflow status' }));
+    expect(await screen.findByText(/Operational monitoring · overdue/)).toBeInTheDocument();
+    act(() => useAccountStore.setState({ account: account('b'), status: 'authenticated' }));
+    expect(screen.queryByRole('heading', { name: 'Scheduled workflow status' })).not.toBeInTheDocument();
+    view.unmount();
+  });
   it('requires a signed-in account and exposes the admin queue only for admins', async () => {
     useAccountStore.setState({ account: null, status: 'anonymous' });
     const view = render(<SupportConversations />);

@@ -136,6 +136,12 @@ verify Cloudflare alert routing and review Worker and D1 usage before relying
 on it. A failed Worker cron or unavailable log delivery also prevents this
 signal. Check scheduled invocation health independently.
 
+The signed-in administrator support queue also shows the current scheduled
+markers and their freshness limits. Refresh explicitly to reread them. This
+view uses the same fixed markers as the watchdog, and a fresh start does not
+prove the workflow succeeded. It provides no push notification or incident
+history. Check the GitHub run conclusion and verify alert delivery separately.
+
 ## Feedback health
 
 The notification cron reports bounded feedback capacity and cleanup gauges after
