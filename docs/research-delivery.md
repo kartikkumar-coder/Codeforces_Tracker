@@ -406,3 +406,9 @@ Private notes and problem identifiers are omitted. Changing profiles clears
 the preview. Local validation passed 1,056 frontend tests and 653 backend tests
 with one backend skip. Desktop and mobile billing fixtures passed with reduced
 motion. The preview can change after a sync and does not establish buyer demand.
+
+### Free planning comparison
+
+The pricing page now offers a downloadable four-week manual worksheet alongside
+the fictional generated report. It gives learners a free alternative and a
+comparison for the pilot. No study results or willingness to pay are established.

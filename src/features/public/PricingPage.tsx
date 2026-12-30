@@ -45,9 +45,13 @@ export function PricingPage({ onNavigate, accountAvailable = false, workspaceAva
         </section>
         <section className="public-plan-details" aria-labelledby="example-report-title">
           <h2 id="example-report-title">Explore a Practice report</h2>
-          <p>See the study order, review priorities and four-week plan using fictional records.</p>
+          <p>The optional report generates a four-week plan from synced records and includes a calendar file. New purchases are available only when an offer is shown below.</p>
+          <p>For free, use Practice to choose topics and reviews, then fill in the worksheet yourself. No account or purchase is needed.</p>
           <a className="public-action public-action--secondary" href="/examples/practice-report-sample.html">
             View example report
+          </a>
+          <a className="public-action public-action--secondary" href="/examples/practice-plan-worksheet.md" download>
+            Download free planning worksheet
           </a>
         </section>
         {offer}
