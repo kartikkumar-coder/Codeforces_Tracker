@@ -11,7 +11,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 from browser_catalog_fixture import catalog_response
@@ -384,8 +384,18 @@ def main():
                     expect(page.locator("#" + fragment)).to_be_focused()
                     page.go_back(wait_until="networkidle")
                     expect(page.get_by_role("button", name="Data", exact=True)).to_have_attribute("aria-pressed", "true")
+                page.evaluate("""() => localStorage.setItem('cf-tracker-learning-v1:guest:', JSON.stringify({
+                  selectedTopic: 'binary-search', read: [], skipped: [], practiced: []
+                }))""")
+                catalog_queries = []
+                page.on("request", lambda request: catalog_queries.append(parse_qs(urlparse(request.url).query))
+                        if urlparse(request.url).path == "/api/general/practice/catalog" else None)
+                page.goto(origin + "/practice?topic=implementation&level=foundation", wait_until="networkidle")
+                expect(page.get_by_role("heading", name="Implementation problem bank")).to_be_visible()
+                assert catalog_queries and "max_rating" in catalog_queries[0], catalog_queries
+                assert all("implementation" in query.get("tags", [""])[0].split(",") for query in catalog_queries), catalog_queries
                 assert not errors, errors
-                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, data links and history, practiced focus, reload, reduced motion, width")
+                print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, data links and history, linked catalog requests, practiced focus, reload, reduced motion, width")
                 context.close()
             problems_unavailable = True
             context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce", service_workers="block")

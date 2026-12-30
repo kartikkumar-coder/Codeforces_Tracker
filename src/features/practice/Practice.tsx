@@ -63,7 +63,11 @@ function PracticeWorkspace({ accountId, handle, rating, selectedTarget, onTarget
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [failedSyncKey, setFailedSyncKey] = useState<string | null>(null);
   const [isSyncingSolved, setIsSyncingSolved] = useState(false);
-  const [catalogScope, setCatalogScope] = useState<{ topicId: string; level: MasteryLevel; fullTopic: boolean } | null>(null);
+  const [catalogScope, setCatalogScope] = useState<{ topicId: string; level: MasteryLevel; fullTopic: boolean } | null>(() => {
+    const topicId = requestedTopic(window.location.pathname, window.location.search);
+    const level = requestedTopicLevel(window.location.pathname, window.location.search);
+    return topicId && level ? { topicId, level, fullTopic: false } : null;
+  });
   const requestCatalog = useCallback((topicId: string, level: MasteryLevel, fullTopic: boolean) => {
     setCatalogScope(current => current?.topicId === topicId && current.level === level && current.fullTopic === fullTopic
       ? current : { topicId, level, fullTopic });
