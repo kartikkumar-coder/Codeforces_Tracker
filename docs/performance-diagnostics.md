@@ -247,3 +247,25 @@ The denominator is observed completed first-page requests, including client
 and shared results. It excludes cancellations, missing deliveries and
 nonparticipants. Counts do not represent unique people. Compare like windows
 and device categories. Use lab network captures for compressed transfer size.
+
+## Dense Practice histories
+
+Practice shares a topic index between mastery, progress and acceptance dates.
+The index keeps submission order and applies the same curated and tag exclusion
+rules as the individual calculations. Regression fixtures compare the results
+against full-history scans for all topics and multiple targets.
+
+Run `node scripts/benchmark-topic-evidence.mjs` for an isolated calculation
+benchmark. On this workstation, seven alternating trials with 10,000 synthetic
+submissions and 20 topics gave median times of 62.4 ms for repeated mastery and
+date scans and 18.7 ms with indexing, including index construction. Outputs
+matched. This measures calculation time only.
+
+The browser benchmark with 10,000 synthetic submissions used two trials per
+condition and mode. All recommendations matched and all trials passed. Cold
+desktop readiness was 1,446 ms unpaged and 1,464 ms paged. Cold slow mobile was
+4,036 ms and 4,131 ms. Warm desktop was 1,827 ms and 2,054 ms, and warm slow
+mobile was 3,794 ms and 3,715 ms. Cold first-response gzip sizes were 14,853
+and 1,551 bytes. Warm cache outcomes varied between trials. These small,
+simulated samples do not establish a 30% readiness improvement or isolate the
+index's effect on navigation time.

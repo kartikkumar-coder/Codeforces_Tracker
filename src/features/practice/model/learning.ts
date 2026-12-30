@@ -1,5 +1,5 @@
 import { PRACTICE_TOPIC_CEILINGS, PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
-import { excludedTopicTags, isCuratedTopicProblem } from '@/features/practice/model/topicProblems';
+import { curatedTopicIds, excludedTopicTags, isCuratedTopicProblem } from '@/features/practice/model/topicProblems';
 import { emptyMasteryBands, MASTERY_LEVELS, masteryBand, studyKey, summarizeMastery, type TopicMastery } from '@/features/practice/model/mastery';
 import { unmetPrerequisites } from '@/features/practice/model/prerequisites';
 import type { CFProblem, CFSubmission } from '@/shared/types';
@@ -143,6 +143,36 @@ export function matchesTopic(problem: CFProblem, topic: PracticeTopic, contestId
   return true;
 }
 
+const topicsByTag = new Map<string, PracticeTopic[]>();
+for (const topic of PRACTICE_TOPICS) {
+  for (const tag of topic.tags) topicsByTag.set(tag, [...(topicsByTag.get(tag) ?? []), topic]);
+}
+const curatedTopics = PRACTICE_TOPICS.filter(topic => curatedTopicIds(topic.id).length > 0);
+
+/** Preserve submission order and the same matching rules while sharing work across topics. */
+export function indexTopicSubmissions(submissions: readonly CFSubmission[]): ReadonlyMap<string, readonly CFSubmission[]> {
+  const indexed = new Map<string, CFSubmission[]>();
+  for (const submission of submissions) {
+    const problem = submission.problem;
+    if (problem.type !== 'PROGRAMMING') continue;
+    const contestId = submission.contestId ?? problem.contestId;
+    const candidates = new Set<PracticeTopic>();
+    for (const tag of problem.tags ?? []) {
+      for (const topic of topicsByTag.get(tag) ?? []) candidates.add(topic);
+    }
+    for (const topic of curatedTopics) {
+      if (isCuratedTopicProblem(topic.id, contestId, problem.index)) candidates.add(topic);
+    }
+    for (const topic of candidates) {
+      if (!matchesTopic(problem, topic, contestId)) continue;
+      const bucket = indexed.get(topic.id);
+      if (bucket) bucket.push(submission);
+      else indexed.set(topic.id, [submission]);
+    }
+  }
+  return indexed;
+}
+
 function acceptedTopicIdentity(topic: PracticeTopic, submission: CFSubmission): string | null {
   const problem = submission.problem;
   const contestId = submission.contestId ?? problem.contestId;
@@ -207,12 +237,13 @@ export function topicTarget(topic: PracticeTopic, target: number, customTarget =
   return Math.max(topic.minimumRating, Math.min(requested, ceiling));
 }
 
-export function getTopicProgress(submissions: readonly CFSubmission[], target: number, records: readonly PracticeRecord[] = [], customTarget = false): TopicProgress[] {
+export function getTopicProgress(submissions: readonly CFSubmission[], target: number, records: readonly PracticeRecord[] = [], customTarget = false,
+  indexed = indexTopicSubmissions(submissions)): TopicProgress[] {
   return PRACTICE_TOPICS.map(topic => {
     const floor = Math.max(topic.minimumRating, topicTarget(topic, target, customTarget) - 200);
     const attempted = new Set<string>();
     const solved = new Set<string>();
-    for (const submission of submissions) {
+    for (const submission of indexed.get(topic.id) ?? []) {
       const problem = submission.problem;
       const key = identity(submission.contestId ?? problem.contestId, problem.index);
       if (!key || problem.type !== 'PROGRAMMING' || !matchesTopic(problem, topic, submission.contestId ?? problem.contestId) || problem.rating === undefined
