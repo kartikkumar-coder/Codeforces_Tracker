@@ -38,11 +38,11 @@ import {
 import { notifyPracticeTargetsChanged } from '@/features/practice/model/usePracticeTargets';
 import { readJournalDraft, writeJournalDraft } from '@/features/practice/model/journalDraft';
 import { clearReflectionHandoff, readReflectionHandoff } from '@/features/solve/model/solveGuidance';
-import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
+import { MASTERY_LEVELS, masteryBand, masteryRatingOptions, masteryTarget, milestoneRankLabel, studyKey, type MasteryLevel } from '@/features/practice/model/mastery';
 import { PRACTICE_TOPICS, type PracticeTopic } from '@/features/practice/model/curriculum';
 import { updateTopicRequest } from '@/features/practice/model/topicRequest';
 import {
-  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, latestTopicAcceptance, learningStorageKey, mergeLearningPreferences,
+  chooseNextTopic, getAvailableTopicIds, getLearningProblems, getTopicMastery, getTopicProgress, latestTopicAcceptance, topicSelfReportDates, learningStorageKey, mergeLearningPreferences,
   readLearningPreferences, topicTarget,
   type TopicProgress,
 } from '@/features/practice/model/learning';
@@ -456,13 +456,16 @@ function LearningPath({
       skipped: skipped ? current.skipped.filter(id => id !== topic.id) : [...new Set([...current.skipped, topic.id])],
     }));
   };
-  const recordPractice = (problem: CFProblem & { contestId: number; rating: number }) => setPreferences(current => ({
+  const recordPractice = (problem: CFProblem & { contestId: number; rating: number }) => {
+    const recordedAt = Date.now();
+    return setPreferences(current => ({
     ...current,
     selectedTopic: topic.id,
     practiced: [...current.practiced.filter(record => !(record.topicId === topic.id
       && record.contestId === problem.contestId && record.index === problem.index)),
-    { topicId: topic.id, contestId: problem.contestId, index: problem.index, name: problem.name, rating: problem.rating }],
-  }));
+    { topicId: topic.id, contestId: problem.contestId, index: problem.index, name: problem.name, rating: problem.rating, recordedAt }],
+    }));
+  };
   const undoPractice = (contestId: number, index: string) => {
     setPreferences(current => ({ ...current,
       practiced: current.practiced.filter(record => !(record.topicId === topic.id && record.contestId === contestId && record.index === index)),
@@ -627,8 +630,8 @@ function LearningPath({
           </p>
         </div>
         <div className="min-w-40 text-sm text-[rgb(var(--muted-foreground))]">
-          {completed} of {progress.length} topics mastered
-          <div role="progressbar" aria-label="Topics mastered" aria-valuemin={0}
+          {completed} of {progress.length} topics with all milestones recorded
+          <div role="progressbar" aria-label="Topics with all milestones recorded" aria-valuemin={0}
             aria-valuemax={progress.length} aria-valuenow={completed}
             className="mt-2 h-2 overflow-hidden rounded-full bg-[rgb(var(--muted))]">
             <div className="h-full rounded-full bg-[rgb(var(--success))]" style={{ width: `${completed / progress.length * 100}%` }} />
@@ -833,7 +836,7 @@ function LearningPath({
               className="mt-1 min-h-11 w-full rounded-xl border border-[rgb(var(--card-border))] bg-[rgb(var(--background))] px-3 text-[rgb(var(--foreground))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
               {stages.map(stage => <optgroup key={stage} label={stage}>
                 {progress.filter(item => item.topic.stage === stage).map(item =>
-                  <option key={item.topic.id} value={item.topic.id}>{item.topic.title}{item.complete ? ' · mastered' : ''}</option>)}
+                  <option key={item.topic.id} value={item.topic.id}>{item.topic.title}{item.complete ? ' · milestones recorded' : ''}</option>)}
               </optgroup>)}
             </select>
           </div>
@@ -842,9 +845,9 @@ function LearningPath({
           {!hasProfile ? 'Connect a profile to use Codeforces history for recommendations. Browser practice records count now.'
             : submissionsLoading ? 'Loading Codeforces history. Suggestions may change when it arrives.'
             : submissions === null ? 'Codeforces history is unavailable. Browser practice records still count.'
-            : !recommended ? 'Every topic is mastered or skipped. Revisit a topic or add a skipped topic back.'
+            : !recommended ? 'Every topic has its milestones recorded or is skipped. Revisit a topic or add a skipped topic back.'
             : recommended?.topic.id === topic.id ? 'Recommended next based on prerequisites and your loaded submissions.'
-              : selected.complete ? 'You have mastered this topic. Revisit any level to maintain your skills.'
+              : selected.complete ? 'All practice milestones are recorded for this topic. Try a fresh problem to check your understanding.'
                 : 'You can study any topic at your own pace.'}
         </p>
         {hasProfile && submissions === null && !submissionsLoading && onRetryHistory &&
@@ -855,6 +858,7 @@ function LearningPath({
         <div className="mt-6">
           <TopicMasteryPanel topic={topic} learningKey={storageKey} allowLegacyLabRecovery={!accountId && !handle} mastery={mastery} level={level}
             latestAccepted={latestTopicAcceptance(topic, submissions ?? [])}
+            selfReportDates={topicSelfReportDates(topic, preferences.practiced)}
             historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
             studiedLevels={MASTERY_LEVELS.filter(item => preferences.studied?.includes(studyKey(topic.id, item.id))).map(item => item.id)}
             onLevel={next => { setPracticeFeedback(null); updateTopicRequest(topic.id, next); setLevelChoice({ topicId: topic.id, level: next }); }} onStudied={toggleStudied} onPractice={goToPractice} />
@@ -982,7 +986,7 @@ function LearningPath({
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-[rgb(var(--foreground))] hover:bg-[rgb(var(--muted))] focus-visible:outline-2 focus-visible:outline-[rgb(var(--primary))]">
                   {item.complete && <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[rgb(var(--success))]" />}
                   <span className="flex-1">{item.topic.title}</span>
-                  <span className="text-xs text-[rgb(var(--muted-foreground))]">{preferences.skipped.includes(item.topic.id) ? 'Skipped' : `${masteries.get(item.topic.id)?.rank} · ${masteries.get(item.topic.id)?.total} completed`}</span>
+                  <span className="text-xs text-[rgb(var(--muted-foreground))]">{preferences.skipped.includes(item.topic.id) ? 'Skipped' : `${milestoneRankLabel(masteries.get(item.topic.id)!.rank)} · ${masteries.get(item.topic.id)?.total} recorded`}</span>
                 </button>
               </li>)}
             </ul>

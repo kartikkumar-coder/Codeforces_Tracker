@@ -97,13 +97,13 @@ describe('Practice page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Proficient.*Rating/ }));
     await screen.findByRole('link', { name: /^A[.] Easy problem/ });
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark practiced in this browser' })[0]);
-    expect(screen.getByText(/1 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
+    expect(screen.getByText(/1 distinct problems recorded · 0 accepted on Codeforces · 1 self reported only/)).toBeInTheDocument();
     unmount();
     render(<PracticeHarness {...props} />);
-    expect(await screen.findByText(/1 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 distinct problems recorded · 0 accepted on Codeforces · 1 self reported only/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Your browser practice records'));
     fireEvent.click(screen.getByRole('button', { name: 'Undo record' }));
-    expect(screen.getByText(/0 distinct problems completed · 0 accepted on Codeforces/)).toBeInTheDocument();
+    expect(screen.getByText(/0 distinct problems recorded · 0 accepted on Codeforces · 0 self reported only/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Choose a topic'), { target: { value: 'dp' } });
     expect(screen.getByRole('heading', { name: 'Dynamic programming' })).toBeInTheDocument();
     expect(screen.getByText('Adjust problem difficulty')).toBeInTheDocument();
