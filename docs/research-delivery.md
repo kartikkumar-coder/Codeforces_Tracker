@@ -257,3 +257,12 @@ The new tasks' published cases are checked against independent reference
 calculations in tests. The schedule and drafts remain browser-local and the
 return queue preserves the selected topic and difficulty. These checks verify
 the examples, with pedagogical quality and difficulty still requiring review.
+
+### Local test feedback
+
+Failed local tests now suggest one next experiment based on the observed
+output, such as checking formatting, counting printed answers or tracing a
+numeric difference. Runtime errors direct learners to standard error and a
+small reproducer. These suggestions are heuristics and do not establish the
+cause of a failure or an official judge verdict. Learner comprehension still
+requires observation.

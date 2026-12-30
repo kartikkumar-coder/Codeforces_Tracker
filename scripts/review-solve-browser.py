@@ -106,7 +106,8 @@ def review(browser, origin: str, exercise: bool) -> tuple[int, int]:
         page.keyboard.press("Enter")
         status = page.get_by_role("status").filter(has_text="0 passed · 1 failed")
         expect(status).to_contain_text("First differing token 1")
-        expect(status).to_contain_text("Trace the input by hand")
+        expect(status).to_contain_text("Next experiment: Calculate the first differing value by hand")
+        expect(page.get_by_text("Next experiment · Calculate the first differing value", exact=False)).to_be_visible()
         editor.fill("int main() { return 0; }")
         language = page.locator("#solve-language")
         block_new_scripts = True
