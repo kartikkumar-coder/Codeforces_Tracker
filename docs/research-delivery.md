@@ -308,3 +308,20 @@ Oxlint retained the same ten warnings in unchanged files. The initial static
 closure was 562,007 bytes and 172,141 bytes gzipped. The Vite timing notice also
 appeared on the previous revision. These checks do not establish field latency,
 manual accessibility conformance or reliable external alert delivery.
+
+### Recent release evidence
+
+[Release 102](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/102)
+defers the weekly contest request until the section is near the viewport or
+explicitly requested. Controlled desktop and mobile checks confirmed zero
+requests before the section and one after it. [Release
+103](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/103) adds
+opt-in operator email for schedule incidents with durable retries. The
+recipient was not configured or tested with real email. A [manual read-only
+monitor run](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52770103846)
+passed with no alerts. Public release smoke checks passed 15 of 15.
+
+The [ten-trial route comparison](performance-diagnostics.md) completed 160 of
+160 controlled journeys without failures. It does not establish field latency
+or the 30% first-recommendation target. Commercial, pilot, accessibility and
+independent alert-delivery decisions remain open.
