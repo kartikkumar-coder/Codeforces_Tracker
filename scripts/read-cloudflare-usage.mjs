@@ -7,6 +7,7 @@ const WORKER_QUERY = `query Usage($account: string!, $start: string!, $end: stri
   viewer { accounts(filter: { accountTag: $account }) {
     workersInvocationsAdaptive(limit: 1000, filter: { scriptName: $script, datetime_geq: $start, datetime_leq: $end }) {
       sum { requests errors subrequests }
+      dimensions { status }
     }
   } }
 }`;
@@ -33,7 +34,7 @@ export function databaseId(config) {
   return id;
 }
 
-async function aggregate(query, variables, field, keys, token, fetcher) {
+async function aggregate(query, variables, field, keys, token, fetcher, groupStatus = false) {
   try {
     const response = await fetcher('https://api.cloudflare.com/client/v4/graphql', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
@@ -53,6 +54,11 @@ async function aggregate(query, variables, field, keys, token, fetcher) {
       if (!Number.isSafeInteger(total)) return { status: 'invalid_data' };
       result[key] = total;
     }
+    if (groupStatus) {
+      if (rows.length > 32 || !rows.every(row => typeof row?.dimensions?.status === 'string'
+        && /^[a-zA-Z0-9_-]{1,40}$/.test(row.dimensions.status))) return { status: 'invalid_data' };
+      result.byStatus = rows.map(row => ({ status: row.dimensions.status, requests: row.sum.requests, errors: row.sum.errors }));
+    }
     return { status: 'observed', ...result };
   } catch { return { status: 'request_failed' }; }
 }
@@ -64,7 +70,7 @@ export async function readUsage({ account, token, database, now = new Date(), fe
   const window = usageWindow(now);
   const [worker, d1] = await Promise.all([
     aggregate(WORKER_QUERY, { account, start: window.start, end: window.end, script: 'cf-tracker' },
-      'workersInvocationsAdaptive', ['requests', 'errors', 'subrequests'], token, fetcher),
+      'workersInvocationsAdaptive', ['requests', 'errors', 'subrequests'], token, fetcher, true),
     aggregate(D1_QUERY, { account, start: window.startDate, end: window.endDate, database },
       'd1AnalyticsAdaptiveGroups', ['rowsRead', 'rowsWritten'], token, fetcher),
   ]);

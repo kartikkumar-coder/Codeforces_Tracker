@@ -19,12 +19,13 @@ test('queries only scoped aggregates and distinguishes missing or invalid data',
   const fetcher = async (url, options) => {
     calls.push([url, JSON.parse(options.body), options]);
     const field = JSON.parse(options.body).query.includes('workersInvocationsAdaptive')
-      ? { workersInvocationsAdaptive: [{ sum: { requests: 7, errors: 1, subrequests: 4 } }] }
+      ? { workersInvocationsAdaptive: [{ sum: { requests: 7, errors: 1, subrequests: 4 }, dimensions: { status: 'exception' } }] }
       : { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 20, rowsWritten: 3 } }] };
     return { ok: true, json: async () => ({ data: { viewer: { accounts: [field] } } }) };
   };
   const result = await readUsage({ account, database, token: 'fixture', fetcher });
-  assert.deepEqual(result.worker, { status: 'observed', requests: 7, errors: 1, subrequests: 4 });
+  assert.deepEqual(result.worker, { status: 'observed', requests: 7, errors: 1, subrequests: 4,
+    byStatus: [{ status: 'exception', requests: 7, errors: 1 }] });
   assert.deepEqual(result.d1, { status: 'observed', rowsRead: 20, rowsWritten: 3 });
   assert.equal(calls.length, 2);
   assert.ok(calls.every(([url, , options]) => url === 'https://api.cloudflare.com/client/v4/graphql' && options.redirect === 'error'));

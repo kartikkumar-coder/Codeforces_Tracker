@@ -19,6 +19,9 @@ payment costs. Use invoices, actual plan terms and a consistent learner count
 before estimating profit. See [Worker metrics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/)
 and [D1 metrics](https://developers.cloudflare.com/d1/observability/metrics-analytics/).
 
+Worker results also group requests and errors by Cloudflare's invocation status.
+These platform outcomes do not identify an affected route or establish the cause.
+
 Run `node --test scripts/cloudflare-usage.test.mjs` for the query, missing-data
 and encryption tests. The workflow is manual and restricted to the repository
 owner. If the local process exits before retrieval, start a new request.
