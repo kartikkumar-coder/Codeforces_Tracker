@@ -381,3 +381,11 @@ the category with the session on withdrawal or expiry. The aggregate report
 suppresses categories with fewer than ten starts. Compare it with Search Console
 clicks over the same closed UTC window only as descriptive context. The groups
 include all traffic sources and cannot establish search conversion.
+
+### Beginner discovery walkthroughs
+
+The featured Implementation, Brute force and Sorting lessons now include
+original question-led walkthroughs, an optional check and links to the next
+topic and the matching Practice level. Local tests check the example results,
+including duplicate values and short inputs. The standalone pages remain
+usable without JavaScript. Search demand and learning outcomes are unverified.
