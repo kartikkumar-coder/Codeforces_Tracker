@@ -1,0 +1,33 @@
+name: Private Cloudflare usage report
+run-name: usage-${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Random local request identifier
+        required: true
+        type: string
+      recipient_key:
+        description: Base64 DER RSA public key for the encrypted report
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Query and encrypt aggregate usage
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          USAGE_RECIPIENT_KEY: ${{ inputs.recipient_key }}
+        run: node scripts/read-cloudflare-usage.mjs
