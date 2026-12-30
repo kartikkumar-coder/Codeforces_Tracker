@@ -71,6 +71,7 @@ MIGRATION_PATHS = (
     MIGRATIONS_DIR / "0021_notification_retention_index.sql",
     MIGRATIONS_DIR / "0022_practice_catalog_index.sql",
     MIGRATIONS_DIR / "0023_workflow_heartbeats.sql",
+    MIGRATIONS_DIR / "0024_workflow_incidents.sql",
 )
 
 

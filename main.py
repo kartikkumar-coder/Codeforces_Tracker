@@ -26,6 +26,7 @@ from backend.services.practice_catalog_index import practice_catalog_index_store
 from backend.services.peer_study import peer_study_service
 from backend.services.notifications import notification_service
 from backend.services.support_conversations import support_service
+from backend.services.workflow_schema import WORKFLOW_SCHEMA
 from backend.notification_job import local_notification_loop
 from backend.models import HealthCheckResponse, APIResponse
 from backend.docs.openapi import setup_openapi
@@ -58,6 +59,8 @@ async def lifespan(app: FastAPI):
     await peer_study_service.init_db()
     await notification_service.init_db()
     await support_service.init_db()
+    if sys.platform != "emscripten":
+        await auth_service.database.init_schema(WORKFLOW_SCHEMA)
     logger.info("Cache database initialized")
     logger.info("Friends database initialized")
     logger.info("Account database initialized")

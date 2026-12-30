@@ -142,6 +142,16 @@ verify Cloudflare alert routing and review Worker and D1 usage before relying
 on it. A failed Worker cron or unavailable log delivery also prevents this
 signal. Check scheduled invocation health independently.
 
+The Worker also records detected schedule incidents in D1. The administrator
+status panel shows up to 20 incidents, with ongoing incidents first. Times are
+the first detection and first observed recovery, in the browser's local zone.
+They do not establish when a workflow actually failed or succeeded. Resolved
+records are pruned in batches of up to 100 once they are 30 days old.
+Only the two fixed workflow names, outcomes and timestamps are stored. Missing
+or failed Worker cron invocations and unavailable storage cannot record an
+incident. This history does not send notifications or replace independently
+verified alert routing.
+
 The signed-in administrator support queue also shows the current scheduled
 markers and their freshness limits. Refresh explicitly to reread them. This
 view uses the same fixed markers as the watchdog, and a fresh start does not

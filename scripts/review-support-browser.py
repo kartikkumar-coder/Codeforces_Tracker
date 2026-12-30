@@ -34,6 +34,7 @@ class Fixture:
         self.create_requests: list[dict] = []
         self.user_replies: list[dict] = []
         self.fail_first_list = True
+        self.fail_first_workflow = True
         self.lose_create_response = True
         self.sessions: dict[str, str | None] = {"member": "member", "admin": "admin"}
         self.hold_next_detail = False
@@ -71,6 +72,18 @@ class Fixture:
             return
         if path == "/api/support":
             route.fulfill(json={"email": None})
+            return
+        if path == "/api/support/admin/workflow-status":
+            assert request.method == "GET" and account == "admin"
+            assert request.headers.get("x-support-account") == account
+            if self.fail_first_workflow:
+                self.fail_first_workflow = False
+                route.fulfill(status=503, json={"detail": "Fixture unavailable"})
+            else:
+                route.fulfill(json={"workflows": [{"workflow": "operational", "outcome": "overdue",
+                    "scheduledAt": 1800000000, "maxAgeSeconds": 10800}], "incidents": [
+                    {"workflow": "operational", "initialOutcome": "overdue", "startedAt": 1800010000, "recoveredAt": None},
+                    {"workflow": "availability", "initialOutcome": "overdue", "startedAt": 1799900000, "recoveredAt": 1799901000}]})
             return
         if not path.startswith(("/api/support/conversations", "/api/support/admin/conversations")):
             if request.method == "GET":
@@ -232,6 +245,13 @@ def main() -> None:
                 scan_accessibility(member, f"{width} conversation thread", axe, failures)
 
                 admin.get_by_role("button", name="Admin queue").click()
+                expect(admin.get_by_role("alert").filter(has_text="Workflow status is unavailable")).to_be_visible()
+                refresh_workflows = admin.get_by_role("button", name="Refresh workflow status")
+                refresh_workflows.focus()
+                admin.keyboard.press("Enter")
+                expect(admin.get_by_role("heading", name="Detected schedule incidents")).to_be_visible()
+                expect(admin.get_by_role("listitem").filter(has_text="Operational monitoring · overdue · detected")).to_contain_text("ongoing")
+                expect(admin.get_by_role("listitem").filter(has_text="Public availability · overdue · detected")).to_contain_text("recovered")
                 expect(admin.get_by_role("button", name="Needs reply", exact=True)).to_have_attribute("aria-pressed", "true")
                 expect(admin.get_by_role("button", name=re.compile("Practice sync fixture"))).to_be_visible()
                 scan_accessibility(admin, f"{width} admin queue", axe, failures)
