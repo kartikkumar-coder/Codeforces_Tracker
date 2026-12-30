@@ -325,3 +325,19 @@ The [ten-trial route comparison](performance-diagnostics.md) completed 160 of
 160 controlled journeys without failures. It does not establish field latency
 or the 30% first-recommendation target. Commercial, pilot, accessibility and
 independent alert-delivery decisions remain open.
+
+### Real browser zoom verification
+
+The [zoom fixture](../scripts/review-zoom-browser.py) checked 20 combinations
+of five routes, two themes and two window widths with Chromium tab zoom set
+to 200%. It verified the zoom factor and viewport change, no document-level
+horizontal overflow, visible keyboard focus, topic selection by keyboard and
+sign-in dialog focus restoration. The narrow window exposed 319 CSS pixels
+at 200%. All checks passed with reduced motion and local API fixtures.
+External requests and writes were blocked.
+
+Run `python scripts/review-zoom-browser.py` after building, with Playwright
+and a Chromium executable supporting unpacked extensions. Set `CHROME_PATH`
+or pass `--chrome` if necessary. The extension and browser profiles are
+temporary. This automated check does not establish screen-reader usability,
+zoom behavior in other browsers or WCAG conformance.
