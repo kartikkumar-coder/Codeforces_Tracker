@@ -90,6 +90,16 @@ def main():
             assert all(f'/topics/{topic}/#worked-question' in page.links for topic in worked)
     robots = (dist / 'robots.txt').read_text(encoding='utf8')
     assert f'Sitemap: {origin}/sitemap.xml' in robots
+    headers = (dist / '_headers').read_text(encoding='utf8')
+    blocks = [block.splitlines() for block in headers.strip().split('\n\n')]
+    header_rules = {lines[0]: lines[1:] for lines in blocks if lines}
+    assert header_rules['/'] == [f'  Link: <{origin}/>; rel="canonical"']
+    for path in ('/overview', '/solving', '/consistency', '/practice', '/problems', '/solve',
+                 '/contests', '/heatmap', '/friends', '/settings', '/reset-password'):
+        for route in (path, path + '/'):
+            assert header_rules[route] == ['  X-Robots-Tag: noindex'], route
+    assert header_rules['/solve/*'] == ['  X-Robots-Tag: noindex']
+    assert all(path not in header_rules for path in ('/topics/', '/pricing', '/privacy', '/support'))
     rules = [line.split() for line in (dist / '_redirects').read_text(encoding='utf8').splitlines() if line]
     assert all(len(rule) == 3 and rule[1:] == ['/', '200'] for rule in rules), 'Invalid SPA rewrite'
     sources = {rule[0] for rule in rules}

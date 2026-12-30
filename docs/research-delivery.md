@@ -357,3 +357,18 @@ viewport or `--chrome` to select an executable. This manual check contacts
 the deployed site and may exercise its upstream cache. It blocks non-GET
 requests and external origins. Keep it out of frequent automated schedules.
 It does not submit code, test authenticated accounts or establish learning gain.
+
+### Published discovery checks
+
+All 21 published topic pages were checked without JavaScript against the live
+22-URL sitemap. Their canonical URLs, unique titles and descriptions, headings,
+index links and Practice handoffs passed. This is a page-delivery check, with no
+Search Console or indexing evidence.
+
+The build now declares the homepage canonical through a `Link` response header
+and adds `X-Robots-Tag: noindex` to interactive workspace routes. Crawlers can
+read those directives, while the API and password recovery remain disallowed
+in `robots.txt`. Standalone lessons retain their HTML canonicals and remain
+indexable. Local Worker asset checks covered the home, workspace, Solve,
+recovery, topic and pricing responses. Practice is excluded from indexing in
+favor of the standalone lessons. Search rankings and traffic remain unverified.
