@@ -10,6 +10,7 @@ import { toApiError } from '@/shared/api/apiError';
 import type { NotificationPreferences, NotificationSettings as SettingsData } from '@/shared/types/notificationTypes';
 import { browserAlertsEnabled, inboxKey, notificationSettingsKey, setBrowserAlerts } from '@/shared/hooks/useNotifications';
 import { formatDeviceTime, nextMondayTarget } from '@/features/notifications/nextReminder';
+import { WeeklySummaryPreview } from '@/features/notifications/components/WeeklySummaryPreview';
 
 const options = [
   { key: 'contest_reminder', label: 'Contest reminders', description: 'An in-app alert up to one hour before a Codeforces contest.' },
@@ -133,14 +134,7 @@ function SettingsForm({ initial, accountId, suggestedHandle }: {
       </div>
       <details className="notification-settings__delivery">
         <summary className="cursor-pointer font-semibold">Preview weekly summary</summary>
-        <div className="mt-3 space-y-2 rounded-xl border border-[rgb(var(--card-border))] p-4">
-          <p className="text-sm text-[rgb(var(--muted-foreground))]">Example only. Your summary uses the selected handle’s recent activity.</p>
-          <p className="font-semibold">Your weekly activity summary</p>
-          <p>8 submissions and 3 distinct accepted problems in the last 7 days (up to 1,000 recent submissions).</p>
-          <a href="/practice" target="_blank" rel="noopener noreferrer" className="inline-block text-[rgb(var(--primary))] underline">
-            Open Practice <span className="text-sm">(opens in a new tab)</span>
-          </a>
-        </div>
+        <WeeklySummaryPreview key={prefs.handle.trim().toLowerCase()} handle={prefs.handle.trim()} />
         <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]">Opening this preview does not enable or send notifications.</p>
       </details>
       {prefs.practice_reminder && <fieldset className="notification-settings__field">
