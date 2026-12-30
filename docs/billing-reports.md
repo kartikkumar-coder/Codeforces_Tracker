@@ -136,6 +136,10 @@ The implementation has local controlled tests. A real provider sandbox and the
 deployed Worker must be verified by the owner before launch. No live payment
 or sales activity is implied by the local tests.
 
+The HTTP lifecycle fixture exercises request encoding, idempotent retry,
+signature verification, account isolation, refunds and disputes against a
+mock Stripe transport. It does not verify provider delivery or credentials.
+
 See [billing operations](billing-operations.md) for the retained-record aggregate report and its accounting limitations.
 
 The read-only release smoke check expects checkout to be disabled by default.
