@@ -13,7 +13,8 @@ def test_public_sample_matches_report_and_contains_no_journal_notes():
     assert "Fictional private note" not in report
     assert "1 unresolved journal entry," in report
     assert "<h1>Practice report for ExampleLearner</h1>" in page
-    assert '<a href="https://codeforces.com/contest/4/problem/A">4A</a>' in page
+    assert "Open the due implementation review in Practice" in page
+    assert "codeforces.com" not in report and "codeforces.com" not in page
     assert (ROOT / "public/examples/practice-report-sample.md").read_bytes() == report.encode()
     assert (ROOT / "public/examples/practice-report-sample.html").read_bytes() == page.encode()
 

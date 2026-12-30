@@ -11,6 +11,7 @@ SETTINGS = (
     "BILLING_AMOUNT_USD_CENTS", "BILLING_CHECKOUT_ENABLED",
     "SUPPORT_PUBLIC_EMAIL",
     "BILLING_TERMS_URL", "BILLING_REFUND_POLICY_URL",
+    "BILLING_LIVE_LAUNCH_REVIEWED",
 )
 FIXTURE = {
     "STRIPE_SECRET_KEY": "sk_test_FixtureOnly",
@@ -44,8 +45,10 @@ class BillingReadinessTests(unittest.TestCase):
         self.assertEqual(self.run_checker(FIXTURE, "--require", "live").returncode, 1)
 
     def test_invalid_or_disabled_checkout_cannot_pass_live_gate(self):
-        live = {**FIXTURE, "STRIPE_SECRET_KEY": "sk_live_FixtureOnly"}
+        live = {**FIXTURE, "STRIPE_SECRET_KEY": "sk_live_FixtureOnly", "BILLING_LIVE_LAUNCH_REVIEWED": "true"}
         self.assertEqual(self.run_checker(live, "--require", "live").returncode, 0)
+        self.assertEqual(self.run_checker({**live, "BILLING_LIVE_LAUNCH_REVIEWED": "false"},
+                                          "--require", "live").returncode, 1)
         self.assertEqual(self.run_checker({**live, "BILLING_CHECKOUT_ENABLED": "false"},
                                           "--require", "live").returncode, 1)
         self.assertEqual(self.run_checker({**live, "BILLING_PUBLIC_URL": "http://invalid"},

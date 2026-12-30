@@ -32,6 +32,7 @@ def main() -> int:
     print("Checkout requested: " + ("yes" if requested else "no"))
     print("Public support contact: " + ("configured" if public_support_email() else "missing or invalid"))
     print("Public policies: " + ("configured" if billing_policy_urls() else "missing or invalid"))
+    print("Live launch review: " + ("attested" if os.getenv("BILLING_LIVE_LAUNCH_REVIEWED", "").strip().lower() == "true" else "not attested"))
     print("Configuration: " + ("valid" if config else "incomplete or invalid"))
     if missing:
         print("Missing settings: " + ", ".join(missing))

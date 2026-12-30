@@ -62,8 +62,11 @@ def billing_config() -> BillingConfig | None:
 
 
 def checkout_enabled() -> bool:
-    """Allow new purchases only with an explicit flag and public policies/contact."""
+    """Require a separate owner review before accepting live payments."""
+    live = _setting("STRIPE_SECRET_KEY").startswith("sk_live_")
+    reviewed = _setting("BILLING_LIVE_LAUNCH_REVIEWED").strip().lower() == "true"
     return (_setting("BILLING_CHECKOUT_ENABLED").strip().lower() == "true"
+            and (not live or reviewed)
             and public_support_email() is not None and billing_policy_urls() is not None)
 
 

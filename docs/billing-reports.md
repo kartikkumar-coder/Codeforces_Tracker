@@ -4,9 +4,10 @@ The report offer is disabled by default. The free learning workspace remains
 available without payment. A one-time purchase unlocks downloadable Markdown
 reports for the purchasing account's synced Practice profiles. Reports use
 review priorities, self-rated review history and saved goals to build a
-four-week study plan. The plan links to public topic lessons and assigns distinct
-due problems from the learner's own records when available. It explains the
-ranking and omits journal notes. It does not predict ratings or earnings.
+four-week study plan. The plan links to public topic lessons and directs learners
+to their due reviews by topic when available. It contains no Codeforces problem
+links or statements. It explains the ranking and omits journal notes. It does
+not predict ratings or earnings.
 The same account can download an iCalendar file with four all-day weekly
 reminders. The dates start on the current UTC date and can be moved after
 import. The file contains suggested study tasks and omits journal text.
@@ -69,6 +70,7 @@ process. Never commit keys or paste them into logs.
 | `BILLING_PUBLIC_URL` | Exact HTTPS origin, without a path |
 | `BILLING_AMOUNT_USD_CENTS` | Integer from 100 to 99999 |
 | `BILLING_CHECKOUT_ENABLED` | Set to `true` only when ready to accept checkout |
+| `BILLING_LIVE_LAUNCH_REVIEWED` | Set to `true` only after the owner completes the live launch review |
 | `SUPPORT_PUBLIC_EMAIL` | Public, monitored support mailbox required for new checkout |
 | `BILLING_TERMS_URL` | Public HTTPS URL of the owner-reviewed purchase terms |
 | `BILLING_REFUND_POLICY_URL` | Public HTTPS URL of the owner-reviewed refund policy |
@@ -80,6 +82,12 @@ effects before running them. Changing the checkout flag to false stops new
 checkout while preserving access and webhook processing. Keep the matching
 configuration available for existing purchases and outstanding webhooks.
 Test-mode purchases never unlock live-mode access.
+
+Live checkout also requires `BILLING_LIVE_LAUNCH_REVIEWED=true`. Before setting
+it, record the rights decision, provider eligibility, successful sandbox checks,
+support ownership, policy review and cost reconciliation. This flag records the
+owner's attestation and cannot verify those steps. See the
+[commercial validation guide](commercial-validation.md) for the rights review.
 
 For a local environment whose variables are already set, the offline checker
 uses the same configuration validation as the application and prints no values.

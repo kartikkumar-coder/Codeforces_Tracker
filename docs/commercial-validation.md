@@ -46,3 +46,26 @@ The offer is disabled by default. Demand, retention and revenue remain untested.
 These provider details can change. Check the linked primary sources during
 launch review. No external accounts, payments or outreach are created by this
 guide.
+
+## Rights review, 30 December 2026
+
+The [Codeforces terms](https://codeforces.com/terms) restrict selling,
+sublicensing or otherwise commercializing website material. The public API
+documentation describes access and rate limits. It does not establish a
+commercial license. Obtain a written decision covering the actual product,
+data, statements, links, caching and paid offer from the relevant rights
+holders and qualified advisers before commercial activation. The report and
+calendar now omit direct Codeforces problem references and use the learner's
+own topic-level evidence. This change does not resolve rights for the wider
+service.
+
+[CheerpJ licensing](https://cheerpj.com/docs/licensing) describes community
+eligibility for individuals and one-person companies, including paid software
+with the required credit, and separate business licensing. Confirm the actual
+publisher and use case. [Stripe's India guidance](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india)
+continues to describe invite-only onboarding. Neither source proves this
+operator's eligibility.
+
+Record the rights decision, provider eligibility, sandbox results, support
+owner, policy review and cost reconciliation before setting the live launch
+review flag. The flag is an operator attestation and cannot verify those facts.

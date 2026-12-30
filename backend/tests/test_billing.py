@@ -37,6 +37,20 @@ def configure_policies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BILLING_REFUND_POLICY_URL", POLICIES["refundPolicyUrl"])
 
 
+def test_live_checkout_requires_separate_launch_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(billing_provider, "public_support_email", lambda: "help@example.com")
+    configure_policies(monkeypatch)
+    monkeypatch.setenv("BILLING_CHECKOUT_ENABLED", "true")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_fixture")
+    monkeypatch.delenv("BILLING_LIVE_LAUNCH_REVIEWED", raising=False)
+    assert not billing_provider.checkout_enabled()
+    monkeypatch.setenv("BILLING_LIVE_LAUNCH_REVIEWED", "true")
+    assert billing_provider.checkout_enabled()
+    monkeypatch.delenv("BILLING_LIVE_LAUNCH_REVIEWED")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_fixture")
+    assert billing_provider.checkout_enabled()
+
+
 @pytest.mark.anyio
 async def test_checkout_terms_and_profile_readiness_on_sqlite_and_d1(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -339,14 +353,15 @@ def test_report_uses_only_synced_evidence_and_omits_notes() -> None:
     assert "No recent reviews" in practice_report("empty", state(), 1, 1000)
 
 
-def test_report_links_lessons_and_distinct_due_reviews_without_unsafe_origins() -> None:
+def test_report_links_original_lessons_and_summarizes_due_reviews_without_external_material() -> None:
     cards = [{"problem": {"contestId": contest, "index": "A", "name": "Example"},
               "topicId": "graphs", "source": "manual", "stage": 0, "dueAt": contest,
               "lastReviewedAt": None, "revision": 0} for contest in (200, 300)]
     report = practice_report("tourist", state(cards=cards), 2, 1000, "https://tracker.example")
     assert report.count("https://tracker.example/topics/graphs/") == 4
-    assert report.count("https://codeforces.com/contest/200/problem/A") == 3
-    assert report.count("https://codeforces.com/contest/300/problem/A") == 2
+    assert "codeforces.com" not in report and "200A" not in report and "300A" not in report
+    assert "graphs — 2 due reviews" in report
+    assert "Open a due graphs review in Practice" in report
     unsafe = practice_report("tourist", state(cards=cards), 2, 1000, "https://bad.example)/unsafe")
     assert "bad.example" not in unsafe
 
@@ -366,8 +381,8 @@ def test_calendar_matches_report_and_keeps_private_notes_out() -> None:
     assert "DTSTART;VALUE=DATE:20260101" in unfolded and "DTSTART;VALUE=DATE:20260122" in unfolded
     assert "DTEND;VALUE=DATE:20260102" in unfolded
     assert "private journal text" not in calendar and "account-private-id" not in calendar and "Tourist" not in calendar
-    assert "https://codeforces.com/contest/200/problem/A" in unfolded
-    assert "https://codeforces.com/contest/300/problem/A" in unfolded
+    assert "codeforces.com" not in unfolded and "200A" not in unfolded and "300A" not in unfolded
+    assert "Open your due graphs reviews in Practice" in unfolded
     assert "Study (20 min)" in unfolded and "Practice (80 min)" in report
     assert all(len(line.encode("utf-8")) <= 75 for line in calendar.split("\r\n"))
     assert practice_calendar("Tourist", document, 2, now, "account-private-id") == calendar
@@ -499,4 +514,21 @@ def test_new_checkout_requires_public_support_without_blocking_existing_access(
         response = client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin},
                                json={"amountUsdCents": 499, "testMode": True, "handle": "tourist", **POLICIES})
         assert response.status_code == 200
+        assert checkout_calls == ["a"]
+
+        async def seed_live_purchase() -> None:
+            await service.database.execute(
+                "INSERT INTO billing_purchases(payment_intent,user_id,session_id,amount,live) VALUES (?,?,?,?,?)",
+                ("pi_live_seed", "a", "cs_live_seed", 499, 1),
+            )
+
+        anyio.run(seed_live_purchase)
+        live_config = BillingConfig("sk_live_fixture", "whsec_fixture", CONFIG.origin, CONFIG.amount, True)
+        monkeypatch.setattr(routes, "billing_config", lambda: live_config)
+        monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_fixture")
+        monkeypatch.delenv("BILLING_LIVE_LAUNCH_REVIEWED", raising=False)
+        assert client.get("/billing/offer").json()["available"] is False
+        assert client.post("/billing/checkout", headers={"X-Billing-Account": "a", "Origin": CONFIG.origin},
+                           json={"amountUsdCents": 499, "testMode": False, "handle": "tourist", **POLICIES}).status_code == 503
+        assert client.get("/billing/reports/tourist", headers={"X-Billing-Account": "a"}).status_code == 200
         assert checkout_calls == ["a"]
