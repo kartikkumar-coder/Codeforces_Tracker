@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from backend.services.report_curriculum import EXERCISES, GUIDED_ANSWERS
 from backend.services.training_sync import Card, ReviewEvent, TrainingDocument
 
 _CATEGORY_ACTION = {
@@ -17,12 +18,6 @@ _CATEGORY_ACTION = {
     "Edge case": "Construct the smallest, largest and boundary cases before coding.",
     "Other": "Describe the first point where your solution diverged from the expected result.",
 }
-_WEEK_CHECKS = (
-    "Explain the approach and its invariant without looking at the worked example.",
-    "Solve a related problem independently and write down the complexity.",
-    "Try a timed problem, then review the first decision that cost you time.",
-    "Revisit a missed problem without notes and compare your new explanation.",
-)
 
 
 def _counted(count: int, singular: str, plural: str | None = None) -> str:
@@ -35,7 +30,12 @@ class ReportWeek:
     review: int
     practice: int
     review_card: Card | None
+    focus: str
+    exercise: str
     check: str
+    stage: str
+    reason: str
+    answer: str | None
 
 
 @dataclass(frozen=True)
@@ -76,22 +76,45 @@ def report_preview(state: dict, now_ms: int) -> dict[str, int | bool | list[str]
             "unresolvedEntries": sum(evidence.open_errors.values())}
 
 
-def _weeks(topics: list[str], due: list[Card], budget: int) -> list[ReportWeek]:
-    """Share the same time allocation and distinct review selection across exports."""
+def _weeks(evidence: ReportEvidence) -> list[ReportWeek]:
+    """Plan conditional practice stages using distinct recent self-rated reviews."""
+    topics, due, budget = evidence.topics, evidence.due, evidence.budget
     study = max(5, (budget // 25) * 5)
     review = study
     practice = budget - study - review
     focus = topics or ["implementation"]
     assigned: Counter[str] = Counter()
+    occurrences: Counter[str] = Counter()
     weeks = []
-    for week, check in enumerate(_WEEK_CHECKS):
+    for week in range(4):
         topic = focus[week % len(focus)]
         cards = [card for card in due if card.topicId == topic]
         index = assigned[topic]
         card = cards[index] if index < len(cards) else None
         if card:
             assigned[topic] += 1
-        weeks.append(ReportWeek(topic, study, review, practice, card, check))
+        recent = sorted((event for event in evidence.reviews if event.topicId == topic),
+                        key=lambda event: (event.reviewedAt, event.dueAt, event.key), reverse=True)
+        latest: dict[str, str] = {}
+        for event in recent:
+            latest.setdefault(event.key, event.grade)
+        ready = not evidence.open_errors[topic] and len(latest) >= 2 and all(
+            grade in ("good", "easy") for grade in list(latest.values())[:2])
+        step = int(ready) + occurrences[topic]
+        exercise = EXERCISES[topic]
+        task = (exercise.guided, exercise.independent, exercise.transfer)[min(step, 2)]
+        if step > 2:
+            task = "Use fresh inputs or a new example. " + task
+        stage = ("Guided", "Independent", "Transfer")[min(step, 2)]
+        reason = ("Follow-on suggestion. Repeat the earlier stage if its check is difficult." if occurrences[topic]
+                  else f"{_counted(len(latest), 'distinct recent review')}, "
+                       f"{_counted(evidence.open_errors[topic], 'unresolved entry', 'unresolved entries')}. "
+                       "Independent work is suggested after two distinct recent Good or Easy self-ratings "
+                       "with no unresolved entry for this topic.")
+        answer = GUIDED_ANSWERS[topic] if step == 0 else None
+        weeks.append(ReportWeek(topic, study, review, practice, card, exercise.focus, task, exercise.check, stage,
+                                reason, answer))
+        occurrences[topic] += 1
     return weeks
 
 
@@ -118,16 +141,17 @@ def practice_calendar(handle: str, state: dict, revision: int, now_ms: int, acco
     evidence = _evidence(document, now_ms)
     now = datetime.fromtimestamp(now_ms / 1000, timezone.utc)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CF Tracker//Practice plan//EN", "CALSCALE:GREGORIAN"]
-    for number, week in enumerate(_weeks(evidence.topics, evidence.due, evidence.budget), 1):
+    for number, week in enumerate(_weeks(evidence), 1):
         day = now.date() + timedelta(days=7 * (number - 1))
         uid = hashlib.sha256(f"practice:{account_id}:{handle.lower()}:{revision}:{now.date()}:{number}".encode()).hexdigest()
         review = "Recall a previous approach before opening its explanation."
         if week.review_card:
             review = f"Open your due {week.topic.replace('-', ' ')} reviews in Practice and recall the approach first."
         topic = week.topic.replace("-", " ")
-        description = (f"Study ({week.study} min): Explain the {topic} lesson.\n"
+        description = (f"Study ({week.study} min): Review {week.focus}.\n"
                        f"Review ({week.review} min): {review}\n"
-                       f"Practice ({week.practice} min): Solve a related problem. {week.check}")
+                       f"Practice ({week.practice} min): {week.stage} — {week.exercise}\n"
+                       f"Check: {week.check} Repeat an earlier stage if the check is difficult.")
         lines.extend(["BEGIN:VEVENT", f"UID:{uid}@cf-tracker", f"DTSTAMP:{now:%Y%m%dT%H%M%SZ}",
                       f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}",
                       "SUMMARY:" + _calendar_text(f"Practice week {number} - {topic}"),
@@ -201,7 +225,7 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
                   f"Suggested weekly time is {budget} minutes"
                   + (" from your goal." if goal else " using one saved session as a starting budget."),
                   "Adjust the schedule when your available time changes.", ""])
-    for week, plan in enumerate(_weeks(topics, due, budget), 1):
+    for week, plan in enumerate(_weeks(evidence), 1):
         topic_id = plan.topic
         topic_label = topic_id.replace("-", " ")
         lesson = f"[{topic_label}]({origin}/topics/{topic_id}/)" if origin else topic_label
@@ -210,11 +234,17 @@ def practice_report(handle: str, state: dict, revision: int, now_ms: int,
             review_task = f"Open a due {topic_label} review in Practice and recall the approach first."
         lines.extend([
             f"### Week {week} — {topic_label}", "",
-            f"- Study ({plan.study} min) — Work through the {lesson} lesson and explain its key idea.",
+            f"- Study ({plan.study} min) — Work through the {lesson} lesson, focusing on {plan.focus}.",
             f"- Review ({plan.review} min) — {review_task}",
-            f"- Practice ({plan.practice} min) — Solve a related {topic_label} problem. {plan.check}",
+            f"- Practice ({plan.practice} min) — {plan.stage} — {plan.exercise}",
+            f"- Check — {plan.check}",
+            f"- Why this stage — {plan.reason}",
+            *([f"- Guided answer, after attempting — {plan.answer}"] if plan.answer else []),
+            "- Advance only if you can explain the check without notes. Otherwise repeat the earlier stage.",
             "- If stuck, record the first mistake and revisit the approach in your next session.", "",
         ])
+    lines.extend(["Stage suggestions use up to two distinct recent self-rated reviews and unresolved entries.",
+                  "They do not certify mastery. Each week is a suggestion that you can adjust.", ""])
     if categories:
         lines.extend(["## Mistake checks", ""])
         for category, count in sorted(categories.items(), key=lambda item: (-item[1], item[0])):

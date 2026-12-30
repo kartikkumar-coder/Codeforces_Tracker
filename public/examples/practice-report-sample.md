@@ -38,31 +38,49 @@ Adjust the schedule when your available time changes.
 
 ### Week 1 — graphs
 
-- Study (20 min) — Work through the graphs lesson and explain its key idea.
+- Study (20 min) — Work through the graphs lesson, focusing on breadth-first traversal and visited state.
 - Review (20 min) — Recall a previous approach before opening its explanation.
-- Practice (80 min) — Solve a related graphs problem. Explain the approach and its invariant without looking at the worked example.
+- Practice (80 min) — Guided — Trace BFS from 1 on edges 1-2, 1-3, 2-4, 3-4.
+- Check — Record queue contents and distances, including an unreachable vertex.
+- Why this stage — 0 distinct recent reviews, 1 unresolved entry. Independent work is suggested after two distinct recent Good or Easy self-ratings with no unresolved entry for this topic.
+- Guided answer, after attempting — Distances from 1 are 0, 1, 1 and 2 for vertices 1 through 4. Mark 4 when enqueuing it.
+- Advance only if you can explain the check without notes. Otherwise repeat the earlier stage.
 - If stuck, record the first mistake and revisit the approach in your next session.
 
 ### Week 2 — binary search
 
-- Study (20 min) — Work through the binary search lesson and explain its key idea.
+- Study (20 min) — Work through the binary search lesson, focusing on monotone boundaries.
 - Review (20 min) — Recall a previous approach before opening its explanation.
-- Practice (80 min) — Solve a related binary search problem. Solve a related problem independently and write down the complexity.
+- Practice (80 min) — Guided — Find the smallest x in 1 through 10 with x squared at least 30.
+- Check — Write the false and true boundaries and test the no-feasible-answer case.
+- Why this stage — 0 distinct recent reviews, 1 unresolved entry. Independent work is suggested after two distinct recent Good or Easy self-ratings with no unresolved entry for this topic.
+- Guided answer, after attempting — The answer is 6. Five squared is 25 and six squared is 36.
+- Advance only if you can explain the check without notes. Otherwise repeat the earlier stage.
 - If stuck, record the first mistake and revisit the approach in your next session.
 
 ### Week 3 — implementation
 
-- Study (20 min) — Work through the implementation lesson and explain its key idea.
+- Study (20 min) — Work through the implementation lesson, focusing on loop boundaries and state updates.
 - Review (20 min) — Open a due implementation review in Practice and recall the approach first.
-- Practice (80 min) — Solve a related implementation problem. Try a timed problem, then review the first decision that cost you time.
+- Practice (80 min) — Guided — Count adjacent changes in [3, 3, 1, 4, 4, 2].
+- Check — Trace empty, single-item and repeated-value inputs and compare the counts.
+- Why this stage — 2 distinct recent reviews, 0 unresolved entries. Independent work is suggested after two distinct recent Good or Easy self-ratings with no unresolved entry for this topic.
+- Guided answer, after attempting — There are 3 changes, at zero-based indices 2, 3 and 5.
+- Advance only if you can explain the check without notes. Otherwise repeat the earlier stage.
 - If stuck, record the first mistake and revisit the approach in your next session.
 
 ### Week 4 — graphs
 
-- Study (20 min) — Work through the graphs lesson and explain its key idea.
+- Study (20 min) — Work through the graphs lesson, focusing on breadth-first traversal and visited state.
 - Review (20 min) — Recall a previous approach before opening its explanation.
-- Practice (80 min) — Solve a related graphs problem. Revisit a missed problem without notes and compare your new explanation.
+- Practice (80 min) — Independent — Find all connected components of a graph with edges 1-2 and 3-4 and isolated vertex 5.
+- Check — Record queue contents and distances, including an unreachable vertex.
+- Why this stage — Follow-on suggestion. Repeat the earlier stage if its check is difficult.
+- Advance only if you can explain the check without notes. Otherwise repeat the earlier stage.
 - If stuck, record the first mistake and revisit the approach in your next session.
+
+Stage suggestions use up to two distinct recent self-rated reviews and unresolved entries.
+They do not certify mastery. Each week is a suggestion that you can adjust.
 
 ## Mistake checks
 
