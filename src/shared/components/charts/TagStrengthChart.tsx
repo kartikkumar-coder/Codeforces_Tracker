@@ -113,6 +113,11 @@ export function TagStrengthChart({
       height={height}
       className={cn('w-full', className)}
       emptyMessage="No tag activity yet."
+      tableData={{
+        columns: ['Tag', 'Solved', 'Attempted', 'Solve rate'],
+        rows: points.map((point) => [point.tag, formatAxisNumber(point.solved), formatAxisNumber(point.attempted), formatSolveRate(point.solveRate)]),
+        note: `Reference lines: 50% solve rate${hasOverallRate ? ` and ${formatSolveRate(overallSolveRate!)} overall` : ''}.`,
+      }}
     >
       {({ title: accessibleTitle, description: accessibleDescription }) => (
         <div className="w-full">

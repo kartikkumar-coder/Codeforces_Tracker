@@ -16,7 +16,7 @@ import { ChartFrame } from '@/shared/components/charts/ChartFrame';
 import { ChartLegend } from '@/shared/components/charts/ChartLegend';
 import { ChartTooltip } from '@/shared/components/charts/ChartTooltip';
 import { useChartIds } from '@/shared/components/charts/useChartIds';
-import { buildRatingModel, type MilestoneDirection } from '@/shared/components/charts/ratingChartModel';
+import { buildRatingModel, formatTimeAxisLabel, ratingTableData, type MilestoneDirection } from '@/shared/components/charts/ratingChartModel';
 import type { RatingPoint } from '@/shared/components/charts/ratingChartTypes';
 
 export type { RatingPoint } from '@/shared/components/charts/ratingChartTypes';
@@ -34,18 +34,18 @@ export interface RatingChartProps {
 
 const SERIES_COLOR = 'rgb(var(--chart-series-1))';
 
-function RatingAxisTick({ x, y, payload, labels, lastIndex }: {
-  x?: number; y?: number; payload?: { value: string };
-  labels: ReadonlyMap<string, string>; lastIndex: number;
+function RatingAxisTick({ x, y, payload, labels, first, last, timeSpan }: {
+  x?: number; y?: number; payload?: { value: string | number };
+  labels: ReadonlyMap<string, string>; first: number; last: number; timeSpan?: number;
 }) {
   if (x === undefined || y === undefined || !payload) return null;
   const index = Number(payload.value);
   // Anchor the endpoint labels inside the plot instead of centering them on its edges.
-  const anchor = index === 0 ? 'start' : index === lastIndex ? 'end' : 'middle';
+  const anchor = index === first ? 'start' : index === last ? 'end' : 'middle';
   return (
     <text x={x} y={y + 15} textAnchor={anchor} fill="rgb(var(--muted-foreground))"
       fontFamily="JetBrains Mono Variable, monospace" fontSize={12}>
-      {labels.get(payload.value) ?? payload.value}
+      {timeSpan !== undefined ? formatTimeAxisLabel(index, timeSpan) : labels.get(String(payload.value)) ?? payload.value}
     </text>
   );
 }
@@ -95,6 +95,12 @@ export function RatingChart({
   const { data, animated, duration } = useChartMotion(incomingData);
   const model = useMemo(() => buildRatingModel(data, showMilestones), [data, showMilestones]);
   const { points, axisLabels, domain, peakRating, milestoneIndexes, legendItems } = model;
+  const tableData = useMemo(() => ratingTableData(data), [data]);
+  const timeDomain = model.timeDomain;
+  const timeSpan = timeDomain ? timeDomain[1] - timeDomain[0] : undefined;
+  const timeTicks = timeDomain ? Array.from({ length: 5 }, (_, index) =>
+    timeDomain[0] + (timeDomain[1] - timeDomain[0]) * index / 4
+  ) : undefined;
   const state = points.length === 0 ? 'empty' : model.hasInvalidValue ? 'error' : 'ready';
 
   return (
@@ -107,6 +113,7 @@ export function RatingChart({
       className={cn('w-full', className)}
       errorMessage="The rating history contains a value that is not a number."
       emptyMessage="No rated contests yet."
+      tableData={tableData}
     >
       {({ title: accessibleTitle, description: accessibleDescription }) => (
         <div className="w-full">
@@ -126,12 +133,16 @@ export function RatingChart({
               </defs>
               <CartesianGrid stroke="rgb(var(--chart-grid))" strokeDasharray="4 4" vertical={false} />
               <XAxis
-                dataKey="axisKey"
-                type="category"
+                dataKey={timeDomain ? 'timestamp' : 'axisKey'}
+                type={timeDomain ? 'number' : 'category'}
+                domain={timeDomain ? [...timeDomain] : undefined}
+                ticks={timeTicks}
+                allowDataOverflow={!!timeDomain}
                 axisLine={false}
                 tickLine={false}
-                tick={<RatingAxisTick labels={axisLabels} lastIndex={points.length - 1} />}
-                tickFormatter={(key: string) => axisLabels.get(String(key)) ?? String(key)}
+                tick={<RatingAxisTick labels={timeDomain ? new Map() : axisLabels}
+                  first={timeDomain?.[0] ?? 0} last={timeDomain?.[1] ?? points.length - 1} timeSpan={timeSpan} />}
+                tickFormatter={(key: string | number) => timeSpan !== undefined ? formatTimeAxisLabel(Number(key), timeSpan) : axisLabels.get(String(key)) ?? String(key)}
                 interval="preserveStartEnd"
                 minTickGap={36}
                 height="auto"
@@ -186,7 +197,7 @@ export function RatingChart({
                 fill={`url(#${areaGradientId})`}
                 isAnimationActive={animate && animated}
                 animationDuration={duration}
-                dot={false}
+                dot={points.length === 1 ? { r: 4, fill: SERIES_COLOR } : false}
                 activeDot={{
                   r: 6,
                   fill: SERIES_COLOR,
@@ -212,7 +223,7 @@ export function RatingChart({
                 return (
                   <ReferenceDot
                     key={point.axisKey}
-                    x={point.axisKey}
+                    x={timeDomain ? point.timestamp : point.axisKey}
                     y={point.rating}
                     r={6}
                     shape={<MilestoneShape color={markerColor} direction={direction} />}

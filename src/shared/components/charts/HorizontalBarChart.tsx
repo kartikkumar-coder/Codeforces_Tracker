@@ -81,6 +81,7 @@ export function HorizontalBarChart({
   );
 
   const hasStacked = useMemo(() => data.some((datum) => datum.stacked !== undefined), [data]);
+  const hasSecondary = bars.some((bar) => bar.secondary !== undefined);
 
   const total = useMemo(() => sorted.reduce((sum, datum) => sum + datum.value, 0), [sorted]);
   const domain = useMemo(
@@ -105,6 +106,14 @@ export function HorizontalBarChart({
       height={height}
       className={cn('w-full', className)}
       emptyMessage="Nothing to rank yet."
+      tableData={{
+        columns: ['Category', valueLabel ?? 'Value', ...(hasSecondary ? ['Additional value'] : []), ...(hasStacked ? ['Stacked value'] : [])],
+        rows: bars.map((bar) => [
+          bar.label, formatAxisNumber(bar.value),
+          ...(hasSecondary ? [bar.secondary ? `${bar.secondary.label}: ${bar.secondary.value}` : '—'] : []),
+          ...(hasStacked ? [bar.stacked ? `${bar.stacked.label}: ${formatAxisNumber(bar.stacked.value)}` : '—'] : []),
+        ]),
+      }}
     >
       {({ title: accessibleTitle, description: accessibleDescription }) => (
         <div className="w-full">

@@ -51,6 +51,10 @@ export function DonutChart({
       height={height}
       className={cn('@container w-full', className)}
       emptyMessage="No submissions to break down yet."
+      tableData={{
+        columns: ['Category', centerLabel, 'Share'],
+        rows: slices.map((slice) => [slice.name, formatAxisNumber(slice.value), formatPercent(slice.value, total)]),
+      }}
     >
       {({ title: accessibleTitle, description: accessibleDescription }) => (
         <div className="flex flex-col @md:flex-row items-center gap-6">

@@ -36,12 +36,13 @@ function fixture(req, res, next) {
   let data;
   if (match) {
     const handle = decodeURIComponent(match[1]);
-    const count = handle === 'dense' ? 120 : handle === 'single' ? 1 : 0;
+    const count = handle === 'dense' ? 120 : handle === 'irregular' ? 3 : handle === 'single' ? 1 : 0;
     if (match[2] === 'rating') {
       data = Array.from({ length: count }, (_, i) => ({
         contest_id: 1000 + i, contest_name: 'Round ' + i, handle, rank: 10 + i,
-        rating_update_time_seconds: 1700000000 + i * 86400,
-        old_rating: 1000 + i * 5, new_rating: 1500 + i * 5,
+        rating_update_time_seconds: 1700000000 + (handle === 'irregular' ? [0, 1, 10][i] : i) * 86400,
+        old_rating: handle === 'irregular' ? 1400 + i * 100 : 1000 + i * 5,
+        new_rating: handle === 'irregular' ? 1500 + i * 100 : 1500 + i * 5,
       }));
     } else if (match[2] === 'submissions') {
       data = handle === 'empty' ? [] : [0, 1, 2].map((i) => ({
@@ -123,6 +124,11 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
     return result.result.value;
   };
+  const key = async (keyName, code, vk) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, windowsVirtualKeyCode: vk,
+      ...(keyName === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk });
+  };
   const navigate = async (path) => {
     const previous = await evaluate('performance.timeOrigin');
     await send('Page.navigate', { url: base + path });
@@ -157,6 +163,17 @@ try {
   await until(() => evaluate('document.querySelector(\'[data-chart-id="rating-progress"] .recharts-surface\') !== null'), 'single chart');
   console.log('PASS single-point chart');
 
+  await evaluate('localStorage.setItem("cf-last-handle","irregular")');
+  await navigate('/overview');
+  await until(() => evaluate('document.querySelectorAll(\'[data-chart-id="rating-progress"] .recharts-reference-dot\').length === 3'), 'irregular rating marks');
+  const spacing = await evaluate(`(() => {
+    const marks = [...document.querySelectorAll('[data-chart-id="rating-progress"] .recharts-reference-dot')];
+    const centers = marks.map(mark => { const b = mark.getBoundingClientRect(); return b.x + b.width / 2; });
+    return (centers[1] - centers[0]) / (centers[2] - centers[0]);
+  })()`);
+  assert.ok(Math.abs(spacing - 0.1) < 0.04, 'elapsed-time spacing: ' + spacing);
+  console.log('PASS irregular rating time spacing ' + spacing);
+
   await evaluate('localStorage.setItem("cf-last-handle","dense")');
   await navigate('/overview');
   await until(() => evaluate('document.querySelector(\'[data-chart-id="rating-progress"] .recharts-surface\') !== null'), 'dense chart');
@@ -182,15 +199,30 @@ try {
     console.log('PASS dense chart ' + width + 'px ' + JSON.stringify(layout));
   }
 
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setEmulatedMedia', { features: [
+    { name: 'forced-colors', value: 'active' }, { name: 'prefers-reduced-motion', value: 'reduce' },
+  ] });
+  await evaluate('document.querySelector(\'[data-chart-id="rating-progress"] details summary\').focus()');
+  await key('Enter', 'Enter', 13);
+  await until(() => evaluate('!!document.querySelector(\'[data-chart-id="rating-progress"] table\')'), 'rating data table');
+  const tableLayout = await evaluate(`(() => {
+    const table = document.querySelector('[data-chart-id="rating-progress"] table');
+    return { rows: table.tBodies[0].rows.length, caption: table.caption.textContent,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      forced: matchMedia('(forced-colors: active)').matches, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches };
+  })()`);
+  assert.deepEqual(tableLayout, { rows: 25, caption: 'Rating progress data', overflow: 0, forced: true, reduced: true });
+  await evaluate('document.querySelector(\'[data-chart-id="rating-progress"] button:last-child\').focus()');
+  await key('Enter', 'Enter', 13);
+  await until(() => evaluate('document.querySelector(\'[data-chart-id="rating-progress"] [role="status"]\').textContent.includes("Rows 26–50 of 120")'), 'keyboard table pagination');
+  console.log('PASS rating table keyboard pagination, forced colors, reduced motion and 320px ' + JSON.stringify(tableLayout));
+  await send('Emulation.setEmulatedMedia', { features: [] });
+
   await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 640, deviceScaleFactor: 1, mobile: false });
   await navigate('/problems');
   await until(() => evaluate('!!document.querySelector("th button")'), 'problem table');
   await evaluate('document.querySelector("[role=region][tabindex]").focus()');
-  const key = async (keyName, code, vk) => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, windowsVirtualKeyCode: vk,
-      ...(keyName === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk });
-  };
   await key('Tab', 'Tab', 9);
   await key('Tab', 'Tab', 9);
   assert.equal(await evaluate('document.activeElement.textContent.trim()'), 'Rating');

@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { cn } from '@/shared/lib/utils';
+import { ChartDataTable, type ChartTableData } from '@/shared/components/charts/ChartDataTable';
 
 export type ChartState = 'ready' | 'empty' | 'error';
 
@@ -14,6 +15,7 @@ export interface ChartFrameProps {
   emptyMessage?: string;
   height: number;
   className?: string;
+  tableData?: ChartTableData;
   children: (a11y: { title: string; description: string }) => ReactNode;
 }
 
@@ -31,6 +33,7 @@ export function ChartFrame({
   emptyMessage,
   height,
   className,
+  tableData,
   children,
 }: ChartFrameProps) {
   return (
@@ -75,6 +78,7 @@ export function ChartFrame({
       )}
 
       {state === 'ready' && children({ title, description: description ?? title })}
+      {state === 'ready' && tableData && <ChartDataTable title={title} {...tableData} />}
     </figure>
   );
 }
