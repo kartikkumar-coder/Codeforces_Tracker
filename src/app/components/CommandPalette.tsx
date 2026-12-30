@@ -33,9 +33,9 @@ const NAVIGATION_COMMANDS: Array<{ id: string; title: string; description: strin
   { id: 'nav-friends', title: 'Go to Friends', description: 'Manage the application-level friend list', page: 'friends', icon: <Users className="w-5 h-5" />, shortcut: 'Alt+6' },
 ];
 
-export function CommandPalette() {
+export function CommandPalette({ initiallyOpen = false, onClose }: { initiallyOpen?: boolean; onClose?: () => void }) {
   const { theme, toggleTheme, setLightTheme, setDarkTheme } = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(initiallyOpen);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -49,7 +49,8 @@ export function CommandPalette() {
     setIsOpen(false);
     setQuery('');
     setSelectedIndex(0);
-  }, []);
+    onClose?.();
+  }, [onClose]);
 
   const allCommands = useMemo((): CommandItem[] => {
     const navigation: CommandItem[] = NAVIGATION_COMMANDS.map(cmd => ({

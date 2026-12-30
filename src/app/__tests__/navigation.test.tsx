@@ -282,6 +282,18 @@ describe('history routing', () => {
     expect(cfApi.getUserInfo).not.toHaveBeenCalled();
   });
 
+  it('opens privacy directly and restores home navigation without a profile', async () => {
+    window.history.replaceState({}, '', '/privacy');
+    renderApp();
+    const title = await screen.findByRole('heading', { name: 'Data and privacy' });
+    expect(title).toHaveFocus();
+    expect(document.title).toBe('Data and privacy | CF Tracker');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByTestId('search-page')).toBeVisible();
+    expect(window.location.pathname).toBe('/');
+    expect(cfApi.getUserInfo).not.toHaveBeenCalled();
+  });
+
   it('opens public support directly and returns home without a profile', async () => {
     window.history.replaceState({}, '', '/support');
     renderApp();
