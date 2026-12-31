@@ -80,7 +80,7 @@ export default function TopicStudyReader({ learningKey = 'guest', allowLegacyLab
         </ol>
       </section> : <GuidedReasoning key={topicId + ':' + level} example={chapter.example} check={check} />}
       {interactive && <InteractiveStudy key={topicId + ':' + level} lesson={interactive} />}
-      {completion && <SolutionCompletion key={topicId + ':' + level} exercise={completion} />}
+      {completion && <SolutionCompletion key={'completion:' + topicId + ':' + level} exercise={completion} />}
       {level === 'foundation' && <TransferPractice key={'transfer:' + topicId} topicId={topicId} onPractice={onPractice} />}
       {level === 'foundation' && isTransferTopic(topicId) && <TransferChallenge key={learningKey + ':' + topicId} learningKey={learningKey} topic={topicId} />}
       {chapter.code && <section>

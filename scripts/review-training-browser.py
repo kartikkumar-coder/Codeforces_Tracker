@@ -442,7 +442,7 @@ def main():
                 completion.get_by_role("button", name="Check update").focus()
                 page.keyboard.press("Enter")
                 expect(completion.get_by_role("status")).to_contain_text("Try again")
-                completion.get_by_role("button", name="Show a hint").click()
+                completion.get_by_role("button", name="Show a completion hint").click()
                 expect(completion.get_by_text("The task asks for a sum", exact=False)).to_be_visible()
                 completion.get_by_role("radio", name="total ← total + x", exact=True).check()
                 completion.get_by_role("button", name="Check update").click()

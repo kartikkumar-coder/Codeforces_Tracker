@@ -27,7 +27,7 @@ export function SolutionCompletion({ exercise }: { exercise: Completion }) {
     {checked && selected && <p role="status">{choice === exercise.answer ? 'Correct. ' : 'Try again. '}{selected.feedback}</p>}
     <button type="button" disabled={hintCount >= exercise.hints.length} onClick={() => setHintCount(n => n + 1)}
       className="min-h-11 px-2 font-medium text-[rgb(var(--primary))] underline disabled:opacity-50">
-      {hintCount ? 'Show next hint' : 'Show a hint'}
+      {hintCount ? 'Show next completion hint' : 'Show a completion hint'}
     </button>
     {hintCount > 0 && <ol className="list-decimal space-y-1 pl-5" aria-live="polite">
       {exercise.hints.slice(0, hintCount).map(hint => <li key={hint}>{hint}</li>)}

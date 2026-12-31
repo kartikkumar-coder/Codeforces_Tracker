@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SolutionCompletion } from '@/features/practice/components/SolutionCompletion';
 import TopicStudyReader from '@/features/practice/components/TopicStudyReader';
 import { SOLUTION_COMPLETIONS } from '@/features/practice/study/solutionCompletions';
+
+afterEach(cleanup);
 
 describe('solution completion practice', () => {
   it('has one valid answer and progressive hints for every authored exercise', () => {
@@ -19,10 +21,10 @@ describe('solution completion practice', () => {
     fireEvent.click(screen.getByLabelText('total ← x'));
     fireEvent.click(screen.getByRole('button', { name: 'Check update' }));
     expect(screen.getByRole('status')).toHaveTextContent('Try again. Replacing the total loses earlier positive values.');
-    fireEvent.click(screen.getByRole('button', { name: 'Show a hint' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Show next hint' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Show next hint' }));
-    expect(screen.getByRole('button', { name: 'Show next hint' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show a completion hint' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show next completion hint' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show next completion hint' }));
+    expect(screen.getByRole('button', { name: 'Show next completion hint' })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('total ← total + x'));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Check update' }));
