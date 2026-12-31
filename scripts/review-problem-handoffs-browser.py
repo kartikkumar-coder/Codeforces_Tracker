@@ -125,6 +125,24 @@ def main():
             expect(page.get_by_role("combobox", name="Problem", exact=True)).to_have_value("3100-A")
             context.close()
             print("PASS dense table and expanded cards restored after Solve")
+            context = browser.new_context(viewport={"width": 390, "height": 900}, reduced_motion="reduce", service_workers="block")
+            context.add_init_script("localStorage.setItem('cf-last-handle', 'FixtureLearner'); "
+                "localStorage.setItem('cf-tracker-practice-targets-v1', JSON.stringify([['scope:guest:fixturelearner', 1800]]))")
+            context.route("**/*", route_request)
+            page = context.new_page()
+            all_submissions = submissions
+            submissions = all_submissions[:4]
+            page.goto(origin + "/solving", wait_until="networkidle")
+            expect(page.get_by_text("No lesson suggestion has enough matching evidence yet.")).to_be_visible()
+            submissions = all_submissions[:5]
+            page.reload(wait_until="networkidle")
+            expect(page.get_by_text("0 of 5 distinct problems solved (0.0%).")).to_be_visible()
+            page.get_by_role("combobox", name="Lesson topic").select_option("sorting")
+            page.get_by_role("link", name="Open Sorting lesson").click()
+            expect(page).to_have_url(origin + "/practice?topic=sorting")
+            assert page.evaluate("JSON.parse(localStorage.getItem('cf-tracker-practice-targets-v1'))[0][1]") == 1800
+            context.close()
+            print("PASS small samples withheld, alternate lesson opened and saved target preserved")
             browser.close()
         assert not writes, writes
         print("PASS no external requests or API writes")

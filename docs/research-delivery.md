@@ -412,3 +412,18 @@ motion. The preview can change after a sync and does not establish buyer demand.
 The pricing page now offers a downloadable four-week manual worksheet alongside
 the fictional generated report. It gives learners a free alternative and a
 comparison for the pilot. No study results or willingness to pay are established.
+
+### Sample-aware tag study and problem handoffs
+
+The Solving view suggests a related lesson only for a mapped tag with at least
+five distinct attempted problems and a solve rate below 50%. These thresholds
+are a transparent prompt for review, not a validated measure of ability. The
+view shows the counts, explains overlapping tags and lets learners choose any
+other lesson without changing their saved difficulty target. All tag results
+remain available, including small samples.
+
+Problems now separates ever-solved status from the latest verdict. Table pages
+and expanded cards are restored after Solve, and related study choices survive
+browser back. Controlled desktop and mobile checks cover the handoffs, small
+samples, keyboard use and reduced motion without API writes. The usefulness of
+these prompts still needs learner observation.
