@@ -268,10 +268,38 @@ jobs:
           path: backend/
           retention-days: 7
 
+  local-worker-review:
+    name: Local Worker and D1 Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install local review dependencies
+        run: npm ci && python -m pip install -r backend/requirements.txt
+
+      - name: Review isolated Worker and D1 behavior
+        run: python scripts/review-worker-local.py
+
   deploy-worker:
     name: Deploy Worker
     runs-on: ubuntu-latest
-    needs: [frontend-lint, frontend-test, backend-lint, backend-test, build-frontend, build-backend]
+    needs: [frontend-lint, frontend-test, backend-lint, backend-test, build-frontend, build-backend, local-worker-review]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production
     concurrency:

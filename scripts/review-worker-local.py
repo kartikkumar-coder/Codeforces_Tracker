@@ -147,6 +147,17 @@ def stage_sources(stage: Path, upstream_port: int, marker: str) -> None:
     worker = worker.replace(anchor, f'{anchor}\n\n@app.get("/api/__local_review/{marker}")\n'
                             f'async def local_review_marker():\n    return {{"marker": "{marker}"}}\n'
                             'app.router.routes.insert(0, app.router.routes.pop())\n'
+                            f'@app.post("/api/__local_review_reset/{marker}")\n'
+                            'async def local_review_reset():\n'
+                            '    from backend.middleware import RateLimitMiddleware\n'
+                            '    node = app.middleware_stack\n'
+                            '    while node is not None:\n'
+                            '        if isinstance(node, RateLimitMiddleware):\n'
+                            '            node.requests.clear()\n'
+                            '            return {"reset": True}\n'
+                            '        node = getattr(node, "app", None)\n'
+                            '    return {"reset": False}\n'
+                            'app.router.routes.insert(0, app.router.routes.pop())\n'
                             f'@app.post("/api/__local_review_admin/{marker}/{{account_id}}")\n'
                             'async def local_review_admin(account_id: str):\n'
                             '    from backend.storage import D1Database\n'
@@ -278,6 +289,8 @@ def compare(port: int, marker: str) -> None:
         for scenario in ordered:
             if scenario.id == "rate_limiter_answers_429":
                 check_public_controls(worker)
+                reset = worker.client.post(f"/api/__local_review_reset/{marker}")
+                assert reset.status_code == 200 and reset.json()["reset"] is True
                 check_support_controls(worker, marker)
             if scenario.id not in expected:
                 continue
@@ -415,6 +428,30 @@ def check_support_controls(worker, marker: str) -> None:
         closed = member.post(path + "/" + conversation + "/close", json={"revision": 2}, headers=owner_headers)
         assert closed.status_code == 200 and closed.json()["status"] == "closed"
         print("PASS local support isolation, origin, replay, admin reply and triage", flush=True)
+
+        # Reauthenticate against actual local D1, keeping the two sessions separate.
+        export_path = "/api/auth/export-account"
+        password = {"password": "correct-horse-battery"}
+        owner_auth = {"X-Account-Id": owner_id, "X-Requested-With": "XMLHttpRequest"}
+        admin_auth = {"X-Account-Id": admin_id, "X-Requested-With": "XMLHttpRequest"}
+        wrong = member.post(export_path, json={"password": "wrong"}, headers=owner_auth)
+        assert wrong.status_code == 403, wrong.status_code
+        assert admin.post(export_path, json=password, headers=owner_auth).status_code == 412
+        exported = member.post(export_path, json=password, headers=owner_auth)
+        assert exported.status_code == 200, exported.status_code
+        assert exported.headers.get("cache-control") == "no-store"
+        data = exported.json()["data"]
+        assert [item["message"] for item in data["support_messages"]] == ["Help", "Local reply"]
+        assert data["support_conversations"][0]["id"] == conversation
+        assert "password_hash" not in json.dumps(data) and "token_hash" not in json.dumps(data)
+        admin_export = admin.post(export_path, json=password, headers=admin_auth)
+        assert admin_export.status_code == 200, admin_export.status_code
+        assert admin_export.json()["data"]["support_messages"] == []
+        deleted = member.post("/api/auth/delete-account", json={**password, "confirmation": "DELETE"}, headers=owner_auth)
+        assert deleted.status_code == 204, deleted.status_code
+        assert member.get("/api/auth/me").status_code == 401
+        assert admin.get("/api/auth/me").status_code == 200
+        print("PASS local D1 account export, reauthentication, isolation and deletion", flush=True)
 
 
 def review() -> None:
