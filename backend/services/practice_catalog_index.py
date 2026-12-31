@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from backend.services.cache import cache_service
+from backend.services.practice_catalog import catalog_page_from_index
 from backend.storage import Database, Statement
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 SOURCE_KEY = "cf:problemset.problems:{}"
 MAX_INDEXES = 64
 MAX_INDEX_BYTES = 1_000_000
+SQL_PAGE_LIMIT = 500
 
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS practice_catalog_generation (
@@ -98,6 +100,49 @@ class PracticeCatalogIndexStore:
             return index
         except Exception as error:
             logger.warning("Practice index cache read failed (%s)", type(error).__name__)
+            return None
+
+    async def get_page(
+        self, key: str, *, offset: int, limit: int, version: str | None,
+    ) -> dict[str, Any] | None:
+        """Choose a cached read strategy for the requested page size."""
+        # Large pages are faster to decode as a whole in local SQLite benchmarks.
+        if limit >= SQL_PAGE_LIMIT:
+            index = await self.get(key)
+            return catalog_page_from_index(index, offset=offset, limit=limit, version=version) if index else None
+        try:
+            row = await self.database.fetch_one(
+                """SELECT json_extract(i.data, '$.version') AS version,
+                          json_array_length(i.data, '$.problems') AS total,
+                          (SELECT json_group_array(json(value)) FROM (
+                              SELECT value FROM json_each(i.data, '$.problems')
+                              WHERE CAST(key AS INTEGER) >= ? AND CAST(key AS INTEGER) < ?
+                              ORDER BY CAST(key AS INTEGER)
+                          )) AS problems
+                   FROM practice_catalog_index i
+                   JOIN practice_catalog_generation g ON g.id = 1 AND g.generation = i.generation
+                   JOIN cache c ON c.key = ?
+                   WHERE i.filter_key = ? AND c.expires_at > ?
+                     AND json_type(i.data, '$.problems') = 'array'""",
+                (offset, offset + limit, SOURCE_KEY, key, time.time()),
+            )
+            if row is None:
+                return None
+            digest, total, payload = row["version"], row["total"], row["problems"]
+            if (not isinstance(digest, str) or len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)
+                    or type(total) is not int or total < 0 or not isinstance(payload, (str, bytes))):
+                return None
+            problems = json.loads(payload)
+            if not isinstance(problems, list) or not all(isinstance(problem, dict) for problem in problems):
+                return None
+            return {
+                "problems": problems, "version": digest, "total": total,
+                "nextOffset": offset + len(problems) if offset + len(problems) < total else None,
+                "versionChanged": version is not None and version != digest,
+            }
+        except Exception as error:
+            logger.warning("Practice index page read failed (%s)", type(error).__name__)
             return None
 
     async def source(self) -> tuple[str, list[dict[str, Any]]] | None:

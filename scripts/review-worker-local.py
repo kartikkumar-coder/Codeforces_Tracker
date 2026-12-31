@@ -47,6 +47,10 @@ class UpstreamFixture(BaseHTTPRequestHandler):
                  "rating": 800, "tags": ["graphs"]},
                 {"contestId": 1802, "index": "B", "name": "Second", "type": "PROGRAMMING",
                  "rating": 1000, "tags": ["graphs"]},
+            ] + [
+                {"contestId": 2000 + i, "index": "A", "name": f"Dense {i}",
+                 "type": "PROGRAMMING", "rating": 800, "tags": ["dense-fixture"]}
+                for i in range(3201)
             ], "problemStatistics": []}
         body = json.dumps({"status": "OK", "result": result}).encode()
         self.send_response(200)
@@ -303,6 +307,25 @@ def check_public_controls(worker) -> None:
     invalid = worker.client.get(catalog, params={"tags": "trees", "cursor": data["nextCursor"]})
     assert invalid.status_code == 422
     print("PASS local Worker D1 catalog index and cursor", flush=True)
+
+    dense = worker.client.get(catalog, params={"tags": "dense-fixture", "limit": 3000})
+    assert dense.status_code == 200, dense.status_code
+    dense_data = dense.json()["data"]
+    assert dense_data["total"] == 3201 and len(dense_data["problems"]) == 3000
+    small = worker.client.get(catalog, params={
+        "tags": "dense-fixture", "limit": 25, "cursor": dense_data["nextCursor"],
+    })
+    assert small.status_code == 200 and small.headers.get("X-CF-Cache") == "HIT"
+    assert len(small.json()["data"]["problems"]) == 25
+    assert small.json()["data"]["problems"][0]["contestId"] == 5000
+    remainder = worker.client.get(catalog, params={
+        "tags": "dense-fixture", "limit": 5000, "cursor": dense_data["nextCursor"],
+    })
+    assert remainder.status_code == 200 and remainder.headers.get("X-CF-Cache") == "HIT"
+    rest = remainder.json()["data"]
+    assert len(rest["problems"]) == 201 and rest["nextCursor"] is None
+    assert rest["problems"][0]["contestId"] == 5000 and rest["problems"][-1]["contestId"] == 5200
+    print("PASS local Worker D1 dense catalog pages", flush=True)
 
     token = f"v2{int(time.time()):08x}" + "a" * 56
     measurement = {"session": token, "event": "started", "consent": True}

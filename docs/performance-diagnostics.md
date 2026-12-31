@@ -157,6 +157,19 @@ Public filter churn can evict useful entries and cause additional writes.
 The existing browser task benchmark remains the measure for first usable
 recommendation time. No field speed improvement is established by this test.
 
+Small cached pages can be read directly through SQLite JSON functions. Pages
+of 500 or more retain the full-index read path. The threshold reflects local
+synthetic measurements with 11,643 problems. Nine alternating trials gave
+median full-index / SQL-page times of 11.28 / 10.70 ms at 100 rows, 12.17 /
+12.44 ms at 250, 13.02 / 12.92 ms at 500, and 13.48 / 15.40 ms at 1,000.
+Seven trials at 3,000 rows gave 17.50 / 22.87 ms. A separate 15-trial
+25-row sample gave 10.35 / 9.41 ms. These timings include local page
+serialization and do not measure Worker CPU, D1 query cost or network time.
+The SQL path scans the JSON array in D1, so its database work can increase.
+Resource-limit outcomes alone do not identify this route as their cause.
+Use `python -m scripts.benchmark_practice_index --size 11643 --page-size 100 --repetitions 9`
+to compare the available strategies on the current implementation.
+
 Compared with main 235e781 using the same toolchain, lint reported 10
 warnings in both revisions. The build plugin timing notice also appeared in
 both. The initial static closure grew from 559,328 to 559,371 bytes
