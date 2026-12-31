@@ -1,8 +1,7 @@
 import { TagStrengthChart } from '@/shared/components/charts/TagStrengthChart';
 import { SectionHeading } from '@/shared/components/stats/SectionHeading';
 import { Card } from '@/shared/components/ui/Card';
-import { PRACTICE_TOPICS } from '@/features/practice/model/curriculum';
-import { requestPracticeTopic } from '@/app/navigation';
+import { TagStudySuggestion } from '@/features/analytics/components/overview/solving/TagStudySuggestion';
 
 export interface TagStrengthPanelProps {
   readonly tags: readonly { tag: string; solved: number; attempted: number; solveRate: number }[];
@@ -29,25 +28,16 @@ export function TagStrengthPanel({ tags, overallSolveRate }: TagStrengthPanelPro
           height={320}
         />
       </Card>
+      <TagStudySuggestion tags={tags} />
       {orderedTags.length > 0 && <details className="mt-4 rounded-xl border border-[rgb(var(--card-border))] p-4">
-        <summary className="cursor-pointer font-semibold">All tags and related lessons</summary>
+        <summary className="cursor-pointer font-semibold">All tag results</summary>
         <p className="mt-2 text-sm text-[rgb(var(--muted-foreground))]">
           Rates use distinct attempted problems. Small samples and overlapping tags can be misleading.
         </p>
         <ul className="mt-3 space-y-2">
-          {orderedTags.map(tag => {
-            const topic = PRACTICE_TOPICS.find(item => item.tags.includes(tag.tag));
-            return <li key={tag.tag} className="flex flex-wrap items-center justify-between gap-2 border-t border-[rgb(var(--card-border))] py-2 text-sm">
+          {orderedTags.map(tag => <li key={tag.tag} className="flex flex-wrap items-center justify-between gap-2 border-t border-[rgb(var(--card-border))] py-2 text-sm">
               <span><strong>{tag.tag}</strong> · {tag.solved} of {tag.attempted} solved ({tag.solveRate.toFixed(1)}%)</span>
-              {topic && <a className="min-h-11 inline-flex items-center rounded text-[rgb(var(--primary-text))] underline"
-                href={'/practice?topic=' + encodeURIComponent(topic.id)}
-                onClick={event => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  requestPracticeTopic(topic.id);
-                }}>Open {topic.title} lesson</a>}
-            </li>;
-          })}
+            </li>)}
         </ul>
       </details>}
     </section>
