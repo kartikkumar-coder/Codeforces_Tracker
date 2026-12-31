@@ -8,6 +8,14 @@ export interface ReflectionHandoff {
   note: string;
 }
 
+/** Keep the optional prompts in the existing journal note format. */
+export function reflectionNote(note: string, invariant: string, edgeCase: string): string {
+  if (!invariant.trim() && !edgeCase.trim()) return note;
+  return [note.trim() ? `Reflection\n${note.trim()}` : '',
+    invariant.trim() ? `Key invariant\n${invariant.trim()}` : '',
+    edgeCase.trim() ? `Edge case\n${edgeCase.trim()}` : ''].filter(Boolean).join('\n\n');
+}
+
 export function guidanceSteps(topicId: string): string[] {
   const topic = PRACTICE_TOPICS.find(item => item.id === topicId);
   if (!topic) return [];

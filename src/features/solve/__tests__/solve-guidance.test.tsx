@@ -69,6 +69,31 @@ describe('guided solving', () => {
     expect(readReflectionHandoff('account', 'tourist')).toBeNull();
   });
 
+  it('includes optional invariant and boundary prompts only in the requested journal draft', () => {
+    const back = vi.fn();
+    const view = render(<SolveGuidance target={{ ...target, topicId: 'binary-search' }} name="Example"
+      accountId="account" handle="tourist" onBack={back} />);
+    fireEvent.change(screen.getByLabelText('Key invariant (optional)'), { target: { value: 'The answer remains in the interval.' } });
+    fireEvent.change(screen.getByLabelText('Edge case (optional)'), { target: { value: 'An empty list.' } });
+    expect(readReflectionHandoff('account', 'tourist')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in mistake journal' }));
+    expect(readReflectionHandoff('account', 'tourist')?.note)
+      .toBe('Key invariant\nThe answer remains in the interval.\n\nEdge case\nAn empty list.');
+    expect(back).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
+  it('does not truncate or send a combined reflection beyond the journal limit', () => {
+    const view = render(<SolveGuidance target={{ ...target, topicId: 'binary-search' }} name="Example"
+      accountId="account" handle="tourist" onBack={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Reflection'), { target: { value: 'x'.repeat(1900) } });
+    fireEvent.change(screen.getByLabelText('Key invariant (optional)'), { target: { value: 'y'.repeat(200) } });
+    expect(screen.getByRole('status')).toHaveTextContent('over 2,000 characters');
+    expect(screen.getByRole('button', { name: 'Open in mistake journal' })).toBeDisabled();
+    expect(readReflectionHandoff('account', 'tourist')).toBeNull();
+    view.unmount();
+  });
+
   it('keeps the reflection in the editor when storage fails', () => {
     vi.mocked(sessionStorage.setItem).mockImplementationOnce(() => { throw new Error('Storage blocked'); });
     const back = vi.fn();
