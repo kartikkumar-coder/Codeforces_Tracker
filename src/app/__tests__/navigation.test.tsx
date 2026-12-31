@@ -84,7 +84,7 @@ vi.mock('@/features/solve/Solve', () => ({
   Solve: ({ target, onRefreshSubmissions, onBack }: { target: { contestId: number; index: string; topicId?: string; returnTo?: string }; onRefreshSubmissions?: () => void; onBack?: () => void }) => (
     <div data-testid="solve-page" data-problem={`${target.contestId}${target.index}`} data-return={target.returnTo}>
       <button type="button" onClick={onRefreshSubmissions}>Refresh submissions</button>
-      <button type="button" onClick={() => onBack?.()}>Back to Practice</button>
+      <button type="button" onClick={() => onBack?.()}>{target.returnTo === 'problems' ? 'Back to Problems' : 'Back to Practice'}</button>
     </div>
   ),
 }));
@@ -338,6 +338,38 @@ describe('history routing', () => {
     expect(await screen.findByTestId('practice-page')).toBeInTheDocument();
     expect(window.location.pathname + window.location.search + window.location.hash)
       .toBe('/practice?topic=binary-search&level=foundation#practice-topic-problems');
+  });
+
+  it('returns to the Problems explorer with its history snapshot after a solver reload', async () => {
+    window.history.replaceState({ page: 'problems' }, '', '/problems');
+    restoreSavedHandle();
+    const app = renderApp();
+    expect(await screen.findByTestId('problems-page')).toBeInTheDocument();
+    const snapshot = { searchQuery: 'graph', selectedStatus: 'solved', preferredView: 'cards' };
+    window.history.replaceState({ page: 'problems', problemExplorer: snapshot }, '', '/problems');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:solve', {
+      detail: { contestId: 1801, index: 'A', returnTo: 'problems' },
+    })));
+    expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-return', 'problems');
+    expect(window.location.search).toBe('?from=problems');
+    expect(window.history.state.problemExplorer).toEqual(snapshot);
+    app.unmount();
+    renderApp();
+    expect(await screen.findByTestId('solve-page')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Problems' }));
+    expect(await screen.findByTestId('problems-page')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/problems');
+    expect(window.history.state.problemExplorer).toEqual({ ...snapshot, selectedProblemId: '1801-A' });
+  });
+
+  it('returns a direct Problems solver link without a saved explorer snapshot', async () => {
+    window.history.replaceState({}, '', '/solve/1801/A?from=problems');
+    restoreSavedHandle();
+    renderApp();
+    expect(await screen.findByTestId('solve-page')).toHaveAttribute('data-return', 'problems');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Problems' }));
+    expect(await screen.findByTestId('problems-page')).toBeInTheDocument();
+    expect(window.history.state.problemExplorer.selectedProblemId).toBe('1801-A');
   });
 
   it('restores the selected lesson after a different plan problem and a solver reload', async () => {
@@ -791,6 +823,11 @@ describe('family route paths', () => {
     expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
     act(() => window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', { detail: '../invalid' })));
     expect(window.location.pathname + window.location.search).toBe('/practice?topic=binary-search');
+    act(() => window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', {
+      detail: { topicId: 'prefix-sums', level: 'advanced' },
+    })));
+    expect(window.location.pathname + window.location.search).toBe('/practice?topic=prefix-sums&level=advanced');
+    expect(screen.getByTestId('practice-page')).toHaveAttribute('data-target', '1800');
   });
 
   it('maps the family routes to their pages and paths', () => {

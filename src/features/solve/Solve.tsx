@@ -395,7 +395,9 @@ function SolveWorkspace({ target, handle, accountId = null, onBack, onRefreshSub
   return (
     <div className="solve-workspace space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={() => onBack()}>Back to Practice</Button>
+        <Button type="button" variant="outline" size="sm" leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />} onClick={() => onBack()}>
+          {target.returnTo === 'problems' ? 'Back to Problems' : 'Back to Practice'}
+        </Button>
         <a href={'https://codeforces.com/problemset/problem/' + target.contestId + '/' + target.index} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-[rgb(var(--muted-foreground))] underline underline-offset-4 hover:text-[rgb(var(--foreground))]">Original statement <ExternalLink className="size-3.5" aria-hidden="true" /></a>
       </div>
 

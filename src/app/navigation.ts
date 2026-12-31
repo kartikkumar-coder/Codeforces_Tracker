@@ -9,7 +9,7 @@ export interface SolveTarget {
   index: string;
   topicId?: string;
   level?: MasteryLevel;
-  returnTo?: 'home' | 'plan' | 'review' | 'queue';
+  returnTo?: 'home' | 'plan' | 'review' | 'queue' | 'problems';
 }
 
 /** Keep the source selection separate from the problem's own topic and level. */
@@ -18,10 +18,15 @@ export function solveHistoryState(target: SolveTarget, pathname: string, search:
     && previousState.page === 'solve' && 'practiceSelection' in previousState
     ? parsePracticeSelection(previousState.practiceSelection) : null;
   const selection = practiceSelectionFromLocation(pathname, search) ?? previous;
-  return { page: 'solve' as const, ...target, ...(selection ? { practiceSelection: selection } : {}) };
+  const explorer = target.returnTo === 'problems' && previousState && typeof previousState === 'object'
+    && 'page' in previousState && previousState.page === 'problems' && 'problemExplorer' in previousState
+    ? previousState.problemExplorer : undefined;
+  return { page: 'solve' as const, ...target, ...(selection ? { practiceSelection: selection } : {}),
+    ...(explorer === undefined ? {} : { problemExplorer: explorer }) };
 }
 
 export function practiceReturnPath(target: SolveTarget, state: unknown): string {
+  if (target.returnTo === 'problems') return '/problems';
   const selection = state && typeof state === 'object' && 'page' in state && state.page === 'solve'
     && 'practiceSelection' in state ? parsePracticeSelection(state.practiceSelection) : null;
   const search = new URLSearchParams();
@@ -42,8 +47,16 @@ export function practiceReturnPath(target: SolveTarget, state: unknown): string 
   return `/practice${search.size ? '?' + search : ''}${section ? '#' + section : ''}`;
 }
 
+/** Restore the explorer only from the current solver history entry. */
+export function problemsReturnState(target: SolveTarget, state: unknown) {
+  const saved = state && typeof state === 'object' && 'page' in state && state.page === 'solve'
+    && 'problemExplorer' in state && state.problemExplorer && typeof state.problemExplorer === 'object'
+    ? state.problemExplorer : {};
+  return { page: 'problems' as const, problemExplorer: { ...saved, selectedProblemId: `${target.contestId}-${target.index}` } };
+}
+
 function validSolveReturn(value: unknown): value is NonNullable<SolveTarget['returnTo']> {
-  return value === 'home' || value === 'plan' || value === 'review' || value === 'queue';
+  return value === 'home' || value === 'plan' || value === 'review' || value === 'queue' || value === 'problems';
 }
 
 function validTopicId(value: unknown): value is string {
@@ -135,9 +148,11 @@ export function requestNavigation(page: Page): void {
 }
 
 /** Open a lesson without changing the learner's selected difficulty target. */
-export function requestPracticeTopic(topicId: string): void {
+export function requestPracticeTopic(topicId: string, level?: MasteryLevel): void {
   if (isPracticeTopicId(topicId)) {
-    window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', { detail: topicId }));
+    window.dispatchEvent(new CustomEvent('cf-tracker:practice-topic', {
+      detail: level && isSolveLevel(level) ? { topicId, level } : topicId,
+    }));
   }
 }
 
