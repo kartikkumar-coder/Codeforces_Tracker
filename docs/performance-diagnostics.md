@@ -328,3 +328,32 @@ pricing and privacy were also checked. The comparison uses synthetic API data
 and excludes field conditions. Asset transfer at readiness can omit resources
 still loading. Repeat with `python -m scripts.benchmark_entry_views --baseline
 PATH_TO_BASELINE_DIST --updated dist` after building both revisions.
+
+### Deferred Practice dashboard and journal
+
+The weekly dashboard and mistake journal now load near the viewport or when
+explicitly requested. Direct weekly links and open journal drafts load them
+immediately. Each section provides an in-place retry if its module fails.
+
+The Practice entry chunk changed from 182,771 to 159,269 bytes, or 49,538 to
+43,692 bytes with Python gzip. The transitive static chunk closure changed
+from 811,839 to 788,337 bytes, or 251,027 to 245,188 bytes individually gzipped.
+This closure includes shared chunks that may already be cached. The deferred
+modules still download when opened. Actual transfer depends on browser caching.
+
+Three controlled trials per condition, after warm-up, produced these median
+ready times in milliseconds. The builds were run separately, so differences
+can include machine and browser variability.
+
+| Condition | Before | After |
+| --- | ---: | ---: |
+| Desktop cold | 1,447.9 | 1,332.2 |
+| Desktop warm | 1,904.2 | 1,379.0 |
+| Slow mobile cold | 3,131.7 | 3,065.6 |
+| Slow mobile warm | 3,070.2 | 3,057.0 |
+
+All 24 measured journeys chose the same recommendation. These small synthetic
+samples do not establish the proposed 30% improvement or field performance.
+The [training browser fixture](../scripts/review-training-browser.py) also checks
+deferred loading, failed import retry, draft recovery and direct-link focus.
+Use `--secondary-only` for that focused check.

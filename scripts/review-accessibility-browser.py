@@ -145,6 +145,7 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                     page.get_by_role("button", name="Predict the next step").click()
                     expect(page.get_by_role("group", name="What happens next?")).to_be_visible()
                     scan(page, label + " segment tree prediction")
+                    page.locator("#weekly-dashboard").scroll_into_view_if_needed()
                     page.get_by_role("link", name="Plan a competition opportunity").click()
                     page.get_by_role("button", name="Add an opportunity").click()
                     scan(page, label + " opportunity form")
@@ -202,6 +203,7 @@ def review(browser, origin: str, axe: Path) -> list[str]:
                 topic.focus()
                 page.keyboard.press("ArrowDown")
                 expect(topic).to_be_focused()
+                page.locator("#weekly-dashboard").scroll_into_view_if_needed()
                 expect(page.get_by_role("region", name="Weekly reflection")).to_be_visible()
             elif path == "/pricing":
                 opener = page.get_by_role("region", name="When you need an account").get_by_role(
