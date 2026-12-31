@@ -427,3 +427,12 @@ and expanded cards are restored after Solve, and related study choices survive
 browser back. Controlled desktop and mobile checks cover the handoffs, small
 samples, keyboard use and reduced motion without API writes. The usefulness of
 these prompts still needs learner observation.
+
+### Partially completed solutions
+
+The Implementation and Binary search foundation guides now include a missing
+update exercise between the worked example and independent practice. Learners
+can check an answer, retry, reveal interpretation, invariant and implementation
+hints in order, and inspect boundary cases. These checks do not award judged
+progress. The examples have automated and controlled keyboard checks. Subject
+review and observed transfer remain open.
