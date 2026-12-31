@@ -164,11 +164,11 @@ async def get_practice_catalog(
                 version, offset = decode_catalog_cursor(cursor, key)
             except ValueError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
-        generation: str | None = None
-        index = await practice_catalog_index_store.get(key)
-        if index is not None:
+        page = await practice_catalog_index_store.get_page(key, offset=offset, limit=limit, version=version)
+        if page is not None:
             cf_api_service.record_local_cache_hit(round((time.monotonic() - started) * 1000))
         else:
+            generation: str | None = None
             source = await practice_catalog_index_store.source()
             if source is not None:
                 cf_api_service.record_local_cache_hit(round((time.monotonic() - started) * 1000))
@@ -183,7 +183,7 @@ async def get_practice_catalog(
             )
             if generation is not None:
                 await practice_catalog_index_store.put(key, generation, index)
-        page = catalog_page_from_index(index, offset=offset, limit=limit, version=version)
+            page = catalog_page_from_index(index, offset=offset, limit=limit, version=version)
         if page.pop("versionChanged"):
             raise HTTPException(status_code=409, detail="The problem catalog changed. Restart pagination.")
         next_offset = page["nextOffset"]

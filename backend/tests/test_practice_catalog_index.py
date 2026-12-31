@@ -111,6 +111,49 @@ async def test_index_is_bound_to_source_generation_and_freshness(index_store: Pr
 
 
 @pytest.mark.anyio
+async def test_cached_pages_match_full_index_without_loading_it(index_store: PracticeCatalogIndexStore) -> None:
+    """SQLite and D1 return identical ordered pages, including empty and changed versions."""
+    store = index_store
+    await write_source(store, "First", time.time() + 600)
+    source = await store.source()
+    assert source is not None
+    index = index_for(source[1])
+    await store.put("page-test", source[0], index)
+    for offset, limit in ((0, 1), (1, 1), (0, 10), (2, 1), (100, 5)):
+        for version in (None, index["version"], "0" * 64):
+            expected = catalog_page_from_index(index, offset=offset, limit=limit, version=version)
+            assert await store.get_page("page-test", offset=offset, limit=limit, version=version) == expected
+    await write_source(store, "Updated", time.time() + 600)
+    assert await store.get_page("page-test", offset=0, limit=1, version=None) is None
+
+
+@pytest.mark.anyio
+async def test_cached_page_read_strategy_changes_at_large_page_boundary(
+    index_store: PracticeCatalogIndexStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Small pages avoid loading the full index and large pages retain the fast path."""
+    store = index_store
+    await write_source(store, "First", time.time() + 600)
+    source = await store.source()
+    assert source is not None
+    index = index_for(source[1])
+    await store.put("page-test", source[0], index)
+    get = store.get
+    calls = []
+
+    async def tracked_get(key: str) -> dict[str, Any] | None:
+        calls.append(key)
+        return await get(key)
+
+    monkeypatch.setattr(store, "get", tracked_get)
+    for limit in (499, 500):
+        assert await store.get_page("page-test", offset=0, limit=limit, version=None) == (
+            catalog_page_from_index(index, offset=0, limit=limit, version=None)
+        )
+    assert calls == ["page-test"]
+
+
+@pytest.mark.anyio
 async def test_index_storage_is_bounded(index_store: PracticeCatalogIndexStore) -> None:
     """Arbitrary public filters cannot grow storage without bound."""
     store = index_store
