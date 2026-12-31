@@ -30,11 +30,13 @@ describe('problem table navigation', () => {
     expect(readExplorerSnapshot({ page: 'solve', problemExplorer: { searchQuery: 'x' } })).toEqual({});
     const snapshot = readExplorerSnapshot({ page: 'problems', problemExplorer: { searchQuery: 'x'.repeat(500),
       selectedStatus: 'bad', selectedRating: 'bad', sortConfig: { key: 'bad', direction: 'asc' },
-      selectedTags: ['graphs', 'graphs', null], studyChoice: { problemId: '1-A', topicId: '../bad', level: 'advanced' } } });
+      selectedTags: ['graphs', 'graphs', null], cardLimit: 999999,
+      studyChoice: { problemId: '1-A', topicId: '../bad', level: 'advanced' } } });
     expect(snapshot.searchQuery).toHaveLength(200);
     expect(snapshot.selectedTags).toEqual(['graphs']);
     expect(snapshot).not.toHaveProperty('selectedStatus');
     expect(snapshot).not.toHaveProperty('sortConfig');
     expect(snapshot).not.toHaveProperty('studyChoice');
+    expect(snapshot).not.toHaveProperty('cardLimit');
   });
 });

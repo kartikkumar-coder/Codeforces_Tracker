@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { cn } from '@/shared/lib/utils';
@@ -8,6 +7,8 @@ import type { ProblemRow } from '@/features/problems/components/types';
 
 export interface ProblemsCardsProps {
   readonly rows: readonly ProblemRow[];
+  readonly limit: number;
+  readonly onShowMore: () => void;
 }
 
 function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number | undefined, index: string) {
@@ -16,8 +17,7 @@ function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: numbe
   requestSolveNavigation(contestId, index, undefined, 'problems');
 }
 
-export function ProblemsCards({ rows }: ProblemsCardsProps) {
-  const [limit, setLimit] = useState(30);
+export function ProblemsCards({ rows, limit, onShowMore }: ProblemsCardsProps) {
   if (rows.length === 0) {
     return <p className="py-8 text-center text-sm text-[rgb(var(--muted-foreground))]">No problems match your filters.</p>;
   }
@@ -90,7 +90,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
         </div>
       ))}
       {limit < rows.length && (
-        <Button variant="outline" className="justify-self-center sm:col-span-full" onClick={() => setLimit(count => count + 30)}>
+        <Button variant="outline" className="justify-self-center sm:col-span-full" onClick={onShowMore}>
           Show more problems
         </Button>
       )}

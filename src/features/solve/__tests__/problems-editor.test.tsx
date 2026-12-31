@@ -39,6 +39,33 @@ afterEach(() => {
 });
 
 describe('Problems in-site solver entry', () => {
+  it('restores expanded cards after Solve and resets them when filters change', () => {
+    window.history.replaceState({ page: 'problems' }, '', '/problems');
+    const entries = Array.from({ length: 65 }, (_, i) => ({ ...submissions[0]!, id: i + 1,
+      contestId: 2000 + i, problem: { ...submissions[0]!.problem, contestId: 2000 + i, name: `Card ${i + 1}` } }));
+    const onSolve = vi.fn();
+    window.addEventListener('cf-tracker:solve', onSolve);
+    try {
+      const view = renderWithProviders(<Problems submissions={entries} stats={stats} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Card view' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show more problems' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show more problems' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Card 65' }));
+      const target = (onSolve.mock.calls[0][0] as CustomEvent).detail;
+      const solverState = solveHistoryState(target, '/problems', '', window.history.state);
+      view.unmount();
+      window.history.replaceState(problemsReturnState(target, solverState), '', '/problems');
+      renderWithProviders(<Problems submissions={entries} stats={stats} />);
+      expect(screen.getByRole('link', { name: 'Card 65' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Problem', { exact: true })).toHaveValue('2064-A');
+      fireEvent.change(screen.getByPlaceholderText('Name, ID, or tag'), { target: { value: 'Card' } });
+      expect(screen.queryByRole('link', { name: 'Card 65' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show more problems' })).toBeInTheDocument();
+    } finally {
+      window.removeEventListener('cf-tracker:solve', onSolve);
+    }
+  });
+
   it('opens the selected problem in the statement and editor route', () => {
     const onSolve = vi.fn();
     window.addEventListener('cf-tracker:solve', onSolve);

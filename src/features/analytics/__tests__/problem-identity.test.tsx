@@ -42,7 +42,7 @@ describe('problem identity across analytics and explorer', () => {
     const { result } = renderHook(() => useProblemsExplorer(entries, calculateProblemStats(entries)));
     const row = result.current.rows[0]!;
     expect(row).toMatchObject({ accepted: 1, total: 2, acRate: 50, latestVerdict: 'WRONG_ANSWER' });
-    render(<ProblemsCards rows={[row]} />);
+    render(<ProblemsCards rows={[row]} limit={30} onShowMore={() => undefined} />);
     expect(screen.getByText('Solved')).toBeInTheDocument();
     expect(screen.getByText('Latest WRONG ANSWER')).toBeInTheDocument();
   });
