@@ -11,6 +11,8 @@ import { AlgorithmWalkthrough } from '@/features/practice/components/AlgorithmWa
 import { StudyLabWorkspace } from '@/features/practice/components/StudyLabWorkspace';
 import { TransferPractice } from '@/features/practice/components/TransferPractice';
 import { TransferChallenge } from '@/features/practice/components/TransferChallenge';
+import { SolutionCompletion } from '@/features/practice/components/SolutionCompletion';
+import { SOLUTION_COMPLETIONS } from '@/features/practice/study/solutionCompletions';
 import { isTransferTopic } from '@/features/practice/model/transferTask';
 import type { RunnableLabTopic } from '@/features/practice/model/studyLab';
 import labCases from '@/features/practice/study/labCases.json';
@@ -36,6 +38,7 @@ export default function TopicStudyReader({ learningKey = 'guest', allowLegacyLab
   const walkthrough = WALKTHROUGH_TOPICS.find(topic => topic === topicId);
   const lab = level === 'advanced' ? STUDY_LABS[topicId] : undefined;
   const reference = level === 'advanced' ? STUDY_REFERENCES[topicId] : undefined;
+  const completion = level === 'foundation' ? SOLUTION_COMPLETIONS[topicId] : undefined;
   const copyReference = async () => {
     if (!reference) return;
     try {
@@ -77,6 +80,7 @@ export default function TopicStudyReader({ learningKey = 'guest', allowLegacyLab
         </ol>
       </section> : <GuidedReasoning key={topicId + ':' + level} example={chapter.example} check={check} />}
       {interactive && <InteractiveStudy key={topicId + ':' + level} lesson={interactive} />}
+      {completion && <SolutionCompletion key={'completion:' + topicId + ':' + level} exercise={completion} />}
       {level === 'foundation' && <TransferPractice key={'transfer:' + topicId} topicId={topicId} onPractice={onPractice} />}
       {level === 'foundation' && isTransferTopic(topicId) && <TransferChallenge key={learningKey + ':' + topicId} learningKey={learningKey} topic={topicId} />}
       {chapter.code && <section>

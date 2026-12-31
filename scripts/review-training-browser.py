@@ -435,6 +435,23 @@ def main():
                 expect(page.get_by_role("heading", name="Implementation problem bank")).to_be_visible()
                 assert catalog_queries and "max_rating" in catalog_queries[0], catalog_queries
                 assert all("implementation" in query.get("tags", [""])[0].split(",") for query in catalog_queries), catalog_queries
+                completion = page.get_by_role("region", name="Complete the solution")
+                expect(completion.get_by_text("Complete a running total", exact=False)).to_be_visible()
+                completion.get_by_role("radio", name="total ← x", exact=True).focus()
+                page.keyboard.press("Space")
+                completion.get_by_role("button", name="Check update").focus()
+                page.keyboard.press("Enter")
+                expect(completion.get_by_role("status")).to_contain_text("Try again")
+                completion.get_by_role("button", name="Show a completion hint").click()
+                expect(completion.get_by_text("The task asks for a sum", exact=False)).to_be_visible()
+                completion.get_by_role("radio", name="total ← total + x", exact=True).check()
+                completion.get_by_role("button", name="Check update").click()
+                expect(completion.get_by_role("status")).to_contain_text("Correct")
+                page.goto(origin + "/practice?topic=binary-search&level=foundation", wait_until="networkidle")
+                expect(completion.get_by_text("Complete a lower-bound search", exact=False)).to_be_visible()
+                completion.get_by_role("radio", name="hi ← mid", exact=True).check()
+                completion.get_by_role("button", name="Check update").click()
+                expect(completion.get_by_role("status")).to_contain_text("Correct")
                 assert not errors, errors
                 print(f"PASS {width}x{height}: keyboard, review, insights, journal, contest recovery, upsolving, recall checkpoints, training and opportunity backups, data links and history, linked catalog requests, practiced focus, reload, reduced motion, width")
                 context.close()
