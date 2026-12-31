@@ -112,3 +112,17 @@ use assigned participants. Small groups can still be identifying. Keep
 reports private and suppress small groups before sharing. The tool does not
 recruit participants, validate consent, determine causality or establish
 commercial demand.
+
+For a predeclared comparison, optionally record `study_group` as `control` or
+`guided` for consenting participants. The report includes each group and the
+number without a group. Use equivalent fresh tasks, the same delay and the same
+scoring rubric in both groups. Record how groups were assigned separately.
+The report does not verify random assignment or establish a causal effect.
+This local pilot is separate from the anonymous Practice guidance experiment.
+
+An assigned `transfer` may also include `seconds` and `hints_used` from 0 to 3.
+Use the same elapsed-time definition for both groups and note whether time away
+was included. When both `hint_revealed` and `hints_used` are supplied, they must
+agree. The report gives the timed count, median duration and hint-count buckets,
+including unknown counts. Missing outcomes remain in the assigned denominator.
+Never include source code or written explanations in the input.

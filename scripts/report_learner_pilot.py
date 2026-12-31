@@ -19,6 +19,7 @@ Outcome = Literal["independent", "assisted", "failed", "missing"]
 Task = Literal["find_next", "choose_target", "solve_review", "recover_unavailable", "return_and_data"]
 Barrier = Literal["navigation", "accessibility", "data", "content", "other"]
 Severity = Literal["low", "medium", "high"]
+StudyGroup = Literal["control", "guided"]
 TASKS: tuple[Task, ...] = ("find_next", "choose_target", "solve_review", "recover_unavailable", "return_and_data")
 OUTCOMES: tuple[Outcome, ...] = ("independent", "assisted", "failed", "missing")
 
@@ -49,12 +50,18 @@ class TransferResult(Record):
     delay_hours: float | None = Field(default=None, ge=0, le=8760)
     outcome: Outcome
     hint_revealed: bool | None = None
+    seconds: float | None = Field(default=None, ge=0, le=31536000)
+    hints_used: int | None = Field(default=None, ge=0, le=3)
     explanation: Literal["clear", "partial", "incorrect", "missing"] = "missing"
 
     @model_validator(mode="after")
     def consistent_hint(self) -> TransferResult:
         if self.outcome == "independent" and self.hint_revealed is not False:
             raise ValueError("Independent transfer requires no revealed hint.")
+        if self.hints_used is not None and self.hint_revealed is not None and (self.hints_used > 0) != self.hint_revealed:
+            raise ValueError("Hint count and hint exposure must agree.")
+        if self.outcome == "missing" and self.seconds is not None:
+            raise ValueError("Missing outcomes cannot have a duration.")
         return self
 
 
@@ -67,6 +74,7 @@ class Participant(Record):
     code: str = Field(pattern=r"^[A-Z0-9]{4,12}$")
     consent: Literal["invited", "declined", "withdrawn", "consented"]
     segment: Segment | None = None
+    study_group: StudyGroup | None = None
     tasks: dict[Task, TaskResult] = Field(default_factory=dict)
     transfer: TransferResult | None = None
     offer: OfferResult | None = None
@@ -76,7 +84,7 @@ class Participant(Record):
     def require_consent(self) -> Participant:
         if self.consent == "consented" and self.segment is None:
             raise ValueError("Consenting participants need a segment.")
-        if self.consent != "consented" and (self.segment or self.tasks or self.transfer or self.offer or self.return_status):
+        if self.consent != "consented" and (self.segment or self.study_group or self.tasks or self.transfer or self.offer or self.return_status):
             raise ValueError("Only consenting participants may have observations.")
         return self
 
@@ -120,11 +128,17 @@ def summarize_group(records: list[Participant], minimum_delay_hours: float) -> d
     transfers = [p.transfer for p in records if p.transfer is not None]
     transfer_outcomes = Counter({outcome: 0 for outcome in OUTCOMES})
     explanations: Counter[str] = Counter()
+    hint_counts: Counter[str] = Counter({"none": 0, "one": 0, "two": 0, "three": 0, "unknown": 0})
+    times = []
     qualified = 0
     for transfer_result in transfers:
         assert transfer_result is not None
         transfer_outcomes[transfer_result.outcome] += 1
         explanations[transfer_result.explanation] += 1
+        hint_counts[(["none", "one", "two", "three"][transfer_result.hints_used]
+                     if transfer_result.hints_used is not None else "unknown")] += 1
+        if transfer_result.seconds is not None:
+            times.append(transfer_result.seconds)
         if (transfer_result.fresh and transfer_result.different_form and transfer_result.reviewed and transfer_result.outcome == "independent"
                 and transfer_result.delay_hours is not None and transfer_result.delay_hours >= minimum_delay_hours):
             qualified += 1
@@ -141,6 +155,8 @@ def summarize_group(records: list[Participant], minimum_delay_hours: float) -> d
         "consented": len(records), "tasks": tasks, "days_7_to_14": dict(returns),
         "transfer": {"assigned": len(transfers), "not_assigned": len(records) - len(transfers),
                      "outcomes": dict(transfer_outcomes), "qualified_independent": qualified,
+                     "timed": len(times), "median_seconds": statistics.median(times) if times else None,
+                     "hints_used": dict(hint_counts),
                      "explanations": dict(sorted(explanations.items()))},
         "offer": {"shown": len(offers), "explains_use": dict(offer_use), "interest": dict(interest)},
     }
@@ -155,9 +171,16 @@ def summarize(records: list[Participant], minimum_delay_hours: float = 24) -> di
     segments = {}
     for segment in ("beginner", "returning", "experienced"):
         segments[segment] = summarize_group([record for record in consenting if record.segment == segment], minimum_delay_hours)
-    return {"invitation_records": len(records), "consent_status": dict(statuses),
+    result = {"invitation_records": len(records), "consent_status": dict(statuses),
             "minimum_delay_hours": minimum_delay_hours,
             "overall": summarize_group(consenting, minimum_delay_hours), "segments": segments}
+    if any(record.study_group is not None for record in consenting):
+        result["comparison"] = {
+            "not_assigned": sum(record.study_group is None for record in consenting),
+            "groups": {group: summarize_group([record for record in consenting if record.study_group == group], minimum_delay_hours)
+                       for group in ("control", "guided")},
+        }
+    return result
 
 
 def main() -> int:

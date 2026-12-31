@@ -57,6 +57,7 @@ def test_report_preserves_denominators_and_separates_transfer_and_interest(tmp_p
 
 @pytest.mark.parametrize("row", [
     {"code": "AAAA", "consent": "declined", "segment": "beginner"},
+    {"code": "AAAA", "consent": "declined", "study_group": "control"},
     {"code": "AAAA", "consent": "consented"},
     {"code": "AAAA", "consent": "consented", "segment": "beginner", "email": "private@example.test"},
     {"code": "AAAA", "consent": "consented", "segment": "beginner",
@@ -84,3 +85,38 @@ def test_cli_does_not_echo_invalid_input_or_duplicate_codes(tmp_path: Path) -> N
     path.write_text('{"code":"AAAA","consent":"invited"}\n{"code":"AAAA","consent":"declined"}', encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate pilot code"):
         load_records(path)
+
+
+def test_comparison_reports_transfer_evidence_separately() -> None:
+    base = {"consent": "consented", "segment": "beginner"}
+    transfer = {"fresh": True, "different_form": True, "reviewed": True, "delay_hours": 48}
+    records = [Participant.model_validate(row) for row in [
+        {**base, "code": "AAAA", "study_group": "control", "transfer": {
+            **transfer, "outcome": "independent", "hint_revealed": False, "hints_used": 0, "seconds": 90}},
+        {**base, "code": "BBBB", "study_group": "guided", "transfer": {
+            **transfer, "outcome": "assisted", "hint_revealed": True, "hints_used": 2, "seconds": 150}},
+        {**base, "code": "CCCC", "study_group": "guided", "transfer": {**transfer, "outcome": "missing"}},
+        {**base, "code": "DDDD"},
+    ]]
+    result = summarize(records)
+    comparison = result["comparison"]
+    assert comparison["not_assigned"] == 1
+    control = comparison["groups"]["control"]["transfer"]
+    guided = comparison["groups"]["guided"]["transfer"]
+    assert control["qualified_independent"] == 1 and control["median_seconds"] == 90
+    assert guided["qualified_independent"] == 0 and guided["outcomes"]["missing"] == 1
+    assert guided["timed"] == 1 and guided["median_seconds"] == 150
+    assert guided["hints_used"]["two"] == 1 and guided["hints_used"]["unknown"] == 1
+    assert "AAAA" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("transfer", [
+    {"outcome": "independent", "hint_revealed": False, "hints_used": 1},
+    {"outcome": "assisted", "hint_revealed": True, "hints_used": 0},
+    {"outcome": "missing", "seconds": 1},
+    {"outcome": "assisted", "hints_used": 4},
+])
+def test_inconsistent_transfer_measurements_rejected(transfer: dict) -> None:
+    with pytest.raises(ValidationError):
+        Participant.model_validate({"code": "AAAA", "consent": "consented", "segment": "beginner",
+                                    "transfer": {"fresh": True, "different_form": True, "reviewed": True, **transfer}})
