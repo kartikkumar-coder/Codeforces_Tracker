@@ -116,8 +116,15 @@ def main():
             page.get_by_role("button", name="Back to Problems").click()
             expect(page.get_by_role("status").filter(has_text="Showing 101–105 of 105")).to_be_visible()
             expect(page.get_by_role("combobox", name="Problem", exact=True)).to_have_value("3100-A")
+            page.get_by_role("button", name="Card view").click()
+            for _ in range(3):
+                page.get_by_role("button", name="Show more problems").click()
+            page.get_by_role("link", name="Dense 101").click()
+            page.get_by_role("button", name="Back to Problems").click()
+            expect(page.get_by_role("link", name="Dense 101")).to_be_visible()
+            expect(page.get_by_role("combobox", name="Problem", exact=True)).to_have_value("3100-A")
             context.close()
-            print("PASS dense table pagination and selected problem restored after Solve")
+            print("PASS dense table and expanded cards restored after Solve")
             browser.close()
         assert not writes, writes
         print("PASS no external requests or API writes")

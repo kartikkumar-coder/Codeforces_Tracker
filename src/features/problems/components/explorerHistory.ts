@@ -15,7 +15,11 @@ export interface ExplorerSnapshot {
   selectedProblemId: string;
   studyChoice: ProblemStudyChoice | null;
   tablePage: number;
+  cardLimit: number;
 }
+
+export const PROBLEM_CARD_BATCH = 30;
+export const MAX_PROBLEM_CARDS = 10020;
 
 const ratings = ['all', '800-1000', '1100-1300', '1400-1600', '1700-1900', '2000-2200', '2300-2500', '2600-2900', '3000-3500'];
 const verdicts = ['all', 'OK', 'WRONG_ANSWER', 'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED', 'RUNTIME_ERROR', 'COMPILATION_ERROR'];
@@ -44,5 +48,7 @@ export function readExplorerSnapshot(state: unknown): Partial<ExplorerSnapshot> 
       ? { studyChoice: { problemId: choice.problemId, topicId: selection.topicId, level: selection.level } } : {}),
     ...(typeof data.tablePage === 'number' && Number.isSafeInteger(data.tablePage) && data.tablePage >= 0 && data.tablePage <= 100000
       ? { tablePage: data.tablePage } : {}),
+    ...(typeof data.cardLimit === 'number' && Number.isSafeInteger(data.cardLimit) && data.cardLimit >= PROBLEM_CARD_BATCH
+      && data.cardLimit <= MAX_PROBLEM_CARDS && data.cardLimit % PROBLEM_CARD_BATCH === 0 ? { cardLimit: data.cardLimit } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { readExplorerSnapshot, type ProblemStudyChoice } from '@/features/problems/components/explorerHistory';
+import { PROBLEM_CARD_BATCH, readExplorerSnapshot, type ProblemStudyChoice } from '@/features/problems/components/explorerHistory';
 import { RelatedProblemStudy } from '@/features/problems/components/RelatedProblemStudy';
 import { useCompactLayout } from '@/shared/hooks/useCompactLayout';
 import type { ProblemSortKey } from '@/features/problems/components/types';
@@ -33,10 +33,11 @@ export function Problems({ submissions, stats }: ProblemsProps) {
   const explorer = useProblemsExplorer(submissions, stats, initial);
   const filterKey = JSON.stringify([explorer.state.searchQuery, explorer.state.selectedRating, explorer.state.selectedVerdict,
     explorer.state.selectedStatus, explorer.state.selectedTags, explorer.sortConfig]);
-  const [tablePosition, setTablePosition] = useState(() => ({ filterKey, page: initial.tablePage ?? 0 }));
-  if (tablePosition.filterKey !== filterKey) setTablePosition({ filterKey, page: 0 });
-  const tablePage = Math.min(tablePosition.filterKey === filterKey ? tablePosition.page : 0,
+  const [resultPosition, setResultPosition] = useState(() => ({ filterKey, page: initial.tablePage ?? 0, cardLimit: initial.cardLimit ?? PROBLEM_CARD_BATCH }));
+  if (resultPosition.filterKey !== filterKey) setResultPosition({ filterKey, page: 0, cardLimit: PROBLEM_CARD_BATCH });
+  const tablePage = Math.min(resultPosition.filterKey === filterKey ? resultPosition.page : 0,
     Math.max(0, Math.ceil(explorer.rows.length / 100) - 1));
+  const cardLimit = resultPosition.filterKey === filterKey ? resultPosition.cardLimit : PROBLEM_CARD_BATCH;
   const activeProblemId = explorer.rows.some((row) => row.key === selectedProblemId)
     ? selectedProblemId
     : (explorer.rows[0]?.key ?? '');
@@ -47,9 +48,9 @@ export function Problems({ submissions, stats }: ProblemsProps) {
       searchQuery: explorer.state.searchQuery, selectedRating: explorer.state.selectedRating,
       selectedVerdict: explorer.state.selectedVerdict, selectedStatus: explorer.state.selectedStatus,
       selectedTags: explorer.state.selectedTags, sortConfig: explorer.sortConfig, preferredView,
-      selectedProblemId: selectedProblemId || activeProblemId, studyChoice, tablePage,
+      selectedProblemId: selectedProblemId || activeProblemId, studyChoice, tablePage, cardLimit,
     } }, '', window.location.pathname + window.location.search + window.location.hash);
-  }, [submissions, stats, explorer.state, explorer.sortConfig, preferredView, selectedProblemId, activeProblemId, studyChoice, tablePage]);
+  }, [submissions, stats, explorer.state, explorer.sortConfig, preferredView, selectedProblemId, activeProblemId, studyChoice, tablePage, cardLimit]);
 
   if (!submissions || !stats) {
     return (
@@ -222,9 +223,10 @@ export function Problems({ submissions, stats }: ProblemsProps) {
             <CardContent>
               {viewMode === 'table' ? (
                 <ProblemsTable rows={explorer.rows} onSort={explorer.toggleSort} sortConfig={explorer.sortConfig}
-                  page={tablePage} onPageChange={page => setTablePosition({ filterKey, page })} />
+                  page={tablePage} onPageChange={page => setResultPosition(position => ({ ...position, filterKey, page }))} />
               ) : (
-                <ProblemsCards rows={explorer.rows} />
+                <ProblemsCards rows={explorer.rows} limit={cardLimit}
+                  onShowMore={() => setResultPosition(position => ({ ...position, filterKey, cardLimit: position.cardLimit + PROBLEM_CARD_BATCH }))} />
               )}
             </CardContent>
           </Card>
