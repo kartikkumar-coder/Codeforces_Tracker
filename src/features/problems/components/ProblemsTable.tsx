@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ArrowUpDown } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/Badge';
 import { Progress } from '@/shared/components/ui/Progress';
@@ -10,6 +11,9 @@ export interface ProblemsTableProps {
   readonly rows: readonly ProblemRow[];
   readonly onSort: (key: ProblemSortKey) => void;
   readonly sortConfig?: ProblemSortConfig;
+  readonly filterKey?: string;
+  readonly page?: number;
+  readonly onPageChange?: (page: number) => void;
 }
 
 function acRateVariant(acRate: number): 'success' | 'warning' | 'danger' {
@@ -21,10 +25,16 @@ function acRateVariant(acRate: number): 'success' | 'warning' | 'danger' {
 function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number | undefined, index: string) {
   if (contestId === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  requestSolveNavigation(contestId, index);
+  requestSolveNavigation(contestId, index, undefined, 'problems');
 }
 
-export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) {
+export function ProblemsTable({ rows, onSort, sortConfig, filterKey = '', page: controlledPage, onPageChange }: ProblemsTableProps) {
+  const [position, setPosition] = useState({ filterKey, page: 0 });
+  if (controlledPage === undefined && position.filterKey !== filterKey) setPosition({ filterKey, page: 0 });
+  const pageCount = Math.max(1, Math.ceil(rows.length / 100));
+  const page = Math.min(controlledPage ?? (position.filterKey === filterKey ? position.page : 0), pageCount - 1);
+  const start = page * 100;
+  const moveToPage = (next: number) => onPageChange ? onPageChange(next) : setPosition({ filterKey, page: next });
   const sortHeader = (key: ProblemSortKey, label: string) => (
     <th scope="col" aria-sort={sortConfig?.key === key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="text-left pb-3 pr-4 font-medium">
       <button type="button" className="inline-flex items-center gap-1 rounded-sm hover:text-[rgb(var(--foreground))]" onClick={() => onSort(key)}>
@@ -43,11 +53,11 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
             {sortHeader('submissions', 'Attempts')}
             {sortHeader('acRate', 'AC Rate')}
             <th className="text-left pb-3 pr-4 font-medium">Tags</th>
-            <th className="text-left pb-3 pr-4 font-medium">Latest verdict</th>
+            <th className="text-left pb-3 pr-4 font-medium">Status / latest verdict</th>
           </tr>
         </thead>
         <tbody>
-          {rows.slice(0, 100).map(({ key, problem, total, acRate, latestVerdict }) => (
+          {rows.slice(start, start + 100).map(({ key, problem, total, accepted, acRate, latestVerdict }) => (
             <tr
               key={key}
               className="border-b border-[rgb(var(--card-border))]/50 hover:bg-[rgb(var(--muted))]/30 transition-colors"
@@ -59,7 +69,7 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
                     {problem.index}
                   </span>
                   <a
-                    href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index)}
+                    href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index, undefined, 'problems')}
                     onClick={(event) => openSolver(event, problem.contestId, problem.index)}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -119,6 +129,7 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
                 </div>
               </td>
               <td className="py-3 pr-4">
+                <span className="mb-1 block text-xs">{accepted > 0 ? 'Solved' : 'Attempted, no acceptance'}</span>
                 <Badge
                   variant={
                     latestVerdict === 'OK'
@@ -142,13 +153,6 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
               </td>
             </tr>
           ))}
-          {rows.length > 100 && (
-            <tr>
-              <td colSpan={6} className="py-4 text-center text-[rgb(var(--muted-foreground))]">
-                Showing 100 of {rows.length} problems. Refine your search to see more.
-              </td>
-            </tr>
-          )}
           {rows.length === 0 && (
             <tr>
               <td colSpan={6} className="py-12 text-center text-[rgb(var(--muted-foreground))]">
@@ -158,6 +162,13 @@ export function ProblemsTable({ rows, onSort, sortConfig }: ProblemsTableProps) 
           )}
         </tbody>
       </table>
+      {pageCount > 1 && <nav aria-label="Problem table pages" className="flex flex-wrap items-center justify-between gap-3 py-4">
+        <button type="button" className="min-h-11 rounded-lg border px-3" disabled={page === 0}
+          onClick={() => moveToPage(page - 1)}>Previous page</button>
+        <span role="status" className="text-sm">Showing {start + 1}–{Math.min(start + 100, rows.length)} of {rows.length}</span>
+        <button type="button" className="min-h-11 rounded-lg border px-3" disabled={page + 1 >= pageCount}
+          onClick={() => moveToPage(page + 1)}>Next page</button>
+      </nav>}
     </div>
   );
 }

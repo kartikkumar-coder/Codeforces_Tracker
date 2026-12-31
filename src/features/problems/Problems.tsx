@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { readExplorerSnapshot, type ProblemStudyChoice } from '@/features/problems/components/explorerHistory';
+import { RelatedProblemStudy } from '@/features/problems/components/RelatedProblemStudy';
 import { useCompactLayout } from '@/shared/hooks/useCompactLayout';
 import type { ProblemSortKey } from '@/features/problems/components/types';
 import { Grid2X2, List, X } from 'lucide-react';
@@ -22,15 +24,32 @@ interface ProblemsProps {
 }
 
 export function Problems({ submissions, stats }: ProblemsProps) {
+  const [initial] = useState(() => readExplorerSnapshot(window.history.state));
   const compact = useCompactLayout();
-  const [preferredView, setViewMode] = useState<'table' | 'cards' | null>(null);
+  const [preferredView, setViewMode] = useState<'table' | 'cards' | null>(initial.preferredView ?? null);
   const viewMode = preferredView ?? (compact ? 'cards' : 'table');
-  const [selectedProblemId, setSelectedProblemId] = useState('');
-  const explorer = useProblemsExplorer(submissions, stats);
+  const [selectedProblemId, setSelectedProblemId] = useState(initial.selectedProblemId ?? '');
+  const [studyChoice, setStudyChoice] = useState<ProblemStudyChoice | null>(initial.studyChoice ?? null);
+  const explorer = useProblemsExplorer(submissions, stats, initial);
+  const filterKey = JSON.stringify([explorer.state.searchQuery, explorer.state.selectedRating, explorer.state.selectedVerdict,
+    explorer.state.selectedStatus, explorer.state.selectedTags, explorer.sortConfig]);
+  const [tablePosition, setTablePosition] = useState(() => ({ filterKey, page: initial.tablePage ?? 0 }));
+  if (tablePosition.filterKey !== filterKey) setTablePosition({ filterKey, page: 0 });
+  const tablePage = Math.min(tablePosition.filterKey === filterKey ? tablePosition.page : 0,
+    Math.max(0, Math.ceil(explorer.rows.length / 100) - 1));
   const activeProblemId = explorer.rows.some((row) => row.key === selectedProblemId)
     ? selectedProblemId
     : (explorer.rows[0]?.key ?? '');
   const selectedProblem = explorer.rows.find((row) => row.key === activeProblemId)?.problem;
+  useEffect(() => {
+    if (!submissions || !stats || window.location.pathname !== '/problems') return;
+    window.history.replaceState({ page: 'problems', problemExplorer: {
+      searchQuery: explorer.state.searchQuery, selectedRating: explorer.state.selectedRating,
+      selectedVerdict: explorer.state.selectedVerdict, selectedStatus: explorer.state.selectedStatus,
+      selectedTags: explorer.state.selectedTags, sortConfig: explorer.sortConfig, preferredView,
+      selectedProblemId: selectedProblemId || activeProblemId, studyChoice, tablePage,
+    } }, '', window.location.pathname + window.location.search + window.location.hash);
+  }, [submissions, stats, explorer.state, explorer.sortConfig, preferredView, selectedProblemId, activeProblemId, studyChoice, tablePage]);
 
   if (!submissions || !stats) {
     return (
@@ -121,6 +140,7 @@ export function Problems({ submissions, stats }: ProblemsProps) {
           onSearchChange={explorer.setSearchQuery}
           onRatingChange={explorer.setSelectedRating}
           onVerdictChange={explorer.setSelectedVerdict}
+          onStatusChange={explorer.setSelectedStatus}
           onTagsChange={explorer.setSelectedTags}
           onToggleTagDropdown={explorer.toggleTagDropdown}
         />
@@ -156,7 +176,7 @@ export function Problems({ submissions, stats }: ProblemsProps) {
                   type="button"
                   disabled={!selectedProblem?.contestId}
                   onClick={() => {
-                    if (selectedProblem?.contestId !== undefined) requestSolveNavigation(selectedProblem.contestId, selectedProblem.index);
+                    if (selectedProblem?.contestId !== undefined) requestSolveNavigation(selectedProblem.contestId, selectedProblem.index, undefined, 'problems');
                   }}
                 >
                   Open statement and editor
@@ -164,6 +184,8 @@ export function Problems({ submissions, stats }: ProblemsProps) {
               </div>
             )}
             <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Your saved browser drafts are available in the solver for each problem and language.</p>
+            {selectedProblem && <RelatedProblemStudy key={activeProblemId} problem={selectedProblem} problemId={activeProblemId}
+              choice={studyChoice} onChoice={setStudyChoice} />}
           </CardContent>
         </Card>
 
@@ -199,7 +221,8 @@ export function Problems({ submissions, stats }: ProblemsProps) {
             </CardHeader>
             <CardContent>
               {viewMode === 'table' ? (
-                <ProblemsTable rows={explorer.rows} onSort={explorer.toggleSort} sortConfig={explorer.sortConfig} />
+                <ProblemsTable rows={explorer.rows} onSort={explorer.toggleSort} sortConfig={explorer.sortConfig}
+                  page={tablePage} onPageChange={page => setTablePosition({ filterKey, page })} />
               ) : (
                 <ProblemsCards rows={explorer.rows} />
               )}

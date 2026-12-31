@@ -8,10 +8,11 @@ import { cfApi } from '@/shared/api/api';
 import { practiceTargetScope } from '@/features/practice/model/targets';
 import { usePracticeTargets } from '@/features/practice/model/usePracticeTargets';
 import { isPracticeTopicId } from '@/features/practice/model/topicIds';
+import { parsePracticeSelection } from '@/features/practice/model/topicRequest';
 import { ResetPassword } from '@/features/account/ResetPassword';
 import { calculateProblemStats } from '@/features/analytics/model/stats';
 import { SUBMISSION_FETCH_LIMIT } from '@/shared/api/limits';
-import { isKnownAppPath, isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, practiceReturnPath, solveHistoryState, solvePath, type Page, type SolveTarget } from '@/app/navigation';
+import { isKnownAppPath, isPage, isSolveLevel, pageToPath, parseSolveTarget, pathToPage, practiceReturnPath, problemsReturnState, solveHistoryState, solvePath, type Page, type SolveTarget } from '@/app/navigation';
 import type { CFUser, CFSubmission, CFRatingChange, CFContest, CFProblemStats } from '@/shared/types';
 import { AppNotice } from '@/app/components/AppNotice';
 import { SubmissionCoverage } from '@/features/analytics/components/SubmissionCoverage';
@@ -159,7 +160,8 @@ function AppContent() {
     setCurrentPage('solve');
     setSolveTarget(target);
     if (window.location.pathname + window.location.search !== path) {
-      const state = solveHistoryState(target, window.location.pathname, window.location.search, replace ? window.history.state : undefined);
+      const state = solveHistoryState(target, window.location.pathname, window.location.search,
+        replace || target.returnTo === 'problems' ? window.history.state : undefined);
       if (replace) window.history.replaceState(state, '', path);
       else window.history.pushState(state, '', path);
     }
@@ -629,8 +631,10 @@ function AppContent() {
 
   useEffect(() => {
     const handlePracticeTopic = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !isPracticeTopicId(event.detail)) return;
-      const path = '/practice?topic=' + encodeURIComponent(event.detail);
+      if (!(event instanceof CustomEvent)) return;
+      const selection = parsePracticeSelection(typeof event.detail === 'string' ? { topicId: event.detail } : event.detail);
+      if (!selection) return;
+      const path = '/practice?topic=' + encodeURIComponent(selection.topicId) + (selection.level ? '&level=' + selection.level : '');
       setCurrentPage('practice');
       setSolveTarget(null);
       setNavigationRevision(revision => revision + 1);
@@ -650,7 +654,7 @@ function AppContent() {
       if (!Number.isSafeInteger(detail.contestId) || (detail.contestId ?? 0) <= 0 || typeof detail.index !== 'string' || !/^[A-Z][0-9]{0,2}$/.test(detail.index)) return;
       const topicId = isPracticeTopicId(detail.topicId) ? detail.topicId : null;
       const returnTo = detail.returnTo === 'home' || detail.returnTo === 'plan' || detail.returnTo === 'review'
-        || detail.returnTo === 'queue' ? detail.returnTo : undefined;
+        || detail.returnTo === 'queue' || detail.returnTo === 'problems' ? detail.returnTo : undefined;
       navigateToSolve({ contestId: detail.contestId as number, index: detail.index,
         ...(topicId ? { topicId } : {}), ...(returnTo ? { returnTo } : {}),
         ...(topicId && isSolveLevel(detail.level) ? { level: detail.level } : {}) });
@@ -790,6 +794,12 @@ function AppContent() {
               handle={currentUser?.handle ?? ''}
               onBack={reflection => {
                 const returnPath = practiceReturnPath(solveTarget, window.history.state);
+                if (!reflection && solveTarget.returnTo === 'problems') {
+                  const state = problemsReturnState(solveTarget, window.history.state);
+                  navigate('problems');
+                  window.history.replaceState(state, '', returnPath);
+                  return;
+                }
                 navigate('practice');
                 if (!reflection) window.history.replaceState({ page: 'practice' }, '', returnPath);
               }}

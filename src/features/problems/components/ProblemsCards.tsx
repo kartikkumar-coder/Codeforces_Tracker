@@ -13,7 +13,7 @@ export interface ProblemsCardsProps {
 function openSolver(event: React.MouseEvent<HTMLAnchorElement>, contestId: number | undefined, index: string) {
   if (contestId === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  requestSolveNavigation(contestId, index);
+  requestSolveNavigation(contestId, index, undefined, 'problems');
 }
 
 export function ProblemsCards({ rows }: ProblemsCardsProps) {
@@ -46,7 +46,7 @@ export function ProblemsCards({ rows }: ProblemsCardsProps) {
             </Badge>
           </div>
           <a
-            href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index)}
+            href={problem.contestId === undefined ? 'https://codeforces.com/problemset' : solvePath(problem.contestId, problem.index, undefined, 'problems')}
             onClick={(event) => openSolver(event, problem.contestId, problem.index)}
             target="_blank"
             rel="noopener noreferrer"

@@ -1,11 +1,13 @@
 import { ChevronDown, Filter, Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { Card } from '@/shared/components/ui/Card';
+import type { ProblemStatusFilter } from '@/features/problems/components/explorerHistory';
 
 export interface ProblemsFiltersState {
   readonly searchQuery: string;
   readonly selectedRating: string;
   readonly selectedVerdict: string;
+  readonly selectedStatus: ProblemStatusFilter;
   readonly selectedTags: string[];
   readonly showTagDropdown: boolean;
 }
@@ -16,6 +18,7 @@ export interface ProblemsFiltersProps {
   readonly onSearchChange: (value: string) => void;
   readonly onRatingChange: (value: string) => void;
   readonly onVerdictChange: (value: string) => void;
+  readonly onStatusChange: (value: ProblemStatusFilter) => void;
   readonly onTagsChange: (tags: string[]) => void;
   readonly onToggleTagDropdown: () => void;
 }
@@ -26,6 +29,7 @@ export function ProblemsFilters({
   onSearchChange,
   onRatingChange,
   onVerdictChange,
+  onStatusChange,
   onTagsChange,
   onToggleTagDropdown,
 }: ProblemsFiltersProps) {
@@ -39,6 +43,7 @@ export function ProblemsFilters({
           />
           <input
             type="text"
+            maxLength={200}
             value={state.searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Name, ID, or tag"
@@ -68,16 +73,23 @@ export function ProblemsFilters({
           <select
             value={state.selectedVerdict}
             onChange={(event) => onVerdictChange(event.target.value)}
-            aria-label="Filter by verdict"
+            aria-label="Filter by latest verdict"
             className="input-field min-w-0 bg-[rgb(var(--background))] max-sm:py-2.5 sm:w-auto"
           >
-            <option value="all">All Verdicts</option>
+            <option value="all">All latest verdicts</option>
             <option value="OK">Accepted</option>
             <option value="WRONG_ANSWER">Wrong Answer</option>
             <option value="TIME_LIMIT_EXCEEDED">TLE</option>
             <option value="MEMORY_LIMIT_EXCEEDED">MLE</option>
             <option value="RUNTIME_ERROR">Runtime Error</option>
             <option value="COMPILATION_ERROR">Compilation Error</option>
+          </select>
+
+          <select value={state.selectedStatus} onChange={event => onStatusChange(event.target.value as ProblemStatusFilter)}
+            aria-label="Filter by solved status" className="input-field min-w-0 bg-[rgb(var(--background))] max-sm:py-2.5 sm:w-auto">
+            <option value="all">All solve statuses</option>
+            <option value="solved">Ever solved</option>
+            <option value="unsolved">No acceptance</option>
           </select>
 
           <div className="relative col-span-2">
@@ -125,6 +137,7 @@ export function ProblemsFilters({
           </div>
         </div>
       </div>
+      <p className="mt-3 text-xs text-[rgb(var(--muted-foreground))]">Solve status uses all loaded submissions. The verdict filter uses the latest submission. Selected tags match any tag.</p>
     </Card>
   );
 }

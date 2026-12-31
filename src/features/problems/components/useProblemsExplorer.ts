@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import type { CFProblem, CFProblemStats, CFSubmission } from '@/shared/types';
 import type { ProblemRow, ProblemSortConfig, ProblemSortKey } from '@/features/problems/components/types';
 import { submissionProblemKey } from '@/shared/lib/problemIdentity';
+import type { ExplorerSnapshot, ProblemStatusFilter } from '@/features/problems/components/explorerHistory';
 
 export interface ProblemsExplorerState {
   readonly searchQuery: string;
   readonly selectedRating: string;
   readonly selectedVerdict: string;
+  readonly selectedStatus: ProblemStatusFilter;
   readonly selectedTags: string[];
   readonly showTagDropdown: boolean;
 }
@@ -22,6 +24,7 @@ export interface ProblemsExplorer {
   readonly setSearchQuery: (value: string) => void;
   readonly setSelectedRating: (value: string) => void;
   readonly setSelectedVerdict: (value: string) => void;
+  readonly setSelectedStatus: (value: ProblemStatusFilter) => void;
   readonly setSelectedTags: (tags: string[]) => void;
   readonly toggleTagDropdown: () => void;
   readonly clearFilters: () => void;
@@ -88,6 +91,9 @@ function buildRows(
   if (state.selectedVerdict !== 'all') {
     rows = rows.filter((row) => row.latestVerdict === state.selectedVerdict);
   }
+  if (state.selectedStatus !== 'all') {
+    rows = rows.filter(row => state.selectedStatus === 'solved' ? row.accepted > 0 : row.accepted === 0);
+  }
 
   rows.sort((a, b) => {
     const compare = (aValue: number | string, bValue: number | string) => {
@@ -106,21 +112,23 @@ function buildRows(
 }
 export function useProblemsExplorer(
   submissions: CFSubmission[] | null,
-  stats: CFProblemStats | null
+  stats: CFProblemStats | null,
+  initial: Partial<ExplorerSnapshot> = {}
 ): ProblemsExplorer {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [selectedRating, setSelectedRating] = useState<string>('all');
-  const [selectedVerdict, setSelectedVerdict] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState(initial.searchQuery ?? '');
+  const [selectedTags, setSelectedTags] = useState<string[]>(initial.selectedTags ?? []);
+  const [selectedRating, setSelectedRating] = useState<string>(initial.selectedRating ?? 'all');
+  const [selectedVerdict, setSelectedVerdict] = useState<string>(initial.selectedVerdict ?? 'all');
+  const [selectedStatus, setSelectedStatus] = useState<ProblemStatusFilter>(initial.selectedStatus ?? 'all');
   const [showTagDropdown, setShowTagDropdown] = useState(false);
-  const [sortConfig, setSortConfig] = useState<ProblemSortConfig>({
+  const [sortConfig, setSortConfig] = useState<ProblemSortConfig>(initial.sortConfig ?? {
     key: 'submissions',
     direction: 'desc',
   });
 
   const state = useMemo<ProblemsExplorerState>(
-    () => ({ searchQuery, selectedRating, selectedVerdict, selectedTags, showTagDropdown }),
-    [searchQuery, selectedRating, selectedVerdict, selectedTags, showTagDropdown]
+    () => ({ searchQuery, selectedRating, selectedVerdict, selectedStatus, selectedTags, showTagDropdown }),
+    [searchQuery, selectedRating, selectedVerdict, selectedStatus, selectedTags, showTagDropdown]
   );
 
   const allTags = useMemo(
@@ -148,6 +156,7 @@ export function useProblemsExplorer(
     setSelectedTags([]);
     setSelectedRating('all');
     setSelectedVerdict('all');
+    setSelectedStatus('all');
     setShowTagDropdown(false);
   };
 
@@ -168,11 +177,12 @@ export function useProblemsExplorer(
       searchQuery !== '' ||
       selectedTags.length > 0 ||
       selectedRating !== 'all' ||
-      selectedVerdict !== 'all',
+      selectedVerdict !== 'all' || selectedStatus !== 'all',
     sortConfig,
     setSearchQuery,
     setSelectedRating,
     setSelectedVerdict,
+    setSelectedStatus,
     setSelectedTags,
     toggleTagDropdown: () => setShowTagDropdown((open) => !open),
     clearFilters,
