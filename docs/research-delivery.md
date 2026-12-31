@@ -440,3 +440,42 @@ review and observed transfer remain open.
 The solver reflection also offers optional key-invariant and boundary-case
 prompts. They enter the existing journal draft only on request. The combined
 note is checked against the journal limit without truncating the learner's text.
+
+### Latest production verification
+
+[Release 133](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/133)
+was merged and its [production workflow](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52914396507)
+completed successfully. Frontend tests passed 1,095 across 161 files. Backend
+tests passed 672 with one skip. Both builds, lint and type checks, and Worker
+deployment passed. The anonymous public smoke passed 15 of 15 checks, including
+the password recovery route, unavailable billing and invalid-route 404s. No
+account, submission, email or payment was created by the smoke.
+
+The release CI reported 10 Oxlint warnings and zero errors. The warnings are
+the previously recorded component-export and ContestPractice effect warnings.
+The largest reported chart chunk was 367.70 kB, below the 500 kB warning
+threshold. The backend CI reported one Starlette test-client deprecation.
+Local full-suite warning counts can differ with the installed dependencies.
+
+The [scheduled operational run](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52870419817)
+at 00:27 UTC on 31 December failed because both observation windows marked
+the operational schedule overdue. Its notification and retention samples were
+present, and no cache or queue samples were available. The cause of the
+schedule gap is unconfirmed. A fresh workflow start alone would not prove
+alert delivery or uninterrupted monitoring.
+
+The [preceding release](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/132)
+added offline pilot reporting for transfer duration and hint counts. It retains
+missing outcomes in the assigned denominator. This tool does not recruit
+participants or establish that the suggested exercises improve learning.
+
+### Decisions still required for launch validation
+
+| Decision | Evidence needed | Current limit |
+| --- | --- | --- |
+| Learning and first session | Run the [consented pilot](pilot-study.md) with 8–12 participants, then score equivalent delayed fresh tasks and report missing outcomes, assistance and objections. | Automated examples and synthetic comparisons pass. No participant outcomes or independent subject review have been established. |
+| Performance and accessibility | Compare representative device and network distributions, including cold and warm starts. Complete manual assistive-technology testing. | The paged catalog reduced first-response bytes in the controlled fixture. The proposed 30% readiness gain was not demonstrated. Automated zoom and accessibility checks cover selected paths only. |
+| Rights and privacy | Obtain documented decisions on Codeforces material, runtime licensing, retention, public policies and applicable jurisdiction. | The [rights review](commercial-validation.md#rights-review-30-december-2026) records dependencies. Technical controls and an operator flag cannot grant rights. |
+| Commercial launch | Interview potential buyers against the free worksheet, confirm provider eligibility and run the [provider sandbox lifecycle](billing-reports.md). Reconcile receipts, refunds, fees, disputes, tax and support costs before a launch decision. | Live billing remains disabled. Demand, settled revenue and profit have not been verified. |
+| Operations | Assign a monitored support owner, verify independent alert delivery and escalation, inspect actual quotas and rehearse protected remote recovery. | Local restore and scheduled read-only checks exist. They cannot prove an operator receives an alert or can restore production. |
+| Discovery and expansion | Review authorized Search Console data and consented outcomes. Decide whether an additional tutor or community solves an observed need with appropriate safeguards. | Public page delivery was checked. Search ranking, acquisition and retention remain unverified. Further expansion is conditional on evidence. |
