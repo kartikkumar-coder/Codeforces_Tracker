@@ -37,6 +37,27 @@ The release workflow applies additive migrations before deploying. Follow the
 [deployment runbook](deployment.md) for protected backups and rollback. A
 Worker rollback does not undo a database migration.
 
+## Release 136 verification
+
+[PR 136](https://github.com/kartikkumar-coder/Codeforces_Tracker/pull/136) merged
+and its [production workflow](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52936751766)
+passed all test, build, lint and deployment jobs. The anonymous release smoke
+passed 15 of 15 checks. Desktop and mobile live learner checks each completed
+the landing, Practice recommendation, Solve statement and return journey using
+GET requests only. No accounts or payments were created.
+
+The backend suite passed 676 tests with one deployed-Worker parity test skipped.
+The isolated local Worker passed 13 parity scenarios and the additional dense
+catalog check against local D1. Ruff and mypy passed. The Windows test run
+required timezone data on the Python path. The frontend lint warnings remain in
+unchanged files. See [performance diagnostics](performance-diagnostics.md) for
+the cached-page comparison and its limitations.
+
+Read-only platform metrics showed resource-limit outcomes without enough
+evidence to attribute them to the catalog route. The optimization has not been
+shown to reduce production resource failures or D1 cost. The launch decisions
+above still require external evidence and owner review.
+
 ## Local verification and warning provenance
 
 The deterministic catalog benchmark used 11,643 synthetic problems. Its
