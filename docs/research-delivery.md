@@ -436,3 +436,7 @@ can check an answer, retry, reveal interpretation, invariant and implementation
 hints in order, and inspect boundary cases. These checks do not award judged
 progress. The examples have automated and controlled keyboard checks. Subject
 review and observed transfer remain open.
+
+The solver reflection also offers optional key-invariant and boundary-case
+prompts. They enter the existing journal draft only on request. The combined
+note is checked against the journal limit without truncating the learner's text.
