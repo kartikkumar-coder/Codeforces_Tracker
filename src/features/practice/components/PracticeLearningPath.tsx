@@ -13,9 +13,8 @@ import { FirstSessionMeasurement } from '@/features/practice/components/FirstSes
 import { useFirstSessionMeasurement } from '@/features/practice/model/useFirstSessionMeasurement';
 import { PracticeExperiment } from '@/features/practice/components/PracticeExperiment';
 import { usePracticeExperiment } from '@/features/practice/model/usePracticeExperiment';
-import { WeeklyDashboard } from '@/features/practice/components/WeeklyDashboard';
+import { DeferredPracticeSection } from '@/features/practice/components/DeferredPracticeSection';
 import { UpcomingOpportunityDeadlines } from '@/features/practice/components/UpcomingOpportunityDeadlines';
-import { TrainingJournal } from '@/features/practice/components/TrainingJournal';
 import { buildDailyPlan, syncAcceptedReviews, suggestionReason } from '@/features/practice/model/dailyTraining';
 import { completionContinuation } from '@/features/practice/model/returnPractice';
 import { fetchTopicCatalog } from '@/features/practice/model/topicCatalog';
@@ -96,6 +95,8 @@ const ProgressInsightsPanel = lazy(() => import('@/features/practice/components/
 const TrainingSyncPanel = lazy(() => import('@/features/practice/components/TrainingSyncPanel').then(m => ({ default: m.TrainingSyncPanel })));
 const TrainingBackupPanel = lazy(() => import('@/features/practice/components/TrainingBackupPanel').then(m => ({ default: m.TrainingBackupPanel })));
 const GoalPathPanel = lazy(() => import('@/features/practice/components/GoalPathPanel').then(m => ({ default: m.GoalPathPanel })));
+const loadWeeklyDashboard = () => import('@/features/practice/components/WeeklyDashboard').then(m => ({ default: m.WeeklyDashboard }));
+const loadTrainingJournal = () => import('@/features/practice/components/TrainingJournal').then(m => ({ default: m.TrainingJournal }));
 const TOOL_SECTIONS = new Set(['opportunity-planner-title', 'contest-preparation-title', 'goal-path-title',
   'training-sync-heading', 'training-backup-title', 'opportunity-backup-title']);
 
@@ -689,11 +690,12 @@ function LearningPath({
         completed={completedTasks} automatic={automatic} onMinutes={minutes => training.update(current => ({ ...current, minutes }))}
         onStart={() => startPlan(false)} onToggle={toggleTask} onLesson={openLesson} onGrade={grade} onRemove={removeReview}
         problems={topicScoped ? (catalogMatches ? reviewProblems : undefined) : problems} submissions={submissions} onSchedule={scheduleReview} />
-      <WeeklyDashboard accountId={accountId} handle={handle} training={training.state} goal={goals.goal}
-        submissions={submissions} historyQuality={submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete'}
-        storageError={training.error || goals.error}
-        onOpenReflectionTopic={id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation')}
-        onBeginReflection={(id, problem) => beginJournal(problem, id)} />
+      <DeferredPracticeSection label="Weekly dashboard" anchorId="weekly-dashboard" load={loadWeeklyDashboard}
+        componentProps={{ accountId, handle, training: training.state, goal: goals.goal, submissions,
+          historyQuality: submissionsLoading ? 'loading' : historyStale ? 'stale' : submissions === null ? 'unavailable' : canLoadOlder ? 'partial' : 'complete',
+          storageError: training.error || goals.error,
+          onOpenReflectionTopic: id => openLesson(id, masteries.get(id)?.nextLevel ?? 'foundation'),
+          onBeginReflection: (id, problem) => beginJournal(problem, id) }} />
       <details ref={toolsDetails} onToggle={event => {
         if (event.currentTarget.open) setToolsOpened(true);
       }}
@@ -779,19 +781,20 @@ function LearningPath({
         </div>
         {reflectionError && <p role="alert">{reflectionError}</p>}
       </section>}
-      <TrainingJournal entries={training.state.journal} draft={draft} error={journalError} onBegin={() => beginJournal()}
-        onDraft={next => {
+      <DeferredPracticeSection label="Mistake journal" anchorId="training-journal-title" force={!!draft} load={loadTrainingJournal}
+        componentProps={{ entries: training.state.journal, draft, error: journalError, onBegin: () => beginJournal(),
+        onDraft: next => {
           if (!next) { draftBaseline.current = null; setJournalError(null); }
           else if (!draft) draftBaseline.current = training.state.journal.find(entry => entry.id === next.id) ?? null;
           setDraft(next);
-        }} onSaveAsNew={() => {
+        }, onSaveAsNew: () => {
           if (!draft) return;
           const time = Date.now();
           draftBaseline.current = null;
           setDraft({ ...draft, id: journalId(), createdAt: time, updatedAt: time });
           setJournalError(null);
-        }}
-        onSave={entry => {
+        },
+        onSave: entry => {
           let saved = false;
           const persisted = training.update(current => {
             const latest = current.journal.find(item => item.id === entry.id);
@@ -807,7 +810,7 @@ function LearningPath({
             setTrainingFeedback('The journal entry is kept in this tab. Retry browser storage before leaving.');
           }
           else setJournalError('This entry changed in another tab. Keep your draft as a new entry or cancel to view the saved version.');
-        }} onDelete={id => {
+        }, onDelete: id => {
           const shown = training.state.journal.find(entry => entry.id === id);
           let deleted = false;
           training.update(current => {
@@ -817,11 +820,11 @@ function LearningPath({
           });
           setJournalError(deleted ? null : 'This entry changed in another tab. Review the saved version before deleting.');
           if (deleted) setTrainingFeedback('Journal entry deleted.');
-        }} onToggle={id => {
+        }, onToggle: id => {
           const shown = training.state.journal.find(entry => entry.id === id);
           training.update(current => ({ ...current, journal: current.journal.map(entry => entry.id === id && sameEntry(entry, shown ?? null)
             ? { ...entry, resolved: !entry.resolved, updatedAt: Date.now() } : entry) }));
-        }} />
+        } }} />
       {hasGuestProgress && !guestImported && guestPreferences && <div className="rounded-xl border border-[rgb(var(--card-border))] p-4 text-sm">
         <p className="text-[rgb(var(--muted-foreground))]">This browser has guest learning progress.</p>
         <button type="button" className="mt-2 font-medium text-[rgb(var(--primary))] underline" onClick={() => {

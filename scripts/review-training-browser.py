@@ -33,6 +33,51 @@ def open_tools(page):
         summary.click()
 
 
+def review_secondary_sections(browser, origin, route_request):
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  reduced_motion="reduce", service_workers="block")
+    chunks = []
+    fail_weekly = True
+
+    def route_secondary(route):
+        nonlocal fail_weekly
+        path = urlparse(route.request.url).path
+        match = re.search(r"/assets/(WeeklyDashboard|TrainingJournal)-[^/]+\.js$", path)
+        if match:
+            chunks.append(match.group(1))
+            if match.group(1) == "WeeklyDashboard" and fail_weekly:
+                fail_weekly = False
+                route.abort()
+                return
+        route_request(route)
+
+    context.route("**/*", route_secondary)
+    page = context.new_page()
+    page.goto(origin + "/practice", wait_until="networkidle")
+    assert not chunks, chunks
+    page.locator("#weekly-dashboard").scroll_into_view_if_needed()
+    retry = page.get_by_role("button", name="Retry weekly dashboard")
+    expect(retry).to_be_visible()
+    retry.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("region", name="Weekly dashboard")).to_be_visible()
+    page.locator("#training-journal-title").scroll_into_view_if_needed()
+    journal = page.get_by_role("region", name="Mistake journal")
+    journal.get_by_role("button", name="Add journal entry").focus()
+    page.keyboard.press("Enter")
+    note = journal.get_by_label("What will you change next time?")
+    expect(note).to_be_focused()
+    note.fill("Preserve this draft.")
+    page.reload(wait_until="networkidle")
+    expect(note).to_have_value("Preserve this draft.")
+    expect(note).to_be_focused()
+    page.goto(origin + "/practice#weekly-dashboard", wait_until="networkidle")
+    expect(page.get_by_role("heading", name="Weekly dashboard")).to_be_focused()
+    assert "WeeklyDashboard" in chunks and "TrainingJournal" in chunks, chunks
+    context.close()
+    print("PASS secondary sections defer, retry, restore drafts and focus direct links")
+
+
 def review_lazy_sections(browser, origin, route_request):
     context = browser.new_context(viewport={"width": 390, "height": 844},
                                   reduced_motion="reduce", service_workers="block")
@@ -72,6 +117,7 @@ def main():
     parser.add_argument("--dist", default="dist")
     parser.add_argument("--chrome", default=os.environ.get("CHROME_PATH"))
     parser.add_argument("--lazy-only", action="store_true", help="Run only the failed module recovery fixture")
+    parser.add_argument("--secondary-only", action="store_true", help="Run only the deferred dashboard and journal fixture")
     args = parser.parse_args()
     dist = Path(args.dist).resolve()
     if not (dist / "index.html").is_file():
@@ -154,6 +200,12 @@ def main():
                 candidate = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
                 chrome = str(candidate) if candidate.exists() else None
             browser = playwright.chromium.launch(headless=True, executable_path=chrome, timeout=30000)
+            if args.secondary_only:
+                review_secondary_sections(browser, origin, route_request)
+                browser.close()
+                assert not writes, writes
+                print("PASS no API writes")
+                return
             if args.lazy_only:
                 review_lazy_sections(browser, origin, route_request)
                 browser.close()
@@ -200,6 +252,7 @@ def main():
                 short.get_by_role("button", name="Finish short session").focus()
                 page.keyboard.press("Enter")
                 expect(launch).to_be_focused()
+                page.locator("#weekly-dashboard").scroll_into_view_if_needed()
                 weekly = page.get_by_role("region", name="Weekly dashboard")
                 expect(weekly.get_by_text("No weekly goal set.")).to_be_visible()
                 weekly.get_by_role("link", name="Manage learning goal").focus()
@@ -233,6 +286,7 @@ def main():
                 insights.get_by_text("Topic breakdown").focus()
                 page.keyboard.press("Enter")
                 expect(insights.get_by_text("Problems can cover multiple topics.", exact=False)).to_be_visible()
+                page.locator("#training-journal-title").scroll_into_view_if_needed()
                 journal = page.get_by_role("region", name="Mistake journal")
                 journal.get_by_role("button", name="Add journal entry").focus()
                 page.keyboard.press("Enter")
@@ -247,7 +301,9 @@ def main():
                 journal.get_by_role("button", name="Save entry").focus()
                 page.keyboard.press("Enter")
                 page.reload(wait_until="networkidle")
+                page.locator("#training-journal-title").scroll_into_view_if_needed()
                 expect(journal.get_by_text("Check the boundary case first.")).to_be_visible()
+                page.locator("#weekly-dashboard").scroll_into_view_if_needed()
                 reflection = page.get_by_role("region", name="Weekly reflection")
                 expect(reflection.get_by_text("journal entry points to", exact=False)).to_be_visible()
                 reflection.get_by_role("button", name="Write in the mistake journal").focus()
@@ -670,6 +726,7 @@ def main():
             context.close()
             print("PASS self-report evidence, optional goal review and saved target preservation")
             review_lazy_sections(browser, origin, route_request)
+            review_secondary_sections(browser, origin, route_request)
             browser.close()
         assert not writes, writes
         print("PASS no API writes")

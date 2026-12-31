@@ -95,7 +95,8 @@ describe('training backup workflow', () => {
     render(<PracticeLearningPath {...props} />);
     const region = await tools();
     await select(region);
-    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load mistake journal' }));
+    const journal = await screen.findByRole('region', { name: 'Mistake journal' });
     fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
     expect(within(region).getByRole('button', { name: 'Confirm local merge' })).toBeDisabled();
     fireEvent.click(within(journal).getByRole('button', { name: 'Cancel' }));

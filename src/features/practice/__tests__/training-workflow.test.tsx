@@ -21,6 +21,11 @@ const key = trainingStorageKey(null, '');
 const props = { accountId: null, handle: '', rating: 1200, selectedTarget: null, onTargetChange: vi.fn(), submissions: [], canLoadOlder: false };
 const read = (): TrainingState => JSON.parse(storage.get(key)!);
 const plan = () => screen.getByRole('region', { name: 'Today’s training plan' });
+async function openJournal() {
+  const load = screen.queryByRole('button', { name: 'Load mistake journal' });
+  if (load) fireEvent.click(load);
+  return screen.findByRole('region', { name: 'Mistake journal' });
+}
 
 beforeEach(() => {
   mockPracticeCatalogFromProblems();
@@ -107,6 +112,7 @@ describe('training workflow', () => {
     }] }));
     const changeTarget = vi.fn();
     render(<Practice {...props} selectedTarget={1700} onTargetChange={changeTarget} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Load weekly dashboard' }));
     const reflection = await screen.findByRole('region', { name: 'Weekly reflection' });
     expect(screen.queryByLabelText('What will you change next time?')).toBeNull();
     fireEvent.click(within(reflection).getByRole('button', { name: 'Review Graph traversal' }));
@@ -508,7 +514,7 @@ describe('training workflow', () => {
     expect(saveReflectionHandoff(null, 'alpha', handoff)).toBe(true);
     const view = render(<Practice {...props} handle="alpha" />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    const journal = await openJournal();
     fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
     fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Existing draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open pending solver reflection' }));
@@ -523,7 +529,7 @@ describe('training workflow', () => {
     expect(readReflectionHandoff(null, 'alpha')).toBeNull();
     view.unmount();
     render(<Practice {...props} handle="alpha" />);
-    expect(screen.getByLabelText('What will you change next time?')).toHaveValue('Check boundaries.');
+    expect(await screen.findByLabelText('What will you change next time?')).toHaveValue('Check boundaries.');
   });
   it('keeps a started plan stable until explicitly rebuilt after settings change', async () => {
     const targetChange = vi.fn();
@@ -569,7 +575,7 @@ describe('training workflow', () => {
   it('keeps a conflicting journal draft and lets the learner save it separately', async () => {
     render(<Practice {...props} />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    const journal = await openJournal();
     fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
     fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Check bounds' } });
     fireEvent.click(within(journal).getByRole('button', { name: 'Save entry' }));
@@ -590,7 +596,7 @@ describe('training workflow', () => {
   it('restores an unsaved journal draft only for its original profile', async () => {
     const first = render(<Practice {...props} handle="alpha" />);
     await screen.findByRole('heading', { name: 'Implementation problem bank' });
-    const journal = screen.getByRole('region', { name: 'Mistake journal' });
+    const journal = await openJournal();
     fireEvent.click(within(journal).getByRole('button', { name: 'Add journal entry' }));
     fireEvent.change(within(journal).getByLabelText('What will you change next time?'), { target: { value: 'Remember the empty case' } });
     first.unmount();
@@ -598,7 +604,7 @@ describe('training workflow', () => {
     expect(screen.queryByLabelText('What will you change next time?')).not.toBeInTheDocument();
     second.unmount();
     render(<Practice {...props} handle="alpha" />);
-    expect(screen.getByLabelText('What will you change next time?')).toHaveValue('Remember the empty case');
+    expect(await screen.findByLabelText('What will you change next time?')).toHaveValue('Remember the empty case');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('What will you change next time?')).not.toBeInTheDocument();
   });
