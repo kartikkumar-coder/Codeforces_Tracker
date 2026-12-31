@@ -184,6 +184,22 @@ does not establish the cause of the gap or reliable notification delivery.
 Review scheduled run history and configure independent alert routing before
 relying on this monitor for launch coverage.
 
+Run `python -m scripts.audit_workflow_schedules --hours 48` from an authenticated
+GitHub CLI checkout to inspect scheduled run creation gaps and conclusions.
+The read-only audit exits nonzero for gaps above the configured heartbeat
+threshold, unsuccessful completed runs, missing history or a possibly truncated
+window. It excludes manual dispatches. Gaps are clipped to the requested UTC
+window and use run creation times, which can differ from heartbeat write times.
+Use the D1 marker and run logs to investigate individual incidents.
+
+On 31 December the 48-hour audit found seven operational scheduled runs,
+all unsuccessful, with a maximum observed gap of about 480 minutes against
+the 180-minute threshold. The latest public smoke passed its 15 checks, while
+its separate operational freshness check failed. A [manual read-only evaluation](https://github.com/kartikkumar-coder/Codeforces_Tracker/actions/runs/52939911831)
+passed after the last recorded scheduled run. This does not establish that
+the scheduler recovered or that an operator received an alert. GitHub's
+schedule delivery and independent operator notification still need verification.
+
 ## Optional schedule incident email
 
 The Worker can send one operator email when it detects a new overdue or
